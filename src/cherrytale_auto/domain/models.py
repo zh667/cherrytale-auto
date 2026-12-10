@@ -1,0 +1,180 @@
+from __future__ import annotations
+
+from dataclasses import dataclass, field
+from enum import Enum
+from typing import Literal
+
+from pydantic import BaseModel, Field
+
+
+@dataclass(frozen=True)
+class Rect:
+    """Pixel-space rectangle (left, top, right, bottom)."""
+
+    left: int
+    top: int
+    right: int
+    bottom: int
+
+    @property
+    def width(self) -> int:
+        return max(self.right - self.left, 0)
+
+    @property
+    def height(self) -> int:
+        return max(self.bottom - self.top, 0)
+
+    @property
+    def center(self) -> tuple[int, int]:
+        return ((self.left + self.right) // 2, (self.top + self.bottom) // 2)
+
+    def contains(self, x: int, y: int) -> bool:
+        return self.left <= x <= self.right and self.top <= y <= self.bottom
+
+
+@dataclass(frozen=True)
+class OcrBox:
+    """Single OCR detection in both pixel coordinates and viewport-normalized coordinates."""
+
+    text: str
+    confidence: float
+    bbox: Rect
+    norm_x: float
+    norm_y: float
+    norm_rect: tuple[float, float, float, float]
+
+
+@dataclass(frozen=True)
+class FrameObservation:
+    """Pure observation passed from vision layer into domain state machine."""
+
+    timestamp: float
+    image_width: int
+    image_height: int
+    viewport: Rect
+    frame_hash: str
+    ocr_boxes: tuple[OcrBox, ...] = ()
+
+    @classmethod
+    def from_boxes(
+        cls,
+        *,
+        timestamp: float,
+        image_width: int,
+        image_height: int,
+        ocr_boxes: list[OcrBox] | tuple[OcrBox, ...],
+        viewport: Rect | None = None,
+        frame_hash: str = "",
+    ) -> FrameObservation:
+        vp = viewport or Rect(0, 0, image_width, image_height)
+        return cls(
+            timestamp=timestamp,
+            image_width=image_width,
+            image_height=image_height,
+            viewport=vp,
+            frame_hash=frame_hash,
+            ocr_boxes=tuple(ocr_boxes),
+        )
+
+
+class ScreenState(str, Enum):
+    STAMINA_EXHAUSTED = "stamina_exhausted"
+    SPEND_MODAL_BLOCKED = "spend_modal_blocked"
+    PROMO_POPUP = "promo_popup"
+    DISCONNECT_MODAL = "disconnect_modal"
+    CHAPTER_END = "chapter_end"
+    BATTLE_DEFEAT = "battle_defeat"
+    BATTLE_VICTORY = "battle_victory"
+    STORY_SKIP = "story_skip"
+    BATTLE_ACTIVE = "battle_active"
+    STAGE_PREP = "stage_prep"
+    CRUSADE_ENTRY = "crusade_entry"
+    ADVENTURE_ENTRY = "adventure_entry"
+    REWARD_OR_CONTINUE = "reward_or_continue"
+    UNKNOWN = "unknown"
+
+
+class ActionKind(str, Enum):
+    CLICK = "click"
+    WAIT = "wait"
+    STOP = "stop"
+
+
+class StopReason(str, Enum):
+    NONE = "none"
+    USER_STOPPED = "user_stopped"
+    MAX_STAGES_REACHED = "max_stages_reached"
+    MAX_TICKS_REACHED = "max_ticks_reached"
+    STAMINA_EXHAUSTED = "stamina_exhausted"
+    DIAMOND_GUARD = "diamond_guard"
+    DEFEAT_LIMIT = "defeat_limit"
+    CHAPTER_END = "chapter_end"
+    RECONNECT_LIMIT = "reconnect_limit"
+    STUCK_TIMEOUT = "stuck_timeout"
+    WINDOW_LOST = "window_lost"
+
+
+@dataclass(frozen=True)
+class ActionPlan:
+    """Decision output produced by CrusadeStateMachine."""
+
+    kind: ActionKind
+    state: ScreenState
+    reason: str
+    target_px: tuple[int, int] | None = None
+    target_label: str | None = None
+    wait_sec: float = 1.0
+    stop_reason: StopReason = StopReason.NONE
+    matched_box: OcrBox | None = None
+    allow_on_promo_dismiss: bool = False
+
+
+@dataclass(frozen=True)
+class GuardVerdict:
+    """Result returned by DiamondSafetyGuard before any click is emitted."""
+
+    allowed: bool
+    reason: str
+    matched_terms: tuple[str, ...] = ()
+
+
+class RunConfig(BaseModel):
+    """Runtime parameters for a Crusade automation session.
+
+    Safety invariants (diamond_guard_enabled=True, stamina_policy="stop") are locked by schema
+    so neither CLI flags nor UI edits can accidentally disable spending protection.
+    """
+
+    window_target: Literal["auto", "chrome", "pc_client"] = "auto"
+    window_title_contains: str = ""
+    input_mode: Literal["background", "foreground"] = "background"
+    dry_run: bool = False
+    max_stages: int = Field(default=0, ge=0, le=9999)
+    max_ticks: int = Field(default=0, ge=0, le=100000)
+    max_consecutive_defeats: int = Field(default=2, ge=1, le=10)
+    max_reconnects: int = Field(default=3, ge=0, le=20)
+    stuck_timeout_sec: float = Field(default=45.0, ge=10.0, le=600.0)
+    auto_skip_story: bool = True
+    auto_skip_battle_anim: bool = True
+    poll_interval_sec: float = Field(default=1.2, ge=0.3, le=10.0)
+    click_jitter_px: int = Field(default=4, ge=0, le=20)
+    save_debug_frames: bool = False
+    diamond_guard_enabled: Literal[True] = True
+    stamina_policy: Literal["stop"] = "stop"
+
+
+@dataclass
+class RunStats:
+    """Mutable counters owned exclusively by CrusadeStateMachine / CrusadeRunner."""
+
+    ticks: int = 0
+    stages_cleared: int = 0
+    consecutive_defeats: int = 0
+    total_defeats: int = 0
+    reconnect_attempts: int = 0
+    clicks_executed: int = 0
+    clicks_dry_run: int = 0
+    safety_blocks: int = 0
+    last_state: ScreenState = ScreenState.UNKNOWN
+    stop_reason: StopReason = StopReason.NONE
+    recent_events: list[str] = field(default_factory=list)
