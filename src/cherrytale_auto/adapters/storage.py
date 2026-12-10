@@ -21,16 +21,21 @@ class RunStorage:
         self.logs_dir.mkdir(parents=True, exist_ok=True)
         ts = datetime.now().strftime("%Y%m%d_%H%M%S")
         self.log_path = self.logs_dir / f"run_{ts}.jsonl"
+        self.text_log_path = self.logs_dir / f"run_{ts}.log"
 
     def append_log(self, level: str, message: str, **extra: Any) -> None:
+        now = datetime.now()
         record = {
-            "ts": datetime.now().isoformat(timespec="seconds"),
+            "ts": now.isoformat(timespec="seconds"),
             "level": level,
             "message": message,
             **extra,
         }
         with self.log_path.open("a", encoding="utf-8") as fh:
             fh.write(json.dumps(record, ensure_ascii=False) + "\n")
+        readable_line = f"[{now.strftime('%Y-%m-%d %H:%M:%S')}] [{level}] {message}\n"
+        with self.text_log_path.open("a", encoding="utf-8") as fh:
+            fh.write(readable_line)
 
     def save_capture(
         self,

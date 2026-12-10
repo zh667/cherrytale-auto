@@ -77,23 +77,22 @@ def _cmd_probe(args: argparse.Namespace) -> int:
         return 1
 
     assert report.selected is not None
-    print(f"\n选中窗口: {report.selected.display_label()}")
-    print(f"后台截图有效: {report.capture_ok} (非黑像素比例={report.non_black_ratio:.3f})")
-    print(f"OCR 识别条数: {report.ocr_count}")
+    print(f"\n选中窗口：{report.selected.display_label()}")
+    print(f"后台截屏检查：{'正常' if report.capture_ok else '异常/黑屏'}（有效像素比例 {report.non_black_ratio * 100:.1f}%）")
+    print(f"画面文字识别：共看到 {report.ocr_count} 处文字")
     if report.sample_texts:
-        print("前 15 条 OCR 文本:", " | ".join(report.sample_texts))
+        print("识别到的主要文字：", " / ".join(report.sample_texts))
     if report.plan is not None:
         print(
-            f"状态机判定: state={report.plan.state.value} action={report.plan.kind.value} "
-            f"target={report.plan.target_px} reason={report.plan.reason}"
+            f"状态机判断：当前在【{report.plan.state.zh_label}】→ 打算执行【{report.plan.kind.zh_label}】"
+            + (f"（坐标 {report.plan.target_px}）" if report.plan.target_px else "")
+            + f"\n  判断依据：{report.plan.reason}"
         )
     if report.guard_verdict is not None:
-        print(
-            f"钻石护栏复核: allowed={report.guard_verdict.allowed} "
-            f"reason={report.guard_verdict.reason}"
-        )
+        verdict_zh = "通过（安全，无消费风险）" if report.guard_verdict.allowed else "已拦截（有消费/钻石风险！）"
+        print(f"钻石护栏复核：{verdict_zh} — {report.guard_verdict.reason}")
     if report.saved_paths:
-        print("调试文件已保存:")
+        print("调试文件已保存：")
         for k, v in report.saved_paths.items():
             print(f"  - {k}: {v}")
     if report.error:
@@ -118,14 +117,16 @@ def _cmd_capture(args: argparse.Namespace) -> int:
 def _cmd_replay(args: argparse.Namespace) -> int:
     rules = load_crusade_rules(args.config)
     rep = replay_image(args.image, rules=rules)
-    print(f"回放图片: {rep.image_path}")
-    print(f"OCR 识别条数: {rep.ocr_count}")
-    print("识别文本:", " | ".join(rep.sample_texts))
+    print(f"回放图片：{rep.image_path}")
+    print(f"画面文字识别：共看到 {rep.ocr_count} 处文字")
+    print("识别到的文字：", " / ".join(rep.sample_texts) if rep.sample_texts else "（无）")
     print(
-        f"状态机判定: state={rep.plan.state.value} action={rep.plan.kind.value} "
-        f"target={rep.plan.target_px} reason={rep.plan.reason}"
+        f"状态机判断：当前在【{rep.plan.state.zh_label}】→ 打算执行【{rep.plan.kind.zh_label}】"
+        + (f"（坐标 {rep.plan.target_px}）" if rep.plan.target_px else "")
+        + f"\n  判断依据：{rep.plan.reason}"
     )
-    print(f"钻石护栏复核: allowed={rep.guard_verdict.allowed} reason={rep.guard_verdict.reason}")
+    verdict_zh = "通过（安全）" if rep.guard_verdict.allowed else "已拦截（危险！）"
+    print(f"钻石护栏复核：{verdict_zh} — {rep.guard_verdict.reason}")
     for k, v in rep.saved_paths.items():
         print(f"  - {k}: {v}")
     return 0

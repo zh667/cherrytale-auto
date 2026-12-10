@@ -130,6 +130,14 @@ class TestRunnerIntegration(unittest.TestCase):
             self.assertEqual(stats.stages_cleared, 1)
             self.assertEqual(stats.stop_reason, StopReason.STAMINA_EXHAUSTED)
 
+            # Verify human-readable .log file exists and contains plain-Chinese scan/guard/summary entries
+            self.assertTrue(storage.text_log_path.exists())
+            log_text = storage.text_log_path.read_text(encoding="utf-8")
+            self.assertIn("开始主线讨伐任务", log_text)
+            self.assertIn("安全复核通过", log_text)
+            self.assertIn("本次讨伐任务战报", log_text)
+            self.assertIn("体力不足", log_text)
+
     def test_layer2_guard_blocks_click_near_diamond_and_saves_capture(self) -> None:
         win = _FakeWindow()
         # '开始战斗' overlaps right next to '钻石' badge -> Layer 2 must intercept!

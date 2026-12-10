@@ -16,6 +16,7 @@ from cherrytale_auto.application import (
     capture_window_snapshot,
     create_live_runner,
     get_captures_dir,
+    get_logs_dir,
     list_candidate_windows,
     probe_windows,
 )
@@ -378,7 +379,7 @@ class CherryTaleAutoApp:
         kpi_bar = tk.Frame(col, bg=BG_ROOT)
         kpi_bar.pack(fill="x", pady=(0, 8))
 
-        self.kpi_state = self._make_kpi(kpi_bar, "当前界面状态", "unknown", INFO_CYAN)
+        self.kpi_state = self._make_kpi(kpi_bar, "当前界面状态", "待机中", INFO_CYAN)
         self.kpi_stages = self._make_kpi(kpi_bar, "本次已通关", "0", SAFE_GREEN)
         self.kpi_clicks = self._make_kpi(kpi_bar, "点击 / 干跑", "0 / 0", FG_MAIN)
         self.kpi_guard = self._make_kpi(kpi_bar, "安全护栏拦截", "0", WARN_AMBER)
@@ -420,6 +421,9 @@ class CherryTaleAutoApp:
             font=("Microsoft YaHei UI", 9, "bold"),
         ).pack(side="left")
         self._make_button(
+            log_hdr, "打开日志目录", self._open_logs_dir, bg="#334155", pady=2
+        ).pack(side="right", padx=(4, 0))
+        self._make_button(
             log_hdr, "打开截图目录", self._open_captures_dir, bg="#334155", pady=2
         ).pack(side="right", padx=(4, 0))
         self._make_button(
@@ -435,7 +439,7 @@ class CherryTaleAutoApp:
             fg=FG_MAIN,
             insertbackground=FG_MAIN,
             relief="flat",
-            font=("Consolas", 9),
+            font=("Microsoft YaHei UI", 9),
             wrap="word",
             state="disabled",
         )
@@ -445,8 +449,11 @@ class CherryTaleAutoApp:
         self.log_text.pack(side="left", fill="both", expand=True)
 
         self.log_text.tag_configure("INFO", foreground="#CBD5E1")
+        self.log_text.tag_configure("SCAN", foreground="#94A3B8")
+        self.log_text.tag_configure("GUARD", foreground="#6EE7B7")
         self.log_text.tag_configure("ACTION", foreground=SAFE_GREEN)
         self.log_text.tag_configure("DRYRUN", foreground=INFO_CYAN)
+        self.log_text.tag_configure("SUMMARY", foreground="#E0E7FF")
         self.log_text.tag_configure("WARN", foreground=WARN_AMBER)
         self.log_text.tag_configure("SAFETY", foreground="#FCA5A5", background="#450A0A")
         self.log_text.tag_configure("ERROR", foreground=DANGER_RED)
@@ -501,11 +508,24 @@ class CherryTaleAutoApp:
         )
         entry.pack(side="right")
 
+    _LEVEL_LABELS_ZH = {
+        "INFO": "说明",
+        "SCAN": "观察",
+        "GUARD": "护栏",
+        "ACTION": "点击",
+        "DRYRUN": "演练",
+        "SUMMARY": "战报",
+        "WARN": "提醒",
+        "SAFETY": "拦截",
+        "ERROR": "异常",
+    }
+
     def _append_log(self, level: str, message: str) -> None:
         ts = datetime.now().strftime("%H:%M:%S")
-        tag = level if level in ("INFO", "ACTION", "DRYRUN", "WARN", "SAFETY", "ERROR") else "INFO"
+        tag = level if level in self._LEVEL_LABELS_ZH else "INFO"
+        zh_tag = self._LEVEL_LABELS_ZH.get(tag, level)
         self.log_text.configure(state="normal")
-        self.log_text.insert("end", f"[{ts}] [{level}] {message}\n", tag)
+        self.log_text.insert("end", f"[{ts}] 【{zh_tag}】{message}\n", tag)
         self.log_text.see("end")
         self.log_text.configure(state="disabled")
 
@@ -519,7 +539,14 @@ class CherryTaleAutoApp:
         try:
             os.startfile(str(path))  # type: ignore[attr-defined]
         except Exception as exc:
-            self._append_log("ERROR", f"无法打开目录 {path}: {exc}")
+            self._append_log("ERROR", f"无法打开截图目录 {path}: {exc}")
+
+    def _open_logs_dir(self) -> None:
+        path = get_logs_dir()
+        try:
+            os.startfile(str(path))  # type: ignore[attr-defined]
+        except Exception as exc:
+            self._append_log("ERROR", f"无法打开日志目录 {path}: {exc}")
 
     def _refresh_windows(self) -> None:
         target: Literal["auto", "chrome", "pc_client"] = self.var_target_type.get()  # type: ignore[assignment]
@@ -673,26 +700,26 @@ class CherryTaleAutoApp:
                     stats: RunStats
                     plan: ActionPlan
                     stats, plan = payload
-                    self.kpi_state.configure(text=plan.state.value)
+                    self.kpi_state.configure(text=plan.state.zh_label)
                     self.kpi_stages.configure(text=str(stats.stages_cleared))
                     self.kpi_clicks.configure(text=f"{stats.clicks_executed} / {stats.clicks_dry_run}")
                     self.kpi_guard.configure(text=str(stats.safety_blocks))
                 elif kind == "probe_done":
                     rep = payload
                     if rep.error and not rep.capture_ok:
-                        self._append_log("ERROR", f"诊断异常: {rep.error}")
+                        self._append_log("ERROR", f"连通诊断未通过：{rep.error}")
                     else:
                         self._append_log(
                             "ACTION",
-                            f"诊断成功 | 截图非黑比例={rep.non_black_ratio:.3f} | OCR={rep.ocr_count} 条",
+                            f"连通诊断成功！后台截屏清晰（有效像素 {rep.non_black_ratio * 100:.1f}%），共识别到 {rep.ocr_count} 处文字",
                         )
                         if rep.sample_texts:
-                            self._append_log("INFO", "识别文本样例: " + " | ".join(rep.sample_texts[:10]))
+                            self._append_log("SCAN", "画面识别到的文字：" + " / ".join(rep.sample_texts[:10]))
                         if rep.plan is not None:
-                            self.kpi_state.configure(text=rep.plan.state.value)
+                            self.kpi_state.configure(text=rep.plan.state.zh_label)
                             self._append_log(
                                 "DRYRUN",
-                                f"状态={rep.plan.state.value} 计划={rep.plan.kind.value} ({rep.plan.reason})",
+                                f"当前处于【{rep.plan.state.zh_label}】→ 打算【{rep.plan.kind.zh_label}】；依据：{rep.plan.reason}",
                             )
                         ann = rep.saved_paths.get("annotated")
                         if ann and ann.exists():
@@ -703,14 +730,14 @@ class CherryTaleAutoApp:
                     if stats.stop_reason in (StopReason.DIAMOND_GUARD, StopReason.STAMINA_EXHAUSTED):
                         self._set_running_ui(
                             False,
-                            badge_text=f"● 安全停机 ({stats.stop_reason.value})",
+                            badge_text=f"● 安全停机：{stats.stop_reason.zh_label[:16]}",
                             badge_bg="#450A0A",
                             badge_fg="#FCA5A5",
                         )
                     else:
                         self._set_running_ui(
                             False,
-                            badge_text=f"● 已结束 ({stats.stop_reason.value})",
+                            badge_text=f"● 已停止：{stats.stop_reason.zh_label[:16]}",
                             badge_bg="#1E3A5F",
                             badge_fg=INFO_CYAN,
                         )

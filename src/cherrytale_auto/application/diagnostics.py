@@ -65,6 +65,10 @@ def get_captures_dir() -> Path:
     return RunStorage().captures_dir
 
 
+def get_logs_dir() -> Path:
+    return RunStorage().logs_dir
+
+
 @dataclass(frozen=True)
 class ProbeReport:
     candidates: tuple[WindowCandidate, ...]

@@ -73,6 +73,9 @@ class CrusadeRunner:
         self._clock = clock
         self._machine = CrusadeStateMachine(rules, config)
         self._stop_event = threading.Event()
+        self._started_at: float | None = None
+        self._prev_frame_hash: str = ""
+        self._still_since_ts: float | None = None
 
     @property
     def stats(self) -> RunStats:
@@ -81,9 +84,9 @@ class CrusadeRunner:
     def request_stop(self) -> None:
         self._stop_event.set()
 
-    def _emit_log(self, level: str, message: str) -> None:
+    def _emit_log(self, level: str, message: str, **extra: object) -> None:
         if self._storage is not None:
-            self._storage.append_log(level, message)
+            self._storage.append_log(level, message, **extra)
         if self._on_log is not None:
             self._on_log(level, message)
 
@@ -93,13 +96,21 @@ class CrusadeRunner:
             return self._stop_event.is_set()
         return self._stop_event.wait(timeout=seconds)
 
+    def _format_ocr_preview(self, observation: FrameObservation, limit: int = 8) -> str:
+        if not observation.ocr_boxes:
+            return "（当前画面未识别到清晰文字）"
+        parts = [f"「{b.text}」" for b in observation.ocr_boxes[:limit]]
+        more = len(observation.ocr_boxes) - limit
+        suffix = f" 等共 {len(observation.ocr_boxes)} 处文字" if more > 0 else f"（共 {len(observation.ocr_boxes)} 处）"
+        return "、".join(parts) + suffix
+
     def step_once(self) -> ActionPlan:
         """Execute a single capture -> observe -> decide -> verify -> act tick."""
         if not self._window.is_valid():
             plan = ActionPlan(
                 kind=ActionKind.STOP,
                 state=self.stats.last_state,
-                reason="目标游戏窗口已关闭或失效，停止运行",
+                reason="找不到目标游戏窗口（可能已经关闭），已自动停止",
                 stop_reason=StopReason.WINDOW_LOST,
             )
             self.stats.stop_reason = StopReason.WINDOW_LOST
@@ -112,7 +123,7 @@ class CrusadeRunner:
             plan = ActionPlan(
                 kind=ActionKind.STOP,
                 state=self.stats.last_state,
-                reason="目标窗口已被最小化，无法后台截图，请恢复窗口后再启动",
+                reason="目标游戏窗口被最小化了，最小化后系统会停止渲染画面；请恢复窗口（可用别的软件盖住）后再启动",
                 stop_reason=StopReason.WINDOW_LOST,
             )
             self.stats.stop_reason = StopReason.WINDOW_LOST
@@ -121,16 +132,47 @@ class CrusadeRunner:
                 self._on_state(self.stats, plan)
             return plan
 
+        t0 = time.perf_counter()
         image = self._window.capture()
+        cap_ms = int((time.perf_counter() - t0) * 1000)
+
         black, ratio = is_mostly_black(image)
         if black:
             self._emit_log(
                 "WARN",
-                f"当前截屏几乎全黑 (非黑像素比例={ratio:.3f})，请检查窗口是否被系统挂起或最小化",
+                (
+                    f"第 {self.stats.ticks + 1} 轮截屏几乎全黑（有效画面仅 {ratio * 100:.1f}%），"
+                    "游戏可能还没加载出来，或者浏览器暂停了后台绘制"
+                ),
             )
 
-        observation = self._ocr.observe(image, timestamp=self._clock())
+        t1 = time.perf_counter()
+        now_ts = self._clock()
+        observation = self._ocr.observe(image, timestamp=now_ts)
+        ocr_ms = int((time.perf_counter() - t1) * 1000)
+
+        # Track whether the frame changed visually so logs clearly explain waiting vs stuck
+        if not self._prev_frame_hash or observation.frame_hash != self._prev_frame_hash:
+            self._prev_frame_hash = observation.frame_hash
+            self._still_since_ts = now_ts
+            motion_desc = "画面有新变化"
+        else:
+            still_sec = max(now_ts - (self._still_since_ts or now_ts), 0.0)
+            motion_desc = f"画面已静止 {still_sec:.1f} 秒"
+
         plan = self._machine.decide(observation)
+        tick_no = self.stats.ticks
+
+        self._emit_log(
+            "SCAN",
+            (
+                f"第 {tick_no} 轮观察 | 窗口 {image.width}x{image.height} | {motion_desc} | "
+                f"截屏 {cap_ms}ms + 识字 {ocr_ms}ms | 看到：{self._format_ocr_preview(observation)}"
+            ),
+            tick=tick_no,
+            state=plan.state.value,
+            ocr_count=len(observation.ocr_boxes),
+        )
 
         guard_blocked = False
         if plan.kind == ActionKind.CLICK:
@@ -142,30 +184,45 @@ class CrusadeRunner:
                 plan = ActionPlan(
                     kind=ActionKind.STOP,
                     state=plan.state,
-                    reason=f"[钻石/消费硬护栏拦截] {verdict.reason}",
+                    reason=f"触发钻石/消费硬护栏：{verdict.reason}（已拒绝点击并立刻停机）",
                     target_px=plan.target_px,
                     target_label=plan.target_label,
                     stop_reason=StopReason.DIAMOND_GUARD,
                     matched_box=plan.matched_box,
                 )
-                self._emit_log("SAFETY", plan.reason)
+                self._emit_log("SAFETY", f"【安全护栏紧急拦截】{plan.reason}")
                 if self._storage is not None:
                     ann = render_debug_overlay(image, observation, plan, guard_blocked=True)
-                    self._storage.save_capture(
+                    saved = self._storage.save_capture(
                         "safety_block",
                         image,
                         annotated_image=ann,
                         observation=observation,
                         extra_meta={"reason": plan.reason, "matched_terms": verdict.matched_terms},
                     )
+                    self._emit_log(
+                        "SAFETY",
+                        f"已保留拦截现场截图便于核查：{saved.get('annotated') or saved.get('raw')}",
+                    )
             elif self._config.dry_run:
                 self.stats.clicks_dry_run += 1
                 self._emit_log(
+                    "GUARD",
+                    f"安全复核通过：整屏与落点周围均无钻石/购买/储值字样，允许操作「{plan.target_label or '目标'}」",
+                )
+                self._emit_log(
                     "DRYRUN",
-                    f"[{plan.state.value}] {plan.reason} -> 计划点击 {plan.target_px} (未执行)",
+                    (
+                        f"【{plan.state.zh_label}】{plan.reason} → "
+                        f"只读演练不实际点击（若正式运行将点击坐标 {plan.target_px}，随后等待 {plan.wait_sec:.1f} 秒）"
+                    ),
                 )
             else:
                 assert plan.target_px is not None
+                self._emit_log(
+                    "GUARD",
+                    f"安全复核通过：整屏与落点周围均无钻石/购买/储值字样，准备点击「{plan.target_label or '目标'}」",
+                )
                 actual = self._window.click(
                     plan.target_px[0],
                     plan.target_px[1],
@@ -173,9 +230,15 @@ class CrusadeRunner:
                     jitter_px=self._config.click_jitter_px,
                 )
                 self.stats.clicks_executed += 1
+                mode_zh = "后台静默点击（不抢鼠标）" if self._config.input_mode == "background" else "前台模拟点击"
                 self._emit_log(
                     "ACTION",
-                    f"[{plan.state.value}] {plan.reason} -> 点击 {actual} ({self._config.input_mode})",
+                    (
+                        f"【{plan.state.zh_label}】{plan.reason} → "
+                        f"已执行{mode_zh}，落点 {actual}（目标中心 {plan.target_px}），"
+                        f"等待 {plan.wait_sec:.1f} 秒观察界面切换"
+                    ),
+                    click_px=list(actual),
                 )
         elif plan.kind == ActionKind.STOP:
             level = (
@@ -183,7 +246,10 @@ class CrusadeRunner:
                 if plan.stop_reason in (StopReason.DIAMOND_GUARD, StopReason.STAMINA_EXHAUSTED)
                 else "INFO"
             )
-            self._emit_log(level, f"[{plan.state.value}] {plan.reason}")
+            self._emit_log(
+                level,
+                f"【{plan.state.zh_label}】{plan.reason}（停机原因：{plan.stop_reason.zh_label}）",
+            )
             if self._storage is not None and plan.stop_reason in (
                 StopReason.DIAMOND_GUARD,
                 StopReason.STAMINA_EXHAUSTED,
@@ -191,15 +257,22 @@ class CrusadeRunner:
                 StopReason.DEFEAT_LIMIT,
             ):
                 ann = render_debug_overlay(image, observation, plan, guard_blocked=guard_blocked)
-                self._storage.save_capture(
+                saved = self._storage.save_capture(
                     f"stop_{plan.stop_reason.value}",
                     image,
                     annotated_image=ann,
                     observation=observation,
                     extra_meta={"stop_reason": plan.stop_reason.value, "reason": plan.reason},
                 )
+                self._emit_log(
+                    "INFO",
+                    f"停机现场截图已保存：{saved.get('annotated') or saved.get('raw')}",
+                )
         else:
-            self._emit_log("INFO", f"[{plan.state.value}] {plan.reason}")
+            self._emit_log(
+                "INFO",
+                f"【{plan.state.zh_label}】{plan.reason}（{plan.wait_sec:.1f} 秒后再看一次）",
+            )
 
         annotated: Image.Image | None = None
         if self._on_preview is not None or self._config.save_debug_frames:
@@ -221,17 +294,40 @@ class CrusadeRunner:
 
     def run(self) -> RunStats:
         """Run tick loop until stop_event is set or state machine halts."""
-        mode_tag = "只读干跑模式 (Dry-Run)" if self._config.dry_run else f"自动执行 ({self._config.input_mode})"
+        self._started_at = self._clock()
+        mode_zh = (
+            "只读演练模式（只看画面做判断，绝不点鼠标）"
+            if self._config.dry_run
+            else (
+                "后台自动推图（不抢焦点/不移动物理鼠标）"
+                if self._config.input_mode == "background"
+                else "前台自动推图（短暂接管鼠标并自动归位）"
+            )
+        )
+        max_stage_desc = f"最多推 {self._config.max_stages} 关" if self._config.max_stages > 0 else "持续推进直到体力耗尽或章节结束"
+        self._emit_log("SUMMARY", "========== 开始主线讨伐任务 ==========")
+        self._emit_log("INFO", f"运行模式：{mode_zh}")
         self._emit_log(
             "INFO",
-            f"任务启动：{mode_tag} | 钻石消费护栏=强制开启 | 体力策略=不足即停机",
+            (
+                f"推进规则：{max_stage_desc} | 连续战败 {self._config.max_consecutive_defeats} 次停机 | "
+                f"卡死超时 {self._config.stuck_timeout_sec:.0f} 秒 | "
+                f"自动跳剧情={'开' if self._config.auto_skip_story else '关'}"
+            ),
         )
+        self._emit_log(
+            "GUARD",
+            "安全底线已锁定：严禁任何钻石/储值/购买确认点击；遇到体力不足立即停机（不买钻、不自动喝药）。",
+        )
+        if self._storage is not None:
+            self._emit_log("INFO", f"本次完整文本日志将实时记录到：{self._storage.text_log_path}")
+
         while not self._stop_event.is_set():
             try:
                 plan = self.step_once()
             except Exception as exc:
                 self.stats.stop_reason = StopReason.WINDOW_LOST
-                self._emit_log("ERROR", f"运行异常，已安全停机: {exc}")
+                self._emit_log("ERROR", f"运行中发生意外异常，为保证安全已立刻停机：{exc}")
                 break
 
             if plan.kind == ActionKind.STOP:
@@ -240,20 +336,24 @@ class CrusadeRunner:
             wait_sec = max(plan.wait_sec, 0.2)
             if self._sleep_interruptible(wait_sec):
                 self.stats.stop_reason = StopReason.USER_STOPPED
-                self._emit_log("INFO", "收到用户停止指令，任务已安全结束")
+                self._emit_log("INFO", "收到你的停止指令，任务已安全收尾")
                 break
 
         if self._stop_event.is_set() and self.stats.stop_reason == StopReason.NONE:
             self.stats.stop_reason = StopReason.USER_STOPPED
-            self._emit_log("INFO", "收到用户停止指令，任务已安全结束")
+            self._emit_log("INFO", "收到你的停止指令，任务已安全收尾")
 
+        elapsed = max(self._clock() - (self._started_at or self._clock()), 0.0)
+        self._emit_log("SUMMARY", "========== 本次讨伐任务战报 ==========")
         self._emit_log(
-            "INFO",
+            "SUMMARY",
             (
-                f"任务结束 | 停止原因={self.stats.stop_reason.value} | "
-                f"通关={self.stats.stages_cleared} | 战败={self.stats.total_defeats} | "
-                f"点击={self.stats.clicks_executed} (干跑={self.stats.clicks_dry_run}) | "
-                f"安全拦截={self.stats.safety_blocks}"
+                f"结束原因：{self.stats.stop_reason.zh_label}\n"
+                f"  · 总耗时：{elapsed:.1f} 秒（共检测 {self.stats.ticks} 轮画面）\n"
+                f"  · 本次通关：{self.stats.stages_cleared} 关 | 战败次数：{self.stats.total_defeats} 次 | 断线重连：{self.stats.reconnect_attempts} 次\n"
+                f"  · 执行点击：{self.stats.clicks_executed} 次（只读演练模拟：{self.stats.clicks_dry_run} 次）| 安全护栏拦截：{self.stats.safety_blocks} 次"
             ),
         )
+        if self._storage is not None:
+            self._emit_log("SUMMARY", f"  · 日志文件：{self._storage.text_log_path}")
         return self.stats

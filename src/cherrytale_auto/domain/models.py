@@ -93,11 +93,41 @@ class ScreenState(str, Enum):
     REWARD_OR_CONTINUE = "reward_or_continue"
     UNKNOWN = "unknown"
 
+    @property
+    def zh_label(self) -> str:
+        return _SCREEN_STATE_ZH.get(self, self.value)
+
+
+_SCREEN_STATE_ZH: dict[ScreenState, str] = {
+    ScreenState.STAMINA_EXHAUSTED: "体力不足（安全停机）",
+    ScreenState.SPEND_MODAL_BLOCKED: "消费/钻石弹窗（已硬拦截）",
+    ScreenState.PROMO_POPUP: "促销/礼包弹窗",
+    ScreenState.DISCONNECT_MODAL: "网络断线弹窗",
+    ScreenState.CHAPTER_END: "章节终点（已无下一关）",
+    ScreenState.BATTLE_DEFEAT: "战斗失败结算",
+    ScreenState.BATTLE_VICTORY: "战斗胜利结算",
+    ScreenState.STORY_SKIP: "剧情对话（可跳过）",
+    ScreenState.BATTLE_ACTIVE: "正在战斗中",
+    ScreenState.STAGE_PREP: "备战/选关界面",
+    ScreenState.CRUSADE_ENTRY: "冒险页（准备进入讨伐）",
+    ScreenState.ADVENTURE_ENTRY: "主界面（准备进入冒险）",
+    ScreenState.REWARD_OR_CONTINUE: "结算/提示弹窗",
+    ScreenState.UNKNOWN: "过渡或加载中",
+}
+
 
 class ActionKind(str, Enum):
     CLICK = "click"
     WAIT = "wait"
     STOP = "stop"
+
+    @property
+    def zh_label(self) -> str:
+        return {
+            ActionKind.CLICK: "点击操作",
+            ActionKind.WAIT: "继续等待",
+            ActionKind.STOP: "停止运行",
+        }[self]
 
 
 class StopReason(str, Enum):
@@ -112,6 +142,25 @@ class StopReason(str, Enum):
     RECONNECT_LIMIT = "reconnect_limit"
     STUCK_TIMEOUT = "stuck_timeout"
     WINDOW_LOST = "window_lost"
+
+    @property
+    def zh_label(self) -> str:
+        return _STOP_REASON_ZH.get(self, self.value)
+
+
+_STOP_REASON_ZH: dict[StopReason, str] = {
+    StopReason.NONE: "运行中",
+    StopReason.USER_STOPPED: "已手动停止",
+    StopReason.MAX_STAGES_REACHED: "已达到本次设定的通关数量上限",
+    StopReason.MAX_TICKS_REACHED: "已达到最大检测轮数",
+    StopReason.STAMINA_EXHAUSTED: "体力不足，按安全策略自动停机（不买钻、不自动喝药）",
+    StopReason.DIAMOND_GUARD: "触发钻石/消费硬护栏，已紧急停机防止误花",
+    StopReason.DEFEAT_LIMIT: "连续战败次数达到上限，已停机防止白耗体力",
+    StopReason.CHAPTER_END: "已推到当前章节终点，无后续关卡",
+    StopReason.RECONNECT_LIMIT: "网络断线重连次数超限，已安全停机",
+    StopReason.STUCK_TIMEOUT: "画面长时间静止或无响应，已自动防卡死停机",
+    StopReason.WINDOW_LOST: "目标游戏窗口已关闭、失效或被最小化",
+}
 
 
 @dataclass(frozen=True)
