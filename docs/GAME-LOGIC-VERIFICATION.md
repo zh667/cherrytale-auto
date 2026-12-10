@@ -36,10 +36,10 @@
    - 偏中右 `Info/Left/StoryBox`（HCG 故事盒）自带 `NewTip`（**`norm_x = 0.749`**）与 `Unlock_Btn`（`解锁`，`norm_x = 0.699`），而右侧真正可进图的关卡列表 `Section/LevelView` 中关卡卡片的 `New` 标签位于 **`norm_x = 0.809`**，可点击行中心在 **`norm_x = 0.85`**，右侧星数宝箱 `Box/Gold` 在 `norm_x = 0.941`。
    - 此外，`TagArrow/Arrow/Text`（`点击进入关卡`）在 Prefab 中默认 `active=False`（仅新手引导激活），左下角 `Info/down/Botton_NewsSection` 提供 **`最新进度`** 按钮（`norm=(0.127, 0.891)`），未开放关卡显示 `Unopened/OpenLevel_Text`（`Lv.XX`）。
    - **修正**：关卡 `New` 识别严格限定在 `0.780 ≤ norm_x ≤ 0.865`，点击落点固定在 `norm_x = 0.85`（避开左侧 `StoryBox` 与右侧宝箱预览）；无 `New` 时先点一次 `最新进度` 跳转前沿小章，再选取 `Lv.XX` 锁线上方最靠下的已解锁关卡。
-5. **剧情界面（`Story_PerfromUI`）的跳过按钮是纯图标，无「跳过」文字**：
-   - `Story_PerfromUI/BackGround_FullScreen/BtnGroup` 位于对话框右上方（**底部偏上 `cy = 511, norm_y = 0.798`**，而非屏幕右上角！），采用 `MiddleRight` 的 `HorizontalLayoutGroup`（`spacing = 10`）：依次排列 `Title_Story(130, 含 OFF/ON 文本)` → `Root_word(45)` → `Root_Auto(45)` → `Root_Close(45)` → **`Root_Skip/SkipBtn(45, 纯图标)`** → `Root_info(45)`。
-   - 因为 `Root_info` 在 `Root_Skip` 右侧，从 OCR 识别到的 `OFF` / `ON` 文本框中心到 `SkipBtn` 中心的水平偏移量恒定不变（`OFF` 向右 `+0.206 * 画布宽`，`ON` 向右 `+0.231 * 画布宽`，`Y` 相同）。
-   - 点击 `SkipBtn` 后弹出 `Global_TextDialog` / `Global_TextDialogWithToggle`，固定三键为 `取消` | **`观看剧情`** | **`确认`**；教学跳过 `Global_TeachSkip` 右上角按钮文案则为英文 **`SKIP`**。
+5. **剧情界面（`Story_PerfromUI`）的跳过按钮是纯图标，且常规主线对话会动态隐藏 `Title_Story (OFF/ON)`**：
+   - `Story_PerfromUI/BackGround_FullScreen/BtnGroup` 位于对话框右上方（**底部偏上 `cy = 511, norm_y = 0.798`**，而非屏幕右上角！），采用 `MiddleRight` 的 `HorizontalLayoutGroup`（`spacing = 10`）：依次排列 `Title_Story(130, 仅 HCG 动态模式激活，主线对话运行时隐藏！)` → `Root_word(45)` → `Root_Auto(45)` → `Root_Close(45)` → **`Root_Skip/SkipBtn(45, 绿色双三角 ⏩ 纯图标，恒在右起第 2 个，norm_x = 0.921)`** → `Root_info(45, 右起第 1 个紫红菜单图标)`。
+   - **真机主线对话核验**：普通主线剧情画面整屏仅 1 行对白字幕，无 `跳过` 文字也无 `OFF/ON` 文字；现由 `extract_story_skip_button` 直接检测 `norm_x ∈ [0.885, 0.955], norm_y ∈ [0.755, 0.855]` 的绿色 `⏩` 图标质心，并校验同行等距（`pitch ≈ 0.0484 * cw`）的 **5 枚白色圆环按钮边框**（半径 `0.0080..0.0138 * cw` 白色像素占比 `≥ 0.35` 命中至少 4 枚），在主线对话真机图 100% 命中，61 张历史非剧情截图 **0 误报**。
+   - 点击 `SkipBtn` 后若弹出确认框（如 `观看剧情` + `确认`、`跳过整段教学` + `确认` 或 `要观看战斗展演吗？` + `略过展演`）则自动点击对应跳过确认键；教学跳过 `Global_TeachSkip` 右上角按钮文案则为英文 **`SKIP`**。
 6. **战斗结算（`BattleResult_Main` / `BattleFail_Main`）的「胜利 / 失败」是美术图片而非 Text 组件**：
    - `BattleResult_Main`（胜利）：真实 Text 组件为 **`获得经验`**、**`获得道具`**、底部 **`下一关`**（`Btn_Next/Text`）及 **`STATS`** / **`Redo`** / **`EXIT`**（或倒计时 `自动进入下一关` / `X秒后返回至组队画面`）。
    - `BattleFail_Main`（战败）：真实 Text 组件为养成跳转提示（如 **`召唤更多角色`**）及底部 **`STATS`** / **`Redo`**（`Btn_Replay`）/ **`EXIT`**（`Btn_Leave`），且不含 `获得经验` / `获得道具` / `下一关`。

@@ -25,6 +25,7 @@ from cherrytale_auto.vision import (
     extract_claimable_star_chest,
     extract_hero_cards,
     extract_star_conditions,
+    extract_story_skip_button,
     is_mostly_black,
     render_debug_overlay,
 )
@@ -260,6 +261,41 @@ class TestConfigAndVisionUtils(unittest.TestCase):
         assert claim_px is not None
         self.assertAlmostEqual(claim_px[0], cx3, delta=3)
         self.assertAlmostEqual(claim_px[1], cy3, delta=3)
+
+    def test_extract_story_skip_button_green_fast_forward_inside_five_white_rings(self) -> None:
+        import numpy as np
+
+        img = Image.new("RGB", (1136, 640), (38, 52, 68))
+        draw = ImageDraw.Draw(img)
+        vp = Rect(0, 0, 1136, 640)
+        cy = 511  # norm_y = 0.798
+        skip_cx = 1046  # norm_x = 0.921 (2nd from right)
+        pitch = 55  # 0.0484 * 1136
+
+        # Draw 5 white-ringed circular buttons (-3, -2, -1, 0, +1 around skip_cx)
+        for k in (-3, -2, -1, 0, 1):
+            bx = skip_cx + k * pitch
+            draw.ellipse([bx - 13, cy - 13, bx + 13, cy + 13], fill=(248, 248, 248))
+            draw.ellipse([bx - 9, cy - 9, bx + 9, cy + 9], fill=(165, 165, 165))
+        # Draw green `⏩` inside button 0 (`skip_cx`)
+        draw.polygon([(skip_cx - 6, cy - 6), (skip_cx - 6, cy + 6), (skip_cx + 1, cy)], fill=(85, 195, 95))
+        draw.polygon([(skip_cx + 1, cy - 6), (skip_cx + 1, cy + 6), (skip_cx + 7, cy)], fill=(85, 195, 95))
+
+        subtitle_only = (
+            OcrBox("将那娇小的身躯挺起，加百列自鸣得意地等待着", 0.98, Rect(90, 560, 920, 595), 0.44, 0.90, (0.08, 0.87, 0.81, 0.93)),
+        )
+        hit = extract_story_skip_button(np.asarray(img, dtype=np.uint8), vp, subtitle_only)
+        self.assertIsNotNone(hit)
+        assert hit is not None
+        self.assertAlmostEqual(hit[0], skip_cx, delta=4)
+        self.assertAlmostEqual(hit[1], cy, delta=4)
+
+        # Suppressed when confirmation modal (`确认` / `取消`) is already open over the story screen
+        modal_ocr = (
+            *subtitle_only,
+            OcrBox("确认", 0.99, Rect(660, 370, 760, 405), 0.62, 0.60, (0.58, 0.58, 0.67, 0.63)),
+        )
+        self.assertIsNone(extract_story_skip_button(np.asarray(img, dtype=np.uint8), vp, modal_ocr))
 
 
 if __name__ == "__main__":

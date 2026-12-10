@@ -76,6 +76,7 @@ class FrameObservation:
     star_conditions: tuple[StarConditionItem, ...] = ()
     hero_cards: tuple[HeroCardSlot, ...] = ()
     claimable_star_chest_px: tuple[int, int] | None = None
+    story_skip_icon_px: tuple[int, int] | None = None
 
     @classmethod
     def from_boxes(
@@ -90,6 +91,7 @@ class FrameObservation:
         star_conditions: list[StarConditionItem] | tuple[StarConditionItem, ...] = (),
         hero_cards: list[HeroCardSlot] | tuple[HeroCardSlot, ...] = (),
         claimable_star_chest_px: tuple[int, int] | None = None,
+        story_skip_icon_px: tuple[int, int] | None = None,
     ) -> FrameObservation:
         vp = viewport or Rect(0, 0, image_width, image_height)
         return cls(
@@ -102,6 +104,7 @@ class FrameObservation:
             star_conditions=tuple(star_conditions),
             hero_cards=tuple(hero_cards),
             claimable_star_chest_px=claimable_star_chest_px,
+            story_skip_icon_px=story_skip_icon_px,
         )
 
 

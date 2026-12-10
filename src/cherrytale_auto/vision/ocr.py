@@ -15,6 +15,7 @@ from cherrytale_auto.vision.frame_utils import (
     extract_claimable_star_chest,
     extract_hero_cards,
     extract_star_conditions,
+    extract_story_skip_button,
     is_embedded_subviewport,
 )
 
@@ -125,6 +126,7 @@ class OcrEngine:
         star_conditions = extract_star_conditions(rgb, viewport, box_tuple)
         hero_cards = extract_hero_cards(rgb, viewport, box_tuple)
         claimable_chest = extract_claimable_star_chest(rgb, viewport, box_tuple)
+        story_skip_px = extract_story_skip_button(rgb, viewport, box_tuple)
 
         return FrameObservation(
             timestamp=ts,
@@ -136,4 +138,5 @@ class OcrEngine:
             star_conditions=star_conditions,
             hero_cards=hero_cards,
             claimable_star_chest_px=claimable_chest,
+            story_skip_icon_px=story_skip_px,
         )

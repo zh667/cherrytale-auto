@@ -6,6 +6,7 @@ from .frame_utils import (
     extract_claimable_star_chest,
     extract_hero_cards,
     extract_star_conditions,
+    extract_story_skip_button,
     is_mostly_black,
     render_debug_overlay,
 )
@@ -18,6 +19,7 @@ __all__ = [
     "extract_claimable_star_chest",
     "extract_hero_cards",
     "extract_star_conditions",
+    "extract_story_skip_button",
     "is_mostly_black",
     "render_debug_overlay",
 ]

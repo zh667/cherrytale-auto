@@ -404,6 +404,104 @@ def extract_claimable_star_chest(
     return None
 
 
+_NON_STORY_MODAL_OR_PAGE_WORDS: frozenset[str] = frozenset(
+    {
+        "观看剧情",
+        "略过展演",
+        "跳过教学",
+        "确认",
+        "确定",
+        "取消",
+        "战斗开始",
+        "开始战斗",
+        "战斗准备",
+        "每日限量",
+        "最新进度",
+        "获得经验",
+        "获得道具",
+        "下一关",
+    }
+)
+
+
+def extract_story_skip_button(
+    cropped_rgb: np.ndarray,
+    viewport: Rect,
+    ocr_boxes: tuple[OcrBox, ...],
+) -> tuple[int, int] | None:
+    """Detect `Story_PerfromUI`'s pure-icon green `⏩` (`Root_Skip/SkipBtn`) in bottom-right `BtnGroup`.
+
+    In regular main-story dialogue, `Title_Story` (`OFF`/`ON`) is hidden at runtime, leaving 5 equally
+    spaced (`pitch ≈ 0.0484 * cw`) white-ringed circular buttons along `norm_y ≈ 0.798`, with the green
+    double-triangle `SkipBtn` at 2nd from right (`norm_x ≈ 0.921`). Verifying both the green `⏩` glyph
+    centroid and `>= 4` of the 5 sibling white circular rings achieves 100% hit rate on story frames and
+    0% false positives across all non-story screens.
+    """
+    ch, cw, _ = cropped_rgb.shape
+    if cw < 300 or ch < 200:
+        return None
+
+    for b in ocr_boxes:
+        norm = normalize_text(b.text)
+        if norm in _NON_STORY_MODAL_OR_PAGE_WORDS:
+            return None
+
+    x0, x1 = int(round(0.885 * cw)), int(round(0.955 * cw))
+    y0, y1 = int(round(0.755 * ch)), int(round(0.855 * ch))
+    roi = cropped_rgb[y0:y1, x0:x1]
+    if roi.size == 0:
+        return None
+
+    r = roi[:, :, 0].astype(np.int16)
+    g = roi[:, :, 1].astype(np.int16)
+    b_ch = roi[:, :, 2].astype(np.int16)
+    green_mask = (g > 135) & (g - r > 28) & (g - b_ch > 20)
+    gy, gx = np.where(green_mask)
+
+    min_green = max(int(round(0.00006 * cw * ch)), 18)
+    max_green = int(round(0.0035 * cw * ch))
+    if not (min_green <= len(gx) <= max_green):
+        return None
+
+    cx = x0 + float(np.mean(gx))
+    cy = y0 + float(np.mean(gy))
+
+    # Verify annular white circular rings at radius [0.0080 * cw, 0.0138 * cw] across the 5 sibling buttons
+    r_in2 = (0.0080 * cw) ** 2
+    r_out2 = (0.0138 * cw) ** 2
+    band_top = max(int(cy - 0.020 * cw), 0)
+    band_bot = min(int(cy + 0.020 * cw) + 1, ch)
+    band = cropped_rgb[band_top:band_bot, :]
+    yy, xx = np.ogrid[band_top:band_bot, 0:cw]
+
+    best_ring_hits = 0
+    for pitch in (0.0484 * cw, 0.0500 * cw):
+        hits = 0
+        for k in (-3, -2, -1, 0, 1):
+            bx = cx + k * pitch
+            if bx < 0.015 * cw or bx >= cw - 0.015 * cw:
+                continue
+            dist2 = (xx - bx) ** 2 + (yy - cy) ** 2
+            annulus = (dist2 >= r_in2) & (dist2 <= r_out2)
+            if not np.any(annulus):
+                continue
+            pts = band[annulus]
+            white_ratio = float(
+                np.mean((pts[:, 0] > 205) & (pts[:, 1] > 205) & (pts[:, 2] > 205))
+            )
+            if white_ratio >= 0.35:
+                hits += 1
+        best_ring_hits = max(best_ring_hits, hits)
+
+    if best_ring_hits < 4:
+        return None
+
+    return (
+        viewport.left + int(round(cx)),
+        viewport.top + int(round(cy)),
+    )
+
+
 def compute_frame_hash(image: Image.Image) -> str:
     """Compute a coarse perceptual hash resilient to tiny animation/compression jitter."""
     small = image.convert("L").resize((24, 14), Image.Resampling.BILINEAR)

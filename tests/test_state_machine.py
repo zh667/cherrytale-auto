@@ -38,6 +38,7 @@ def obs(
     stars: tuple[StarConditionItem, ...] = (),
     cards: tuple[HeroCardSlot, ...] = (),
     chest_px: tuple[int, int] | None = None,
+    story_skip_px: tuple[int, int] | None = None,
 ) -> FrameObservation:
     return FrameObservation.from_boxes(
         timestamp=ts,
@@ -48,6 +49,7 @@ def obs(
         star_conditions=stars,
         hero_cards=cards,
         claimable_star_chest_px=chest_px,
+        story_skip_icon_px=story_skip_px,
     )
 
 
@@ -287,7 +289,20 @@ class TestCrusadeStateMachine(unittest.TestCase):
         self.assertAlmostEqual(p_story.target_px[0], 1046, delta=4)
         self.assertEqual(p_story.target_px[1], off_box.bbox.center[1])
 
-        # 3. Story skip confirmation dialog (`取消` | `观看剧情` | `确认`)
+        # 2b. Main-story dialogue where `Title_Story (OFF/ON)` is hidden at runtime and ONLY 1 subtitle
+        # line + the visual green `⏩` icon (`story_skip_icon_px=(1046, 511)`) are present!
+        p_main_story = sm.decide(
+            obs(
+                [box("将那娇小的身躯挺起，加百列自鸣得意地等待着", 90, 560, 820, 32)],
+                ts=3.5,
+                h="main_story_no_off",
+                story_skip_px=(1046, 511),
+            )
+        )
+        self.assertEqual(p_main_story.state, ScreenState.STORY_SKIP)
+        self.assertEqual(p_main_story.kind, ActionKind.CLICK)
+        self.assertEqual(p_main_story.target_label, "剧情快进跳过(⏩)")
+        self.assertEqual(p_main_story.target_px, (1046, 511))
         confirm_box = box("确认", 680, 380, 106, 32)
         p_confirm = sm.decide(
             obs([box("取消", 340, 380), box("观看剧情", 510, 380), confirm_box], ts=4.5, h="story_dlg")

@@ -1823,11 +1823,32 @@ class CrusadeStateMachine:
 
         # --- Priority 7: Story Skip (`Story_PerfromUI`, `Global_TeachSkip`, `观看剧情` dialog) ---
         if self._config.auto_skip_story:
+            no_spend_on_screen = not self._guard.screen_has_any_spend_keyword(observation)
+
+            # 7a. `要观看战斗展演吗？` -> click `略过展演`
+            if no_spend_on_screen and ("战斗展演" in joined or "略过展演" in joined):
+                skip_exhibit = self._find_button(observation, ["略过展演"], exact=True)
+                if skip_exhibit is not None:
+                    box, label = skip_exhibit
+                    return self._finalize(
+                        observation,
+                        ActionPlan(
+                            kind=ActionKind.CLICK,
+                            state=ScreenState.STORY_SKIP,
+                            reason=f"检测到战斗展演询问弹窗，点击「{label}」直接跳过",
+                            target_px=box.bbox.center,
+                            target_label=label,
+                            wait_sec=self._rules.timings.post_click_delay_sec,
+                            matched_box=box,
+                        ),
+                    )
+
+            # 7b. Story / tutorial skip confirmation modal (`观看剧情` + `确认` / `跳过整段教学` + `确认`)
             watch_story_hit = self._has_any_phrase(joined, self._rules.buttons.story_watch_marker)
             has_skip_dialog = watch_story_hit is not None or (
                 "跳过" in joined and "已开启" not in joined
             )
-            if has_skip_dialog and not self._guard.screen_has_any_spend_keyword(observation):
+            if has_skip_dialog and no_spend_on_screen:
                 confirm_skip = self._find_button(
                     observation,
                     self._rules.buttons.confirm_non_spend,
@@ -1849,6 +1870,7 @@ class CrusadeStateMachine:
                         ),
                     )
 
+            # 7c. Explicit `SKIP` / `跳过` / `跳过教学` OCR button
             skip_btn = self._find_button(
                 observation,
                 self._rules.buttons.skip_story,
@@ -1871,6 +1893,22 @@ class CrusadeStateMachine:
                     ),
                 )
 
+            # 7d. Visual `Story_PerfromUI` bottom-right green `⏩` button inside 5 white-ringed icons
+            # (Main-story dialogue hides `Title_Story` `OFF`/`ON`, leaving only the 5 pure icons!)
+            if observation.story_skip_icon_px is not None and no_spend_on_screen:
+                return self._finalize(
+                    observation,
+                    ActionPlan(
+                        kind=ActionKind.CLICK,
+                        state=ScreenState.STORY_SKIP,
+                        reason="检测到剧情对话右下角圆标工具栏，点击绿色「⏩」快进跳过按钮",
+                        target_px=observation.story_skip_icon_px,
+                        target_label="剧情快进跳过(⏩)",
+                        wait_sec=self._rules.timings.post_click_delay_sec,
+                    ),
+                )
+
+            # 7e. Fallback `OFF`/`ON` horizontal anchor offset (HCG Spine mode)
             icon_skip = self._find_story_icon_skip(observation, joined)
             if icon_skip is not None:
                 target_px, anchor_box = icon_skip
