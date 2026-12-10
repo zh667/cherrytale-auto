@@ -6,9 +6,9 @@
 
 1. **本地 Unity 客户端与元数据**：
    - `CherryTale_Data/il2cpp_data/Metadata/global-metadata.dat`（IL2CPP v27 类型、字段与 UI 视图方法表）
-   - `CherryTale_Data/resources.assets`（内置核心 UI Prefab：`Level_return_Main_new`、`Story_PerfromUI`、`BattleResult_Main`、`BattleFail_Main` 等）
-   - `LocalLow/SuperHGame/CherryTale/Patch/LanguageSettings_zhcn.txt`（简体中文键值对本地化表）
-   - 热更 UI Prefab AssetBundle（内存解混淆后由 `UnityPy` 解析 `RectTransform` 层级与 `1136×640` 标准画布坐标：`Fight_team_Anime`、`Role0_team`、`Global_NoneStackUI_All`、`Global_TextDialog`、`Global_MainUI_UseEnergy`、`Global_CongratulationGet_Frame`、`Global_TeachSkip`）
+   - `CherryTale_Data/resources.assets`（内置核心 UI Prefab：`Level_return_Main_new`、`Level_LevelClass_close`、`Story_PerfromUI`、`BattleResult_Main`、`BattleFail_Main` 等）
+   - `LocalLow/SuperHGame/CherryTale/Patch/LanguageSettings_zhcn.txt`（简体中文键值对本地化表，含全部 16 条 `星等条件` 模板）
+   - 热更 UI Prefab AssetBundle（内存解混淆后由 `UnityPy` 解析 `RectTransform` 层级与 `1136×640` 标准画布坐标：`Fight_team_Anime`、`Role0_team`、`Role0_team_Filter`、`Role2DHUD`、`Global_NoneStackUI_All`、`Global_TextDialog`、`Global_MainUI_UseEnergy`、`Global_CongratulationGet_Frame`、`Global_TeachSkip`）
 2. **网页端真机窗口实测（`游戏专用Chrome`）**：
    - 外层窗口客户区 `1920×1032`，内嵌居中 `1136×640`（16:9）Unity WebGL 画布 `Rect(388, 272, 1524, 912)`。
    - `PrintWindow(PW_RENDERFULLCONTENT)` 后台截屏（约 28ms）与 `Chrome_RenderWidgetHostHWND` `PostMessage` 后台静默点击均已实测生效。
@@ -19,7 +19,7 @@
 
 ## 2. 核心反编译发现（纠正直觉假设的关键差异）
 
-在反编译真实 UI Prefab 后，确认以下 **6 处与常规直觉完全不同** 的界面真相：
+在反编译真实 UI Prefab 后，确认以下 **8 处与常规直觉完全不同** 的界面真相：
 
 1. **冒险地图（`Level_Top_OB`）上的「挑战关卡」不是开战按钮，而是独立的战术教学模式**：
    - 冒险地图四角分别为：左 `讨伐`（主线）、上 `挑战关卡`（战术教学）、下 `素材关卡`、右 `辉煌航迹`。
@@ -43,6 +43,17 @@
    - `BattleResult_Main`（胜利）：真实 Text 组件为 **`获得经验`**、**`获得道具`**、底部 **`下一关`**（`Btn_Next/Text`）及 **`STATS`** / **`Redo`** / **`EXIT`**（或倒计时 `自动进入下一关` / `X秒后返回至组队画面`）。
    - `BattleFail_Main`（战败）：真实 Text 组件为养成跳转提示（如 **`召唤更多角色`**）及底部 **`STATS`** / **`Redo`**（`Btn_Replay`）/ **`EXIT`**（`Btn_Leave`），且不含 `获得经验` / `获得道具` / `下一关`。
    - **体力药水弹窗（`Global_MainUI_UseEnergy`）**：当背包有体力药水但当前体力不足以开战时，弹窗标题为 **`使用道具`**（含列表按钮 **`使用`** 与底部 **`关闭`**），而非直接写“体力不足”——现已纳入 `DiamondSafetyGuard` 第一层，一旦检出立即按 `STAMINA_EXHAUSTED` 安全停机。
+7. **点击讨伐关卡行后先进入中间详情页（`Level_LevelClass_close`，左上 `< 关卡`），而非直接进编队**：
+   - 在 `Level_return_Main_new`（`< 讨伐`）点击关卡卡片后，首先打开的是 `Level_LevelClass_close`（左上 `< 关卡`）：
+     - 右下角进编队按钮 `Ready_Btn` 文案为 **`战斗准备`**（`norm=(0.879, 0.807)`），而非 `战斗开始`；当冒险团等级不足时该按钮隐藏并显示 **`关卡未解锁 需冒险团达到XX级`**。
+     - 左右边缘配有同一小章内快速切关箭头 `PreArea_btn`（`<`，`norm=(0.029, 0.492)`）与 `NextArea_btn`（`>`，`norm=(0.988, 0.492)`）。
+   - **三星点亮像素核验**：`星等条件` 下方 3 行条件左侧星标（`[row.left - 0.026*cw : row.left - 0.004*cw]`）在真机 WebGL 截图中，**已达成金星**满足 `(R>185) & (G>135) & (R-B>75)` 的像素占比达 **`0.521..0.644`**，**未达成灰星**占比恒为 **`0.000`**（阈值设为 `0.10` 余量极宽）。若 3 颗星全亮则自动点右侧 `>` 跳往下一关（绝不重复耗体刷满星关），小章全满星则退回 `< 讨伐` 切换下一小章圆标（`y=0.953, x=0.207 + idx*0.053`）；若遇等级锁，在 `auto` 选部模式下会自动从受限的 `第一部` 切换至 `第二部` 或回退上一章节（`x=0.025, y=0.391 / 0.297`）查漏补星。
+8. **按未达成三星条件自动核对与调整编队（`Fight_team_Anime` + `Role0_team_Filter` + `Role2DHUD`）**：
+   - `LanguageSettings_zhcn.txt` 中队伍类 `星等条件` 共涵盖 6 种属性（`火/土/风/水/光/暗 系`）、2 种攻击类型（`物攻/魔攻`）与 7 种定位（映射至 `Role0_team_Filter` 的 `前排强袭攻击 / 防护 / 狙击 / 毁灭 / 辅助`）。
+   - `Fight_team_Anime` 右栏自带 6 枚一键属性筛选开关 `Select_battleelement`（位于 `选别/等级/降序` 栏下方 `+0.067*h`、`norm_y=0.323`，X 坐标依次为 `火=0.706, 土=0.754, 风=0.803, 水=0.851, 光=0.900, 暗=0.947`）以及 `Select_Btn`（**`选别`**，`norm=(0.732, 0.256)`，打开 `Role0_team_Filter` `筛选 -> 重置 -> 勾选条件 -> 确定`）。
+   - **“已有则不换”核验依据**：反编译 `Hero_ListCopy` 确认已上阵角色卡片覆盖半透明暗遮罩 `Image_dark`（`m_Color = rgba(34, 22, 22, 0.522)`），数学上将卡片底板亮度上限压至 `≤ 135.4`（未上阵浅米色底板 80 分位亮度 `> 175`）。筛选出目标属性/类型后：
+     - 若检测到任一卡片已带 `Image_dark` 暗遮罩（或角色名已出现在左侧场上 `Role2DHUD`），说明**当前队伍已满足该条件，直接保持原队点击 `战斗开始`**；
+     - 若均未上阵且场上已满 5 人（识别左侧场上 `Lv.XX` 数量），先点击等级最低角色的 `Role2DHUD/Role_Btn`（`Lv.XX` 下方 `+0.13*h`）腾出 1 个位置，再点击右侧列表第 1 位高战力达标角色上阵，随后开战。
 
 ---
 
@@ -54,8 +65,10 @@
 | `CRUSADE_ENTRY` | `Level_Top_OB` | `讨伐`（左 `0.22, 0.53`），屏蔽左上 `< 冒险` | 仅点击 `讨伐`，绝不点 `挑战关卡` / `素材关卡` / `辉煌航迹` |
 | `CRUSADE_PART_SELECT` | `Level_Main_Select` | `第一部`（`0.33, 0.21`）/ `第二部`（`0.67, 0.21`）+ 底栏 `点击任一空白处关闭` | 默认 `auto` 优先选未满 `100%` 的 `第一部`（或按 GUI 指定的 `part1`/`part2`），点击 `StoryCg` 卡片中心；同时通过 `x≥0.18` 排除 `Level_return_Main_new` 左缘 `x=0.043` 的部数切换下拉框 |
 | `WRONG_SUBPAGE` | `Global_NoneStackUI_All/Main/Return_copy` | 左上返回区（`x≤0.26, y≤0.12`）命中 `挑战关卡` / `素材关卡` / `辉煌航迹` 等 | 点击左上角返回按钮退回 `冒险` 页 |
-| `CRUSADE_MAP` | `Level_return_Main_new` | 左上 `< 讨伐` 或屏内含 `最新进度` / `每日限量` / `点击进入关卡` | ① `点击进入关卡` → ② 右栏 `0.78..0.865` 的关卡 `New` → ③ 点一次 `最新进度` → ④ 选 `Lv.XX` 上方最末解锁关（落点 `x=0.85`） |
-| `STAGE_PREP` | `Role0_team` + `Fight_team_Anime` | 右下 `PVE_Btn/StartText` = **`战斗开始`**（兼容 `开始战斗`） | 点击 `战斗开始`；若连续 2 次画面未变且存在 `一键组队`（空队保护），自动点一次 `一键组队` |
+| `CRUSADE_MAP` | `Level_return_Main_new` | 左上 `< 讨伐` 或屏内含 `最新进度` / `每日限量` / `点击进入关卡` | ① 等级锁（`解锁条件`/`冒险团达到`/`Lv.XX` 锁首行）自动切 `第二部` 或回退上一章 → ② `点击进入关卡` / 右栏 `New` / 未首通 `x50` → ③ 点一次 `最新进度` → ④ 进入已解锁关卡核对三星 |
+| `STAGE_DETAIL` | `Level_LevelClass_close` | 左上 `< 关卡`、右下 **`战斗准备`**（`0.879, 0.807`）或 `关卡未解锁` | ① `关卡未解锁` 退回讨伐页；② `3/3` 金星（`gold_ratio ≥ 0.10`）点右侧 `>`（`0.985, 0.492`）跳过不重打；③ `<3` 星提取待达成条件并点 **`战斗准备`**（绝不点 `扫荡`/`扫荡五次`） |
+| `STAGE_PREP` | `Role0_team` + `Fight_team_Anime` | 右下 `PVE_Btn/StartText` = **`战斗开始`**（兼容 `开始战斗`） | ① 若由 `下一关` 直入且 `3/3` 星则退回；② 按未达成三星条件点属性图标或 `选别` 核对队伍（已有对应角色则不换，缺人则下阵最低 `Lv.XX` 换上首位达标角色）；③ 点击 `战斗开始`（空队保护自动点 `一键组队`） |
+| `TEAM_FILTER` | `Role0_team_Filter` | 弹窗同时含 `筛选` + `重置` + `确定` | 依次点击 `重置` → 勾选三星条件所需 `物攻/魔攻/职业` → 点击 `确定` 返回编队 |
 | `STORY_SKIP` | `Story_PerfromUI`, `Global_TeachSkip`, `Global_TextDialog` | ① `观看剧情` + `确认` 弹窗；② `SKIP` / `跳过` 文本；③ 底栏 `OFF`/`ON`（`y≈0.80`）锚点 | 点击 `确认` / `SKIP` / 由 `OFF`/`ON` 偏移计算的 `SkipBtn` 图标（全程经钻石护栏复核） |
 | `BATTLE_ACTIVE` | `Battle_Main` + `BattleHeroBtn_Root` | 左上 `Stage 1..9`、左下 `Auto`、或 `追击技能`/`中断技能`/`敌方吟唱中`/`自动战斗中无法操作` | 保持等待（战斗专属超时 ≥180s），可选点 `跳过该场次战斗` |
 | `BATTLE_VICTORY` | `BattleResult_Main` | `获得经验` / `获得道具` / `下一关` / `自动进入下一关` | 通关计数 +1，优先点 `下一关`；小章末尾无 `下一关` 时点 `EXIT` 回选关页续推新章 |

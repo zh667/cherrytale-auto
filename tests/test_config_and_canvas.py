@@ -21,6 +21,8 @@ from cherrytale_auto.vision import (
     OcrEngine,
     compute_frame_hash,
     detect_game_viewport,
+    extract_hero_cards,
+    extract_star_conditions,
     is_mostly_black,
     render_debug_overlay,
 )
@@ -124,6 +126,71 @@ class TestConfigAndVisionUtils(unittest.TestCase):
             self.assertEqual(rep.plan.kind, ActionKind.CLICK)
             self.assertTrue(rep.guard_verdict.allowed)
             self.assertTrue(rep.saved_paths["annotated"].exists())
+
+    def test_extract_star_conditions_gold_vs_grey_stars(self) -> None:
+        img = Image.new("RGB", (1136, 640), (242, 236, 224))
+        draw = ImageDraw.Draw(img)
+        vp = Rect(0, 0, 1136, 640)
+
+        def _mk_box(txt: str, l: int, t: int, r: int, b: int) -> OcrBox:
+            rc = Rect(l, t, r, b)
+            cx, cy = rc.center
+            return OcrBox(txt, 0.98, rc, cx / 1136, cy / 640, (l / 1136, t / 640, r / 1136, b / 640))
+
+        # Row 1: gold star (achieved), Row 2: grey star (unmet), Row 3: gold star (achieved)
+        draw.rectangle([528, 170, 548, 188], fill=(245, 200, 55))
+        draw.rectangle([528, 204, 548, 222], fill=(145, 145, 142))
+        draw.rectangle([528, 238, 548, 256], fill=(242, 196, 52))
+
+        boxes = (
+            _mk_box("星等条件", 526, 136, 616, 156),
+            _mk_box("可获得的奖励", 885, 136, 1000, 156),
+            _mk_box("关卡通关", 554, 169, 634, 189),
+            _mk_box("EXP", 884, 168, 920, 188),
+            _mk_box("队伍中有", 554, 203, 634, 223),
+            _mk_box("风系英雄", 638, 203, 718, 223),
+            _mk_box("在60秒内通关", 554, 237, 680, 257),
+        )
+        import numpy as np
+
+        stars = extract_star_conditions(np.asarray(img, dtype=np.uint8), vp, boxes)
+        self.assertEqual(len(stars), 3)
+        self.assertEqual([(s.text, s.achieved) for s in stars], [
+            ("关卡通关", True),
+            ("队伍中有风系英雄", False),
+            ("在60秒内通关", True),
+        ])
+
+    def test_extract_hero_cards_deployed_dark_mask_vs_undeployed(self) -> None:
+        img = Image.new("RGB", (1136, 640), (60, 65, 75))
+        draw = ImageDraw.Draw(img)
+        vp = Rect(0, 0, 1136, 640)
+
+        # Card 1 (y ~ 275): deployed (`Image_dark` dark overlay -> luminance ~ 105 <= 150)
+        draw.rectangle([790, 235, 1100, 325], fill=(108, 102, 100))
+        # Card 2 (y ~ 390): undeployed cream card plate -> luminance ~ 225 > 150
+        draw.rectangle([790, 350, 1100, 440], fill=(232, 226, 214))
+
+        def _mk_box(txt: str, l: int, t: int, r: int, b: int) -> OcrBox:
+            rc = Rect(l, t, r, b)
+            cx, cy = rc.center
+            return OcrBox(txt, 0.96, rc, cx / 1136, cy / 640, (l / 1136, t / 640, r / 1136, b / 640))
+
+        boxes = (
+            _mk_box("战斗开始", 913, 550, 1007, 598),
+            _mk_box("仙度瑞拉", 910, 255, 995, 278),
+            _mk_box("战力 5420", 910, 290, 1010, 312),
+            _mk_box("彼得潘", 910, 370, 980, 393),
+            _mk_box("战力 4810", 910, 405, 1010, 427),
+        )
+        import numpy as np
+
+        cards = extract_hero_cards(np.asarray(img, dtype=np.uint8), vp, boxes)
+        self.assertEqual(len(cards), 2)
+        self.assertTrue(cards[0].is_deployed)
+        self.assertEqual(cards[0].label, "仙度瑞拉")
+        self.assertFalse(cards[1].is_deployed)
+        self.assertEqual(cards[1].label, "彼得潘")
 
 
 if __name__ == "__main__":

@@ -6,10 +6,12 @@ from cherrytale_auto.domain import (
     ActionKind,
     CrusadeStateMachine,
     FrameObservation,
+    HeroCardSlot,
     OcrBox,
     Rect,
     RunConfig,
     ScreenState,
+    StarConditionItem,
     StopReason,
     load_crusade_rules,
 )
@@ -28,13 +30,22 @@ def box(text: str, x: int, y: int, w: int = 120, h: int = 40) -> OcrBox:
     )
 
 
-def obs(boxes: list[OcrBox], *, ts: float, h: str) -> FrameObservation:
+def obs(
+    boxes: list[OcrBox],
+    *,
+    ts: float,
+    h: str,
+    stars: tuple[StarConditionItem, ...] = (),
+    cards: tuple[HeroCardSlot, ...] = (),
+) -> FrameObservation:
     return FrameObservation.from_boxes(
         timestamp=ts,
         image_width=1136,
         image_height=640,
         ocr_boxes=boxes,
         frame_hash=h,
+        star_conditions=stars,
+        hero_cards=cards,
     )
 
 
@@ -248,12 +259,12 @@ class TestCrusadeStateMachine(unittest.TestCase):
         self.assertEqual(p1.target_label, "最新进度")
         self.assertEqual(p1.target_px, latest_box.bbox.center)
 
-        # Visit tick 2: picks highest unlocked stage ("2" at y~277) above `Lv.45` lock (y~366)
+        # Visit tick 2: picks unlocked stage ("1" first when skipping 3-star stages so `< 关卡` scans 1->2 cleanly)
         p2 = sm.decide(obs(map_boxes, ts=2.5, h="cm_b"))
         self.assertEqual(p2.state, ScreenState.CRUSADE_MAP)
         assert p2.target_px is not None
         self.assertAlmostEqual(p2.target_px[0], 966, delta=5)
-        self.assertAlmostEqual(p2.target_px[1], 277, delta=5)
+        self.assertAlmostEqual(p2.target_px[1], 192, delta=5)
 
     def test_decompiled_team_prep_story_icon_skip_and_sprite_battle_results(self) -> None:
         sm = CrusadeStateMachine(self.rules, RunConfig())
@@ -362,6 +373,229 @@ class TestCrusadeStateMachine(unittest.TestCase):
             )
         )
         self.assertEqual(p_map.state, ScreenState.CRUSADE_MAP)
+
+    def test_stage_detail_3star_skip_locked_back_and_ready_battle(self) -> None:
+        sm = CrusadeStateMachine(self.rules, RunConfig())
+        back_box = box("关卡", 30, 12, 66, 26)
+        ready_box = box("战斗准备", 965, 502, 92, 32)
+
+        # 1. Locked `< 关卡` (`关卡未解锁需冒险团达到22级`) -> backs out immediately
+        p_lock = sm.decide(
+            obs(
+                [
+                    back_box,
+                    box("4-1意外的待遇关卡1", 740, 110, 150, 22),
+                    box("星等条件", 525, 135, 90, 22),
+                    box("关卡未解锁需冒险团达到22级", 570, 505, 220, 24),
+                ],
+                ts=1.0,
+                h="sd_lock",
+            )
+        )
+        self.assertEqual(p_lock.state, ScreenState.STAGE_DETAIL)
+        self.assertEqual(p_lock.kind, ActionKind.CLICK)
+        self.assertEqual(p_lock.target_px, back_box.bbox.center)
+
+        # 2. Already 3/3 stars -> skips `战斗准备` and clicks right `>` (`NextArea_btn` ~ (1119, 315))
+        three_stars = (
+            StarConditionItem("关卡通关", True, Rect(550, 170, 630, 190)),
+            StarConditionItem("全员存活", True, Rect(550, 205, 630, 225)),
+            StarConditionItem("在60秒内通关", True, Rect(550, 240, 680, 260)),
+        )
+        p_skip = sm.decide(
+            obs(
+                [
+                    back_box,
+                    box("2-6隐藏之力关卡1", 745, 110, 145, 22),
+                    ready_box,
+                ],
+                ts=2.5,
+                h="sd_3star_1",
+                stars=three_stars,
+            )
+        )
+        self.assertEqual(p_skip.state, ScreenState.STAGE_DETAIL)
+        self.assertEqual(p_skip.target_label, "下一关箭头(>)")
+        assert p_skip.target_px is not None
+        self.assertGreater(p_skip.target_px[0], 1100)
+        self.assertAlmostEqual(p_skip.target_px[1], 315, delta=5)
+
+        # If `>` stays on the exact same last stage title in the small-chapter -> backs out to switch area
+        p_end_area = sm.decide(
+            obs(
+                [
+                    back_box,
+                    box("2-6隐藏之力关卡1", 745, 110, 145, 22),
+                    ready_box,
+                ],
+                ts=4.0,
+                h="sd_3star_same",
+                stars=three_stars,
+            )
+        )
+        self.assertEqual(p_end_area.state, ScreenState.STAGE_DETAIL)
+        self.assertEqual(p_end_area.target_label, "返回(切换小章)")
+        self.assertEqual(p_end_area.target_px, back_box.bbox.center)
+
+        # 3. 2/3 stars (`队伍中有风系英雄` unmet) -> records `["风"]` and clicks `战斗准备` (never `扫荡`)
+        two_stars = (
+            StarConditionItem("关卡通关", True, Rect(550, 170, 630, 190)),
+            StarConditionItem("队伍中有风系英雄", False, Rect(550, 205, 700, 225)),
+            StarConditionItem("在60秒内通关", True, Rect(550, 240, 680, 260)),
+        )
+        p_ready = sm.decide(
+            obs(
+                [
+                    back_box,
+                    box("2-6隐藏之力关卡2", 745, 110, 145, 22),
+                    box("扫荡五次", 618, 504, 80, 28),
+                    box("扫荡", 815, 504, 60, 28),
+                    ready_box,
+                ],
+                ts=5.5,
+                h="sd_2star",
+                stars=two_stars,
+            )
+        )
+        self.assertEqual(p_ready.state, ScreenState.STAGE_DETAIL)
+        self.assertEqual(p_ready.target_label, "战斗准备")
+        self.assertEqual(p_ready.target_px, ready_box.bbox.center)
+
+    def test_auto_team_check_keeps_team_when_wind_hero_present_and_swaps_when_missing(self) -> None:
+        ready_box = box("战斗准备", 965, 502, 92, 32)
+        start_box = box("战斗开始", 913, 550, 94, 48)
+        sort_box = box("选别", 805, 152, 54, 24)
+        two_stars = (
+            StarConditionItem("关卡通关", True, Rect(550, 170, 630, 190)),
+            StarConditionItem("队伍中有风系英雄", False, Rect(550, 205, 700, 225)),
+            StarConditionItem("在60秒内通关", True, Rect(550, 240, 680, 260)),
+        )
+
+        # Case A: Wind hero ALREADY deployed -> filter Wind -> inspect `is_deployed=True` -> direct `战斗开始`!
+        sm_keep = CrusadeStateMachine(self.rules, RunConfig())
+        sm_keep.decide(obs([box("关卡", 30, 12, 66, 26), ready_box], ts=1.0, h="a1", stars=two_stars))
+
+        p_filt = sm_keep.decide(obs([sort_box, start_box], ts=2.5, h="a2"))
+        self.assertEqual(p_filt.state, ScreenState.STAGE_PREP)
+        self.assertEqual(p_filt.target_label, "筛选(风系)")
+        assert p_filt.target_px is not None
+        self.assertAlmostEqual(p_filt.target_px[0], int(round(0.803 * 1136)), delta=4)
+
+        p_start = sm_keep.decide(
+            obs(
+                [sort_box, start_box],
+                ts=4.0,
+                h="a3",
+                cards=(HeroCardSlot(center_px=(943, 280), norm_y=280 / 640, is_deployed=True, label="彼得潘"),),
+            )
+        )
+        self.assertEqual(p_start.state, ScreenState.STAGE_PREP)
+        self.assertEqual(p_start.target_label, "战斗开始")
+        self.assertEqual(p_start.target_px, start_box.bbox.center)
+
+        # Case B: Wind hero NOT in full 5-hero team -> filter Wind -> un-deploy lowest Lv.15 -> deploy #1 Wind -> `战斗开始`
+        sm_swap = CrusadeStateMachine(self.rules, RunConfig())
+        sm_swap.decide(obs([box("关卡", 30, 12, 66, 26), ready_box], ts=1.0, h="b1", stars=two_stars))
+        sm_swap.decide(obs([sort_box, start_box], ts=2.5, h="b2"))
+
+        field_lvs = [
+            box("Lv.35", 180, 190, 54, 20),
+            box("Lv.32", 180, 340, 54, 20),
+            box("Lv.15", 340, 260, 54, 20),  # Lowest level hero!
+            box("Lv.30", 340, 150, 54, 20),
+            box("Lv.40", 510, 250, 54, 20),
+        ]
+        wind_cards = (
+            HeroCardSlot(center_px=(943, 280), norm_y=280 / 640, is_deployed=False, label="彼得潘"),
+        )
+        p_undep = sm_swap.decide(obs([sort_box, start_box, *field_lvs], ts=4.0, h="b3", cards=wind_cards))
+        self.assertEqual(p_undep.state, ScreenState.STAGE_PREP)
+        self.assertEqual(p_undep.target_label, "下阵(Lv.15)")
+        assert p_undep.target_px is not None
+        self.assertEqual(p_undep.target_px[0], field_lvs[2].bbox.center[0])
+        self.assertGreater(p_undep.target_px[1], field_lvs[2].bbox.center[1] + 50)
+
+        p_dep = sm_swap.decide(obs([sort_box, start_box, *field_lvs[:2]], ts=5.5, h="b4", cards=wind_cards))
+        self.assertEqual(p_dep.state, ScreenState.STAGE_PREP)
+        self.assertEqual(p_dep.target_label, "上阵(彼得潘)")
+        self.assertEqual(p_dep.target_px, (943, 280))
+
+        p_go = sm_swap.decide(obs([sort_box, start_box], ts=7.0, h="b5"))
+        self.assertEqual(p_go.state, ScreenState.STAGE_PREP)
+        self.assertEqual(p_go.target_label, "战斗开始")
+
+    def test_team_filter_modal_and_level_gated_part1_auto_switches_to_part2(self) -> None:
+        # 1. `队伍中有物攻类型的英雄` -> clicks `选别` -> `重置` -> `物攻` -> `确定`
+        sm = CrusadeStateMachine(self.rules, RunConfig(crusade_part="auto"))
+        ready_box = box("战斗准备", 965, 502, 92, 32)
+        start_box = box("战斗开始", 913, 550, 94, 48)
+        sort_box = box("选别", 805, 152, 54, 24)
+        phys_stars = (
+            StarConditionItem("关卡通关", True, Rect(550, 170, 630, 190)),
+            StarConditionItem("队伍中有物攻类型的英雄", False, Rect(550, 205, 740, 225)),
+            StarConditionItem("全员存活", True, Rect(550, 240, 630, 260)),
+        )
+        sm.decide(obs([box("关卡", 30, 12, 66, 26), ready_box], ts=1.0, h="f1", stars=phys_stars))
+        p_open = sm.decide(obs([sort_box, start_box], ts=2.0, h="f2"))
+        self.assertEqual(p_open.target_label, "选别")
+
+        modal_boxes = [
+            box("筛选", 530, 95, 76, 30),
+            box("物攻", 410, 250, 80, 30),
+            box("魔攻", 560, 250, 80, 30),
+            box("重置", 390, 515, 96, 34),
+            box("确定", 650, 515, 96, 34),
+        ]
+        p_reset = sm.decide(obs(modal_boxes, ts=3.0, h="f3"))
+        self.assertEqual(p_reset.state, ScreenState.TEAM_FILTER)
+        self.assertEqual(p_reset.target_label, "重置")
+
+        p_opt = sm.decide(obs(modal_boxes, ts=4.0, h="f4"))
+        self.assertEqual(p_opt.state, ScreenState.TEAM_FILTER)
+        self.assertEqual(p_opt.target_label, "物攻")
+
+        p_ok = sm.decide(obs(modal_boxes, ts=5.0, h="f5"))
+        self.assertEqual(p_ok.state, ScreenState.TEAM_FILTER)
+        self.assertEqual(p_ok.target_label, "确定")
+
+        # 2. Level-gated `第一部` 4-1 (`解锁条件` / `冒险团达到22级`) backs out and auto-selects `第二部`
+        sm_lvl = CrusadeStateMachine(self.rules, RunConfig(crusade_part="auto"))
+        back_crusade = box("讨伐", 30, 12, 66, 26)
+        p_map = sm_lvl.decide(
+            obs(
+                [
+                    back_crusade,
+                    box("第一部↓", 12, 124, 64, 24),
+                    box("每日限量", 965, 110, 90, 28),
+                    box("解锁条件：", 312, 245, 100, 22),
+                    box("冒险团达到22级", 296, 358, 140, 22),
+                    box("Lv.22", 921, 188, 52, 20),
+                ],
+                ts=1.0,
+                h="lvl_map",
+            )
+        )
+        self.assertEqual(p_map.state, ScreenState.CRUSADE_MAP)
+        self.assertEqual(p_map.target_label, "返回切换第二部")
+        self.assertEqual(p_map.target_px, back_crusade.bbox.center)
+
+        part1 = box("第一部", 350, 122, 60, 24)
+        part2 = box("第二部", 730, 121, 60, 24)
+        p_part2 = sm_lvl.decide(
+            obs(
+                [
+                    part1,
+                    part2,
+                    box("0%", 460, 490, 30, 21),
+                    box("0%", 842, 492, 30, 18),
+                    box("点击任一空白处关闭", 487, 607, 166, 23),
+                ],
+                ts=2.5,
+                h="lvl_popup",
+            )
+        )
+        self.assertEqual(p_part2.state, ScreenState.CRUSADE_PART_SELECT)
+        self.assertEqual(p_part2.target_label, "第二部")
 
 
 if __name__ == "__main__":

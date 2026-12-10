@@ -45,6 +45,25 @@ class OcrBox:
 
 
 @dataclass(frozen=True)
+class StarConditionItem:
+    """Single stage star condition parsed from `< 关卡` or `Role0_team` with lit/unlit star state."""
+
+    text: str
+    achieved: bool
+    bbox: Rect
+
+
+@dataclass(frozen=True)
+class HeroCardSlot:
+    """Single hero card in `Fight_team_Anime` right-hand list (`is_deployed` via `Image_dark`)."""
+
+    center_px: tuple[int, int]
+    norm_y: float
+    is_deployed: bool
+    label: str = ""
+
+
+@dataclass(frozen=True)
 class FrameObservation:
     """Pure observation passed from vision layer into domain state machine."""
 
@@ -54,6 +73,8 @@ class FrameObservation:
     viewport: Rect
     frame_hash: str
     ocr_boxes: tuple[OcrBox, ...] = ()
+    star_conditions: tuple[StarConditionItem, ...] = ()
+    hero_cards: tuple[HeroCardSlot, ...] = ()
 
     @classmethod
     def from_boxes(
@@ -65,6 +86,8 @@ class FrameObservation:
         ocr_boxes: list[OcrBox] | tuple[OcrBox, ...],
         viewport: Rect | None = None,
         frame_hash: str = "",
+        star_conditions: list[StarConditionItem] | tuple[StarConditionItem, ...] = (),
+        hero_cards: list[HeroCardSlot] | tuple[HeroCardSlot, ...] = (),
     ) -> FrameObservation:
         vp = viewport or Rect(0, 0, image_width, image_height)
         return cls(
@@ -74,6 +97,8 @@ class FrameObservation:
             viewport=vp,
             frame_hash=frame_hash,
             ocr_boxes=tuple(ocr_boxes),
+            star_conditions=tuple(star_conditions),
+            hero_cards=tuple(hero_cards),
         )
 
 
@@ -87,7 +112,9 @@ class ScreenState(str, Enum):
     BATTLE_VICTORY = "battle_victory"
     STORY_SKIP = "story_skip"
     BATTLE_ACTIVE = "battle_active"
+    TEAM_FILTER = "team_filter"
     STAGE_PREP = "stage_prep"
+    STAGE_DETAIL = "stage_detail"
     WRONG_SUBPAGE = "wrong_subpage"
     CRUSADE_PART_SELECT = "crusade_part_select"
     CRUSADE_MAP = "crusade_map"
@@ -111,7 +138,9 @@ _SCREEN_STATE_ZH: dict[ScreenState, str] = {
     ScreenState.BATTLE_VICTORY: "战斗胜利结算",
     ScreenState.STORY_SKIP: "剧情对话（可跳过）",
     ScreenState.BATTLE_ACTIVE: "正在战斗中",
-    ScreenState.STAGE_PREP: "编队备战页（准备开战）",
+    ScreenState.TEAM_FILTER: "编队筛选弹窗（按三星条件选人）",
+    ScreenState.STAGE_PREP: "编队备战页（核对阵容并开战）",
+    ScreenState.STAGE_DETAIL: "关卡详情页（核对三星与条件）",
     ScreenState.WRONG_SUBPAGE: "其他模式页面（自动返回冒险）",
     ScreenState.CRUSADE_PART_SELECT: "讨伐选部界面（第一部/第二部）",
     ScreenState.CRUSADE_MAP: "主线讨伐选关页",
@@ -212,6 +241,8 @@ class RunConfig(BaseModel):
     stuck_timeout_sec: float = Field(default=45.0, ge=10.0, le=600.0)
     auto_skip_story: bool = True
     auto_skip_battle_anim: bool = True
+    skip_three_star_stages: bool = True
+    auto_adjust_team: bool = True
     poll_interval_sec: float = Field(default=1.2, ge=0.3, le=10.0)
     click_jitter_px: int = Field(default=4, ge=0, le=20)
     save_debug_frames: bool = False

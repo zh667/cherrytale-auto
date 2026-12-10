@@ -126,6 +126,11 @@
     "点击任一空白处关闭",
     "空白处关闭"
   ],
+  "stage_locked_phrases": [
+    "关卡未解锁",
+    "需冒险团达到",
+    "解锁条件"
+  ],
   "crusade_map_phrases": [
     "最新进度",
     "点击进入关卡",
@@ -148,7 +153,9 @@
   ],
   "buttons": {
     "next_stage": ["下一关"],
+    "ready_battle": ["战斗准备"],
     "start_battle": ["战斗开始", "开始战斗", "出战"],
+    "team_filter": ["选别", "筛选"],
     "one_touch_team": ["一键组队"],
     "latest_progress": ["最新进度"],
     "enter_stage_hint": ["点击进入关卡", "进入关卡"],

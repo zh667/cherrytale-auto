@@ -17,7 +17,9 @@ class SafetyRules(BaseModel):
 
 class ButtonRules(BaseModel):
     next_stage: list[str] = Field(min_length=1)
+    ready_battle: list[str] = Field(default_factory=lambda: ["战斗准备"])
     start_battle: list[str] = Field(min_length=1)
+    team_filter: list[str] = Field(default_factory=lambda: ["选别", "筛选"])
     one_touch_team: list[str] = Field(default_factory=list)
     latest_progress: list[str] = Field(default_factory=list)
     enter_stage_hint: list[str] = Field(default_factory=list)
@@ -54,6 +56,7 @@ class CrusadeRules(BaseModel):
     wrong_subpage_headers: list[str] = Field(default_factory=list)
     part_select_titles: list[str] = Field(default_factory=list)
     part_select_close_phrases: list[str] = Field(default_factory=list)
+    stage_locked_phrases: list[str] = Field(default_factory=list)
     crusade_map_phrases: list[str] = Field(default_factory=list)
     stage_prep_phrases: list[str] = Field(default_factory=list)
     reward_popup_phrases: list[str] = Field(default_factory=list)

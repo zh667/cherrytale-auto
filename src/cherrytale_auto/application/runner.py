@@ -321,8 +321,10 @@ class CrusadeRunner:
         self._emit_log(
             "INFO",
             (
-                f"推进规则：{part_zh} | {max_stage_desc} | 连续战败 {self._config.max_consecutive_defeats} 次停机 | "
-                f"卡死超时 {self._config.stuck_timeout_sec:.0f} 秒 | "
+                f"推进规则：{part_zh} | {max_stage_desc} | "
+                f"跳过满三星={'开' if self._config.skip_three_star_stages else '关'} | "
+                f"三星属性自动配队={'开' if self._config.auto_adjust_team else '关'} | "
+                f"连续战败 {self._config.max_consecutive_defeats} 次停机 | "
                 f"自动跳剧情={'开' if self._config.auto_skip_story else '关'}"
             ),
         )

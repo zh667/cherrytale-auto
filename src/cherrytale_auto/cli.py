@@ -63,6 +63,8 @@ def _build_parser() -> argparse.ArgumentParser:
     p_run.add_argument("--max-defeats", type=int, default=2, help="连续战败停止阈值")
     p_run.add_argument("--stuck-timeout", type=float, default=45.0, help="界面卡死超时秒数")
     p_run.add_argument("--no-skip-story", action="store_true", help="禁用自动跳过剧情")
+    p_run.add_argument("--allow-replay-3star", action="store_true", help="允许重复攻打已满三星关卡")
+    p_run.add_argument("--no-auto-team", action="store_true", help="禁用按三星条件自动检查/调整队伍")
     p_run.add_argument("--save-debug-frames", action="store_true", help="保存每帧调试截图")
     p_run.add_argument("--config", type=Path, default=None, help="自定义规则 JSON 路径")
     return parser
@@ -163,6 +165,8 @@ def _cmd_run(args: argparse.Namespace) -> int:
         max_consecutive_defeats=args.max_defeats,
         stuck_timeout_sec=args.stuck_timeout,
         auto_skip_story=not args.no_skip_story,
+        skip_three_star_stages=not args.allow_replay_3star,
+        auto_adjust_team=not args.no_auto_team,
         save_debug_frames=args.save_debug_frames,
     )
     adapter = Win32WindowAdapter(selected.hwnd, kind=selected.kind)

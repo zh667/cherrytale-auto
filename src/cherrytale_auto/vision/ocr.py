@@ -10,6 +10,8 @@ from cherrytale_auto.domain.models import FrameObservation, OcrBox, Rect
 from cherrytale_auto.vision.frame_utils import (
     compute_frame_hash,
     detect_game_viewport,
+    extract_hero_cards,
+    extract_star_conditions,
     is_embedded_subviewport,
 )
 
@@ -100,11 +102,17 @@ class OcrEngine:
                     )
                 )
 
+        box_tuple = tuple(boxes)
+        star_conditions = extract_star_conditions(rgb, viewport, box_tuple)
+        hero_cards = extract_hero_cards(rgb, viewport, box_tuple)
+
         return FrameObservation(
             timestamp=ts,
             image_width=w,
             image_height=h,
             viewport=viewport,
             frame_hash=frame_hash,
-            ocr_boxes=tuple(boxes),
+            ocr_boxes=box_tuple,
+            star_conditions=star_conditions,
+            hero_cards=hero_cards,
         )

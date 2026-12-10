@@ -202,6 +202,8 @@ class CherryTaleAutoApp:
         ).pack(fill="x", padx=12, pady=(10, 6))
 
         self.var_task_crusade = tk.BooleanVar(value=True)
+        self.var_skip_three_star = tk.BooleanVar(value=True)
+        self.var_auto_adjust_team = tk.BooleanVar(value=True)
         self.var_skip_story = tk.BooleanVar(value=True)
         self.var_skip_battle_anim = tk.BooleanVar(value=True)
 
@@ -223,6 +225,18 @@ class CherryTaleAutoApp:
 
         sub_frame = tk.Frame(task_card, bg=BG_CARD)
         sub_frame.pack(fill="x", padx=14, pady=(6, 8))
+        ttk.Checkbutton(
+            sub_frame,
+            text="跳过已满三星关卡（不重复打）",
+            variable=self.var_skip_three_star,
+            style="Dark.TCheckbutton",
+        ).pack(anchor="w", pady=2)
+        ttk.Checkbutton(
+            sub_frame,
+            text="按三星条件自动检查/补齐队伍属性",
+            variable=self.var_auto_adjust_team,
+            style="Dark.TCheckbutton",
+        ).pack(anchor="w", pady=2)
         ttk.Checkbutton(
             sub_frame,
             text="自动跳过主线剧情",
@@ -647,6 +661,8 @@ class CherryTaleAutoApp:
             poll_interval_sec=float(self.var_poll_interval.get().strip() or "1.2"),
             auto_skip_story=bool(self.var_skip_story.get()),
             auto_skip_battle_anim=bool(self.var_skip_battle_anim.get()),
+            skip_three_star_stages=bool(self.var_skip_three_star.get()),
+            auto_adjust_team=bool(self.var_auto_adjust_team.get()),
             save_debug_frames=bool(self.var_save_debug.get()),
         )
 

@@ -6,7 +6,15 @@ import cv2
 import numpy as np
 from PIL import Image, ImageDraw
 
-from cherrytale_auto.domain.models import ActionPlan, FrameObservation, Rect
+from cherrytale_auto.domain.models import (
+    ActionPlan,
+    FrameObservation,
+    HeroCardSlot,
+    OcrBox,
+    Rect,
+    StarConditionItem,
+)
+from cherrytale_auto.domain.safety import normalize_text
 
 
 def is_mostly_black(image: Image.Image, threshold: int = 12) -> tuple[bool, float]:
@@ -170,6 +178,178 @@ def detect_game_viewport(image: Image.Image) -> Rect:
         top, bottom = 0, h
 
     return Rect(left, top, right, bottom)
+
+
+def extract_star_conditions(
+    cropped_rgb: np.ndarray,
+    viewport: Rect,
+    ocr_boxes: tuple[OcrBox, ...],
+) -> tuple[StarConditionItem, ...]:
+    """Extract the 1..3 stage `星等条件` rows and inspect the RGB star icon to the left of each row.
+
+    Verified on live WebGL captures: lit gold stars score `gold_ratio` ~ 0.52..0.64, whereas unlit
+    grey stars score `0.000`.
+    """
+    ch, cw, _ = cropped_rgb.shape
+    if cw < 100 or ch < 100:
+        return ()
+
+    header_box = next((b for b in ocr_boxes if "星等条件" in normalize_text(b.text)), None)
+    if header_box is None:
+        return ()
+
+    ignore_terms = ("可获得的奖励", "掉落资讯", "掉落数量", "通关奖励", "关卡提示", "exp", "金币", "冒险团经验")
+    candidates: list[OcrBox] = []
+    for b in ocr_boxes:
+        if b is header_box:
+            continue
+        if not (header_box.norm_y + 0.02 <= b.norm_y <= header_box.norm_y + 0.25):
+            continue
+        dx_left = b.bbox.left - header_box.bbox.left
+        if dx_left < -int(0.08 * cw) or dx_left > int(0.22 * cw):
+            continue
+        b_norm = normalize_text(b.text)
+        if not b_norm or any(ig in b_norm for ig in ignore_terms):
+            continue
+        candidates.append(b)
+
+    if not candidates:
+        return ()
+
+    candidates.sort(key=lambda b: (b.norm_y, b.bbox.left))
+    merged_rows: list[list[OcrBox]] = []
+    for b in candidates:
+        if merged_rows and abs(b.norm_y - merged_rows[-1][0].norm_y) <= 0.025:
+            merged_rows[-1].append(b)
+        else:
+            merged_rows.append([b])
+
+    items: list[StarConditionItem] = []
+    for row_boxes in merged_rows[:3]:
+        row_boxes.sort(key=lambda x: x.bbox.left)
+        text = "".join(x.text.strip() for x in row_boxes)
+        rect = Rect(
+            left=min(x.bbox.left for x in row_boxes),
+            top=min(x.bbox.top for x in row_boxes),
+            right=max(x.bbox.right for x in row_boxes),
+            bottom=max(x.bbox.bottom for x in row_boxes),
+        )
+        lx = rect.left - viewport.left
+        cy = rect.center[1] - viewport.top
+        x0 = max(lx - int(round(0.026 * cw)), 0)
+        x1 = max(lx - int(round(0.004 * cw)), x0 + 1)
+        y0 = max(cy - int(round(0.015 * ch)), 0)
+        y1 = min(cy + int(round(0.016 * ch)), ch)
+        patch = cropped_rgb[y0:y1, x0:x1]
+        if patch.size > 0:
+            r = patch[:, :, 0]
+            g = patch[:, :, 1]
+            bl = patch[:, :, 2]
+            gold_ratio = float(
+                np.mean((r > 185) & (g > 135) & ((r.astype(np.int16) - bl.astype(np.int16)) > 75))
+            )
+        else:
+            gold_ratio = 0.0
+        items.append(StarConditionItem(text=text, achieved=(gold_ratio >= 0.10), bbox=rect))
+    return tuple(items)
+
+
+def extract_hero_cards(
+    cropped_rgb: np.ndarray,
+    viewport: Rect,
+    ocr_boxes: tuple[OcrBox, ...],
+) -> tuple[HeroCardSlot, ...]:
+    """Detect visible hero cards in `Fight_team_Anime` (`FriendMask`) and `Image_dark` deployed state.
+
+    Decompiled `Hero_ListCopy/Image_dark` uses `rgba(34, 22, 22, 0.522)`, capping 80th-percentile
+    luminance to <= 135.4 even over pure white, whereas undeployed cream cards exceed 175.
+    """
+    ch, cw, _ = cropped_rgb.shape
+    if cw < 100 or ch < 100:
+        return ()
+
+    team_markers = {"战斗开始", "开始战斗", "一键组队", "队伍总战斗力"}
+    if not any(normalize_text(b.text) in team_markers for b in ocr_boxes):
+        return ()
+
+    skip_words = {
+        "一键组队",
+        "战斗开始",
+        "开始战斗",
+        "出战",
+        "好友",
+        "自己",
+        "选别",
+        "筛选",
+        "等级",
+        "降序",
+        "升序",
+        "推荐",
+    }
+    list_boxes = [
+        b
+        for b in ocr_boxes
+        if 0.72 <= b.norm_x <= 0.98
+        and 0.36 <= b.norm_y <= 0.86
+        and normalize_text(b.text) not in skip_words
+    ]
+    if not list_boxes:
+        return ()
+
+    fight_boxes = sorted(
+        [b for b in list_boxes if normalize_text(b.text).startswith("战力")],
+        key=lambda b: b.norm_y,
+    )
+
+    card_anchors: list[tuple[int, str]] = []
+    if fight_boxes:
+        for fb in fight_boxes:
+            card_cy = fb.bbox.center[1] - int(round(0.032 * ch))
+            # Pair optional hero name ~0.06 * ch above `战力`
+            name_cands = [
+                nb
+                for nb in list_boxes
+                if nb is not fb
+                and 0.02 <= (fb.norm_y - nb.norm_y) <= 0.09
+                and not normalize_text(nb.text).isdigit()
+            ]
+            label = name_cands[0].text if name_cands else fb.text
+            card_anchors.append((card_cy, label))
+    else:
+        for b in sorted(list_boxes, key=lambda x: x.norm_y):
+            cy = b.bbox.center[1]
+            if not card_anchors or abs(cy - card_anchors[-1][0]) >= int(round(0.095 * ch)):
+                card_anchors.append((cy, b.text))
+
+    cards: list[HeroCardSlot] = []
+    card_x = viewport.left + int(round(0.83 * cw))
+    x0 = int(round(0.80 * cw))
+    x1 = max(int(round(0.95 * cw)), x0 + 1)
+    half_h = max(int(round(0.042 * ch)), 6)
+
+    for card_cy, label in card_anchors:
+        rel_y = card_cy - viewport.top
+        y0 = max(rel_y - half_h, 0)
+        y1 = min(rel_y + half_h, ch)
+        patch = cropped_rgb[y0:y1, x0:x1]
+        if patch.size > 0:
+            lum = (
+                0.299 * patch[:, :, 0].astype(np.float32)
+                + 0.587 * patch[:, :, 1].astype(np.float32)
+                + 0.114 * patch[:, :, 2].astype(np.float32)
+            )
+            p80 = float(np.percentile(lum, 80))
+        else:
+            p80 = 200.0
+        cards.append(
+            HeroCardSlot(
+                center_px=(card_x, card_cy),
+                norm_y=(card_cy - viewport.top) / max(ch, 1),
+                is_deployed=(p80 <= 150.0),
+                label=label,
+            )
+        )
+    return tuple(cards)
 
 
 def compute_frame_hash(image: Image.Image) -> str:

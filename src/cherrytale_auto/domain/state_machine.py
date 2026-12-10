@@ -11,23 +11,55 @@ from .models import (
     RunConfig,
     RunStats,
     ScreenState,
+    StarConditionItem,
     StopReason,
 )
 from .safety import DiamondSafetyGuard, normalize_text
 
 _STAGE_WAVE_RE = re.compile(r"^stage[1-9]\d*$")
-_LEVEL_LOCK_RE = re.compile(r"^lv\d+$")
+_LEVEL_LOCK_RE = re.compile(r"^l?v\d+$")
+_HERO_LV_RE = re.compile(r"^l?v(\d+)$")
 _STAGE_DIGIT_RE = re.compile(r"^[1-9]$")
 _DROP_LIMIT_RE = re.compile(r"^\d+/\d+$")
+
+# Decompiled `Fight_team_Anime/Fight_team/Select_battleelement` X positions in 1136x640 canvas
+_ELEMENT_FILTER_NORM_X: dict[str, float] = {
+    "火": 0.706,
+    "土": 0.754,
+    "风": 0.803,
+    "水": 0.851,
+    "光": 0.900,
+    "暗": 0.947,
+}
+
+_ELEMENT_PATTERNS: tuple[tuple[tuple[str, ...], str], ...] = (
+    (("火系", "火属性"), "火"),
+    (("土系", "土属性", "地系", "地属性"), "土"),
+    (("风系", "风属性"), "风"),
+    (("水系", "水属性"), "水"),
+    (("光系", "光属性"), "光"),
+    (("暗系", "暗属性"), "暗"),
+)
+
+_FILTER_MODAL_PATTERNS: tuple[tuple[tuple[str, ...], str], ...] = (
+    (("物攻",), "物攻"),
+    (("魔攻",), "魔攻"),
+    (("冲锋", "前排攻击", "前排强袭"), "前排强袭攻击"),
+    (("镇守", "防护"), "防护"),
+    (("指定攻击", "狙击"), "狙击"),
+    (("范围攻击", "毁灭", "轰炸"), "毁灭"),
+    (("辅助", "应援"), "辅助"),
+)
 
 
 class CrusadeStateMachine:
     """Declarative priority state machine for Cherry Tale main-story Crusade progression.
 
     Pure domain component verified against decompiled Unity UI prefabs (`Level_Top_OB`,
-    `Level_return_Main_new`, `Role0_team`, `Fight_team_Anime`, `Story_PerfromUI`,
-    `Global_TeachSkip`, `Global_TextDialog`, `Battle_Main`, `BattleResult_Main`,
-    `BattleFail_Main`, `Global_MainUI_UseEnergy`, `Global_NoneStackUI_All`).
+    `Level_Main_Select`, `Level_return_Main_new`, `Level_LevelClass_close`, `Role0_team`,
+    `Fight_team_Anime`, `Role0_team_Filter`, `Story_PerfromUI`, `Global_TeachSkip`,
+    `Global_TextDialog`, `Battle_Main`, `BattleResult_Main`, `BattleFail_Main`,
+    `Global_MainUI_UseEnergy`, `Global_NoneStackUI_All`).
     """
 
     _TOP_LEFT_HEADER_ROI = (0.0, 0.0, 0.26, 0.12)
@@ -44,9 +76,33 @@ class CrusadeStateMachine:
         self._victory_counted_for_screen: bool = False
         self._defeat_counted_for_screen: bool = False
 
-        # Per-visit Crusade map & team prep state trackers
+        # Part & Crusade map navigation state
+        self._active_part_choice: str = ""
+        self._level_blocked_parts: set[str] = set()
+        self._current_chapter_locked: bool = False
+        self._locked_chapter_backtracks: int = 0
         self._news_clicked_on_crusade_visit: bool = False
         self._crusade_map_attempts: int = 0
+        self._advance_to_next_area: bool = False
+        self._area_tab_cursor: int = 1  # 0..5 for bottom small-chapter circles 1..6
+
+        # Stage detail (`< 关卡`) 3-star skip & condition tracking
+        self._last_skipped_3star_title: str = ""
+        self._stage_detail_next_clicks: int = 0
+
+        # Team prep (`Role0_team`) requirement & auto-swap state
+        self._pending_req_elements: list[str] = []
+        self._pending_req_filters: list[str] = []
+        self._team_checked_elements: set[str] = set()
+        self._team_checked_filters: set[str] = set()
+        self._team_swap_phase: str = "need_filter"
+        self._active_check_target: str = ""
+        self._filter_reset_clicked: bool = False
+        self._filter_option_clicked: bool = False
+        self._toggled_element_icon: str = ""
+        self._pre_deploy_power: str = ""
+        self._undeploy_slot_cursor: int = 0
+
         self._stage_prep_same_hash: str = ""
         self._stage_prep_clicks_on_hash: int = 0
 
@@ -78,6 +134,13 @@ class CrusadeStateMachine:
         roi = self._rules.roi_hints.get("top_currency_bar", self._TOP_CURRENCY_BAR_ROI)
         return self._in_roi(box, roi)
 
+    def _top_left_back_px(self, observation: FrameObservation) -> tuple[int, int]:
+        for b in observation.ocr_boxes:
+            if self._is_in_top_left_header(b):
+                return b.bbox.center
+        vp = observation.viewport
+        return (vp.left + int(round(0.05 * vp.width)), vp.top + int(round(0.042 * vp.height)))
+
     def _find_button(
         self,
         observation: FrameObservation,
@@ -91,7 +154,6 @@ class CrusadeStateMachine:
         roi = self._rules.roi_hints.get(roi_key) if roi_key else None
         norm_excludes = tuple(normalize_text(x) for x in exclude_substrings if normalize_text(x))
 
-        # Two passes if ROI hint given: prefer ROI match first, fallback to full frame.
         passes = [roi, None] if roi is not None else [None]
         for active_roi in passes:
             for label in candidates:
@@ -122,6 +184,37 @@ class CrusadeStateMachine:
                     return best, label
         return None
 
+    @staticmethod
+    def parse_team_requirements(
+        star_conditions: tuple[StarConditionItem, ...],
+    ) -> tuple[list[str], list[str]]:
+        """Extract unmet `(required_elements, required_filter_terms)` from stage `星等条件`."""
+        elements: list[str] = []
+        filters: list[str] = []
+        for cond in star_conditions:
+            if cond.achieved:
+                continue
+            norm = normalize_text(cond.text)
+            if not norm:
+                continue
+            for triggers, elem in _ELEMENT_PATTERNS:
+                if any(t in norm for t in triggers) and elem not in elements:
+                    elements.append(elem)
+            for triggers, f_term in _FILTER_MODAL_PATTERNS:
+                if any(t in norm for t in triggers) and f_term not in filters:
+                    filters.append(f_term)
+        return elements, filters
+
+    def _reset_team_prep_session(self) -> None:
+        self._team_checked_elements.clear()
+        self._team_checked_filters.clear()
+        self._team_swap_phase = "need_filter"
+        self._active_check_target = ""
+        self._filter_reset_clicked = False
+        self._filter_option_clicked = False
+        self._toggled_element_icon = ""
+        self._pre_deploy_power = ""
+
     def _detect_wrong_subpage_header(self, observation: FrameObservation) -> tuple[OcrBox, str] | None:
         """Check if top-left `ReturnBtn_Root` shows a non-Crusade mode (e.g. `< 挑战关卡`)."""
         for header in self._rules.wrong_subpage_headers:
@@ -136,12 +229,13 @@ class CrusadeStateMachine:
                     return box, header
         return None
 
-    def _has_top_left_crusade_header(self, observation: FrameObservation) -> bool:
+    def _has_top_left_header_word(self, observation: FrameObservation, word: str) -> bool:
+        w_norm = normalize_text(word)
         for box in observation.ocr_boxes:
             if not self._is_in_top_left_header(box):
                 continue
             b_norm = normalize_text(box.text)
-            if b_norm == "讨伐" or ("讨伐" in b_norm and "购买" not in b_norm):
+            if b_norm == w_norm or (w_norm in b_norm and "购买" not in b_norm):
                 return True
         return False
 
@@ -173,7 +267,6 @@ class CrusadeStateMachine:
         if hit is not None:
             return hit
 
-        # On BattleFail_Main, "失败" is an art sprite while bottom buttons are STATS + Redo + EXIT.
         bottom_norms = {
             normalize_text(b.text)
             for b in observation.ocr_boxes
@@ -203,18 +296,9 @@ class CrusadeStateMachine:
     def _find_story_icon_skip(
         self, observation: FrameObservation, joined: str
     ) -> tuple[tuple[int, int], OcrBox] | None:
-        """Locate icon-only `SkipBtn` on `Story_PerfromUI` from `BtnGroup` `OFF`/`ON` anchor.
-
-        Decompiled `Story_PerfromUI/BackGround_FullScreen/BtnGroup` uses a `MiddleRight`
-        `HorizontalLayoutGroup` (`spacing=10`): `Title_Story(130)` -> `Root_word(45)` ->
-        `Root_Auto(45)` -> `Root_Close(45)` -> `Root_Skip(45)`. Because `Root_info` sits to the
-        right of `Root_Skip`, the offset from `Btn_Story` (`OFF`/`ON`) to `SkipBtn` is invariant:
-        `+0.206 * viewport.width` from `OFF` and `+0.231 * viewport.width` from `ON` at identical Y.
-        """
+        """Locate icon-only `SkipBtn` on `Story_PerfromUI` from `BtnGroup` `OFF`/`ON` anchor."""
         if self._guard.screen_has_any_spend_keyword(observation):
             return None
-
-        # Never trigger on screens with top-left `<` back headers or known non-story UI markers
         if any(self._is_in_top_left_header(b) for b in observation.ocr_boxes):
             return None
 
@@ -223,6 +307,7 @@ class CrusadeStateMachine:
             + self._rules.crusade_map_phrases
             + self._rules.stage_prep_phrases
             + self._rules.buttons.start_battle
+            + self._rules.buttons.ready_battle
             + self._rules.buttons.enter_crusade
             + self._rules.buttons.enter_adventure
             + ["挑战关卡", "素材关卡", "辉煌航迹", "获得经验", "获得道具", "下一关"]
@@ -247,15 +332,510 @@ class CrusadeStateMachine:
             return (tx, ty), box
         return None
 
+    def _decide_team_filter_modal(
+        self, observation: FrameObservation, joined: str
+    ) -> ActionPlan | None:
+        """Operate `Role0_team_Filter` (`筛选` modal) for attack-type / job star conditions."""
+        norms = {normalize_text(b.text) for b in observation.ocr_boxes if b.text}
+        if not ("筛选" in norms and "重置" in norms and ("确定" in norms or "确认" in norms)):
+            return None
+
+        target_term = self._active_check_target
+        if not target_term:
+            confirm = self._find_button(observation, self._rules.buttons.confirm_non_spend, exact=True)
+            if confirm is not None:
+                box, label = confirm
+                return ActionPlan(
+                    kind=ActionKind.CLICK,
+                    state=ScreenState.TEAM_FILTER,
+                    reason="关闭筛选弹窗返回编队",
+                    target_px=box.bbox.center,
+                    target_label=label,
+                    wait_sec=self._rules.timings.post_click_delay_sec,
+                    matched_box=box,
+                )
+            return None
+
+        if not self._filter_reset_clicked:
+            reset_btn = self._find_button(observation, ["重置"], exact=True)
+            if reset_btn is not None:
+                box, label = reset_btn
+                self._filter_reset_clicked = True
+                return ActionPlan(
+                    kind=ActionKind.CLICK,
+                    state=ScreenState.TEAM_FILTER,
+                    reason=f"筛选弹窗先点击「{label}」清空旧筛选条件",
+                    target_px=box.bbox.center,
+                    target_label=label,
+                    wait_sec=0.7,
+                    matched_box=box,
+                )
+
+        if not self._filter_option_clicked:
+            opt = self._find_button(observation, [target_term], exact=False)
+            if opt is not None:
+                box, _ = opt
+                self._filter_option_clicked = True
+                return ActionPlan(
+                    kind=ActionKind.CLICK,
+                    state=ScreenState.TEAM_FILTER,
+                    reason=f"筛选弹窗勾选三星条件所需的「{target_term}」",
+                    target_px=box.bbox.center,
+                    target_label=target_term,
+                    wait_sec=0.7,
+                    matched_box=box,
+                )
+            # Option text not found -> mark filter checked so we don't loop
+            self._team_checked_filters.add(target_term)
+            self._filter_option_clicked = True
+
+        confirm = self._find_button(observation, self._rules.buttons.confirm_non_spend, exact=True)
+        if confirm is not None:
+            box, label = confirm
+            self._team_swap_phase = "inspect_filtered"
+            return ActionPlan(
+                kind=ActionKind.CLICK,
+                state=ScreenState.TEAM_FILTER,
+                reason=f"已选择「{target_term}」，点击「{label}」查看符合条件的角色列表",
+                target_px=box.bbox.center,
+                target_label=label,
+                wait_sec=self._rules.timings.post_click_delay_sec,
+                matched_box=box,
+            )
+        return None
+
+    def _find_team_power_str(self, observation: FrameObservation) -> str:
+        for b in observation.ocr_boxes:
+            if 0.42 <= b.norm_x <= 0.65 and 0.78 <= b.norm_y <= 0.90:
+                norm = normalize_text(b.text)
+                if norm.isdigit():
+                    return norm
+        return ""
+
+    def _find_lowest_deployed_hero_px(self, observation: FrameObservation) -> tuple[tuple[int, int], str]:
+        """Locate a deployed hero's clickable `Role_Btn` body on the left/center formation field."""
+        vp = observation.viewport
+        lv_candidates: list[tuple[int, OcrBox]] = []
+        for b in observation.ocr_boxes:
+            if not (0.05 <= b.norm_x <= 0.66 and 0.12 <= b.norm_y <= 0.68):
+                continue
+            m = _HERO_LV_RE.match(normalize_text(b.text))
+            if m:
+                lv_candidates.append((int(m.group(1)), b))
+
+        if lv_candidates:
+            lv_candidates.sort(key=lambda item: item[0])
+            pick_lv, pick_box = lv_candidates[self._undeploy_slot_cursor % len(lv_candidates)]
+            self._undeploy_slot_cursor += 1
+            ty = min(
+                pick_box.bbox.center[1] + int(round(0.13 * vp.height)),
+                vp.top + int(round(0.75 * vp.height)),
+            )
+            return (pick_box.bbox.center[0], ty), f"Lv.{pick_lv}"
+
+        # Fallback formation slot anchors on the 5-hero isometric grid (back/side slots first)
+        fallback_slots = (
+            (0.18, 0.46),
+            (0.18, 0.64),
+            (0.36, 0.55),
+            (0.36, 0.36),
+            (0.54, 0.46),
+        )
+        nx, ny = fallback_slots[self._undeploy_slot_cursor % len(fallback_slots)]
+        self._undeploy_slot_cursor += 1
+        return (
+            vp.left + int(round(nx * vp.width)),
+            vp.top + int(round(ny * vp.height)),
+        ), "场上末位角色"
+
+    def _is_filtered_hero_already_in_team(self, observation: FrameObservation) -> bool:
+        """Return True if any hero in the filtered right-hand list is already deployed on the team."""
+        if any(c.is_deployed for c in observation.hero_cards):
+            return True
+        field_names = {
+            normalize_text(b.text)
+            for b in observation.ocr_boxes
+            if 0.04 <= b.norm_x <= 0.66
+            and 0.10 <= b.norm_y <= 0.74
+            and len(normalize_text(b.text)) >= 2
+            and not _HERO_LV_RE.match(normalize_text(b.text))
+        }
+        for card in observation.hero_cards:
+            c_norm = normalize_text(card.label)
+            if len(c_norm) >= 2 and not c_norm.startswith("战力") and c_norm in field_names:
+                return True
+        return False
+
+    def _decide_stage_prep(
+        self, observation: FrameObservation, start_box: OcrBox, start_label: str
+    ) -> ActionPlan:
+        """Handle `Role0_team` + `Fight_team_Anime`: 3-star guard, requirement check/swap, and start."""
+        # 1. If `Role0_team` shows all 3 stars already lit (e.g. entered via `下一关`), skip stage!
+        if (
+            self._config.skip_three_star_stages
+            and len(observation.star_conditions) == 3
+            and all(c.achieved for c in observation.star_conditions)
+        ):
+            self._pending_req_elements.clear()
+            self._pending_req_filters.clear()
+            self._reset_team_prep_session()
+            back_px = self._top_left_back_px(observation)
+            return ActionPlan(
+                kind=ActionKind.CLICK,
+                state=ScreenState.STAGE_PREP,
+                reason="检测到当前备战关卡已满 3 星，不重复耗体攻打，点击左上角返回选关",
+                target_px=back_px,
+                target_label="返回(已满三星)",
+                wait_sec=self._rules.timings.post_click_delay_sec,
+            )
+
+        # 2. Populate requirements from `Role0_team`'s left-hand `星等条件` if not already set from `< 关卡`
+        if not self._pending_req_elements and not self._pending_req_filters and observation.star_conditions:
+            elems, filts = self.parse_team_requirements(observation.star_conditions)
+            self._pending_req_elements = elems
+            self._pending_req_filters = filts
+
+        # 3. Auto-check & swap team for unmet element/type star conditions
+        if self._config.auto_adjust_team:
+            for _ in range(4):
+                next_elem = next(
+                    (e for e in self._pending_req_elements if e not in self._team_checked_elements),
+                    None,
+                )
+                next_filt = (
+                    None
+                    if next_elem is not None
+                    else next(
+                        (f for f in self._pending_req_filters if f not in self._team_checked_filters),
+                        None,
+                    )
+                )
+                req_kind = "elem" if next_elem is not None else ("filt" if next_filt is not None else "")
+                req_target = next_elem or next_filt or ""
+                if not req_target:
+                    break
+
+                vp = observation.viewport
+                if self._active_check_target != req_target:
+                    self._active_check_target = req_target
+                    self._team_swap_phase = "need_filter"
+                    self._filter_reset_clicked = False
+                    self._filter_option_clicked = False
+
+                def _element_bar_y() -> int:
+                    sort_anchor = self._find_button(
+                        observation,
+                        ["选别", "筛选", "等级", "战力", "稀有度", "降序", "升序"],
+                        exact=False,
+                    )
+                    if sort_anchor is not None and 0.65 <= sort_anchor[0].norm_x <= 0.99:
+                        return sort_anchor[0].bbox.center[1] + int(round(0.067 * vp.height))
+                    return vp.top + int(round(0.323 * vp.height))
+
+                def _mark_current_req_done() -> None:
+                    if req_kind == "elem":
+                        self._team_checked_elements.add(req_target)
+                    else:
+                        self._team_checked_filters.add(req_target)
+                    self._team_swap_phase = "need_filter"
+                    self._active_check_target = ""
+
+                if self._team_swap_phase == "need_filter":
+                    if req_kind == "elem" and req_target in _ELEMENT_FILTER_NORM_X:
+                        bar_y = _element_bar_y()
+                        if self._toggled_element_icon and self._toggled_element_icon != req_target:
+                            prev_elem = self._toggled_element_icon
+                            self._toggled_element_icon = ""
+                            prev_x = vp.left + int(round(_ELEMENT_FILTER_NORM_X[prev_elem] * vp.width))
+                            return ActionPlan(
+                                kind=ActionKind.CLICK,
+                                state=ScreenState.STAGE_PREP,
+                                reason=f"取消上一项「{prev_elem}」属性筛选，准备核对下一项三星条件",
+                                target_px=(prev_x, bar_y),
+                                target_label=f"取消筛选({prev_elem}系)",
+                                wait_sec=0.7,
+                            )
+                        bar_x = vp.left + int(round(_ELEMENT_FILTER_NORM_X[req_target] * vp.width))
+                        self._toggled_element_icon = req_target
+                        self._team_swap_phase = "inspect_filtered"
+                        return ActionPlan(
+                            kind=ActionKind.CLICK,
+                            state=ScreenState.STAGE_PREP,
+                            reason=(
+                                f"本关未达成三星条件要求「{req_target}」系英雄，"
+                                f"点击右侧「{req_target}」属性图标核对当前队伍"
+                            ),
+                            target_px=(bar_x, bar_y),
+                            target_label=f"筛选({req_target}系)",
+                            wait_sec=self._rules.timings.post_click_delay_sec,
+                        )
+
+                    # Open `选别` (`Role0_team_Filter`, whose `重置` also clears any element toggle)
+                    self._toggled_element_icon = ""
+                    filter_btn = self._find_button(
+                        observation, self._rules.buttons.team_filter, exact=False
+                    )
+                    f_px = (
+                        filter_btn[0].bbox.center
+                        if filter_btn is not None
+                        else (
+                            vp.left + int(round(0.732 * vp.width)),
+                            vp.top + int(round(0.256 * vp.height)),
+                        )
+                    )
+                    return ActionPlan(
+                        kind=ActionKind.CLICK,
+                        state=ScreenState.STAGE_PREP,
+                        reason=f"本关三星条件要求「{req_target}」，点击「选别」打开角色筛选",
+                        target_px=f_px,
+                        target_label="选别",
+                        wait_sec=self._rules.timings.post_click_delay_sec,
+                    )
+
+                if self._team_swap_phase == "inspect_filtered":
+                    if not observation.hero_cards:
+                        _mark_current_req_done()
+                        continue
+                    if self._is_filtered_hero_already_in_team(observation):
+                        _mark_current_req_done()
+                        rem_e = [e for e in self._pending_req_elements if e not in self._team_checked_elements]
+                        rem_f = [f for f in self._pending_req_filters if f not in self._team_checked_filters]
+                        if not rem_e and not rem_f:
+                            return ActionPlan(
+                                kind=ActionKind.CLICK,
+                                state=ScreenState.STAGE_PREP,
+                                reason=f"核对完成：当前队伍中已有「{req_target}」角色，无需换人，点击「{start_label}」！",
+                                target_px=start_box.bbox.center,
+                                target_label=start_label,
+                                wait_sec=self._rules.timings.post_click_delay_sec,
+                                matched_box=start_box,
+                            )
+                        continue
+
+                    # Team lacks this required attribute! Check if team already has 5 deployed heroes
+                    lv_count = sum(
+                        1
+                        for b in observation.ocr_boxes
+                        if 0.05 <= b.norm_x <= 0.66
+                        and 0.12 <= b.norm_y <= 0.68
+                        and _HERO_LV_RE.match(normalize_text(b.text))
+                    )
+                    if lv_count >= 5:
+                        undep_px, undep_desc = self._find_lowest_deployed_hero_px(observation)
+                        self._team_swap_phase = "deploy_top_card"
+                        return ActionPlan(
+                            kind=ActionKind.CLICK,
+                            state=ScreenState.STAGE_PREP,
+                            reason=(
+                                f"当前队伍缺少「{req_target}」角色且已满 5 人，"
+                                f"先点击下阵 {undep_desc} 腾出空位"
+                            ),
+                            target_px=undep_px,
+                            target_label=f"下阵({undep_desc})",
+                            wait_sec=self._rules.timings.post_click_delay_sec,
+                        )
+                    top_card = observation.hero_cards[0]
+                    self._pre_deploy_power = self._find_team_power_str(observation)
+                    self._team_swap_phase = "verify_or_undeploy"
+                    return ActionPlan(
+                        kind=ActionKind.CLICK,
+                        state=ScreenState.STAGE_PREP,
+                        reason=f"当前队伍缺少「{req_target}」角色，点击上阵右侧首位角色（{top_card.label}）",
+                        target_px=top_card.center_px,
+                        target_label=f"上阵({top_card.label})",
+                        wait_sec=self._rules.timings.post_click_delay_sec,
+                    )
+
+                if self._team_swap_phase == "verify_or_undeploy":
+                    now_power = self._find_team_power_str(observation)
+                    deployed_ok = self._is_filtered_hero_already_in_team(observation) or (
+                        bool(now_power) and bool(self._pre_deploy_power) and now_power != self._pre_deploy_power
+                    )
+                    if deployed_ok:
+                        _mark_current_req_done()
+                        continue
+                    undep_px, undep_desc = self._find_lowest_deployed_hero_px(observation)
+                    self._team_swap_phase = "deploy_top_card"
+                    return ActionPlan(
+                        kind=ActionKind.CLICK,
+                        state=ScreenState.STAGE_PREP,
+                        reason=(
+                            f"队伍已满无法直接上阵「{req_target}」角色，"
+                            f"先点击下阵 {undep_desc} 腾出位置"
+                        ),
+                        target_px=undep_px,
+                        target_label=f"下阵({undep_desc})",
+                        wait_sec=self._rules.timings.post_click_delay_sec,
+                    )
+
+                if self._team_swap_phase == "deploy_top_card":
+                    if observation.hero_cards:
+                        top_card = observation.hero_cards[0]
+                        _mark_current_req_done()
+                        return ActionPlan(
+                            kind=ActionKind.CLICK,
+                            state=ScreenState.STAGE_PREP,
+                            reason=f"已腾出队伍空位，点击上阵「{req_target}」角色（{top_card.label}）满足三星条件",
+                            target_px=top_card.center_px,
+                            target_label=f"上阵({top_card.label})",
+                            wait_sec=self._rules.timings.post_click_delay_sec,
+                        )
+                    _mark_current_req_done()
+                    continue
+
+        # 4. Empty-team safety fallback + Launch Battle (`战斗开始`)
+        if observation.frame_hash and observation.frame_hash == self._stage_prep_same_hash:
+            self._stage_prep_clicks_on_hash += 1
+        else:
+            self._stage_prep_same_hash = observation.frame_hash
+            self._stage_prep_clicks_on_hash = 1
+
+        if self._stage_prep_clicks_on_hash == 3 and self._rules.buttons.one_touch_team:
+            auto_team = self._find_button(
+                observation,
+                self._rules.buttons.one_touch_team,
+                exact=True,
+                roi_key="bottom_actions",
+            )
+            if auto_team is not None:
+                t_box, t_label = auto_team
+                return ActionPlan(
+                    kind=ActionKind.CLICK,
+                    state=ScreenState.STAGE_PREP,
+                    reason=f"点击「{start_label}」未进入战斗（可能队伍为空），尝试点击「{t_label}」自动编队",
+                    target_px=t_box.bbox.center,
+                    target_label=t_label,
+                    wait_sec=self._rules.timings.post_click_delay_sec,
+                    matched_box=t_box,
+                )
+
+        return ActionPlan(
+            kind=ActionKind.CLICK,
+            state=ScreenState.STAGE_PREP,
+            reason=f"编队备战就绪，点击「{start_label}」进入战斗",
+            target_px=start_box.bbox.center,
+            target_label=start_label,
+            wait_sec=self._rules.timings.post_click_delay_sec,
+            matched_box=start_box,
+        )
+
+    def _find_stage_detail_title(self, observation: FrameObservation) -> str:
+        for b in observation.ocr_boxes:
+            if 0.50 <= b.norm_x <= 0.92 and 0.14 <= b.norm_y <= 0.23:
+                if "关卡" in b.text or "-" in b.text:
+                    return b.text.strip()
+        return ""
+
+    def _decide_stage_detail(self, observation: FrameObservation, joined: str) -> ActionPlan | None:
+        """Handle `Level_LevelClass_close` (`< 关卡` screen with `星等条件` & `战斗准备`)."""
+        has_header = self._has_top_left_header_word(observation, "关卡") and not any(
+            self._has_top_left_header_word(observation, w) for w in self._rules.wrong_subpage_headers
+        )
+        ready_btn = self._find_button(
+            observation,
+            self._rules.buttons.ready_battle,
+            exact=True,
+            roi_key="bottom_actions",
+        )
+        locked_hit = (
+            "关卡未解锁" in joined or "需冒险团达到" in joined
+        )
+        if not has_header and ready_btn is None and not locked_hit:
+            return None
+
+        vp = observation.viewport
+        stage_title = self._find_stage_detail_title(observation)
+
+        # 1. Stage is locked (e.g. `4-1 意外的待遇 关卡1` -> `关卡未解锁 需冒险团达到22级`)
+        if locked_hit or (ready_btn is None and "星等条件" in joined):
+            self._current_chapter_locked = True
+            back_px = self._top_left_back_px(observation)
+            return ActionPlan(
+                kind=ActionKind.CLICK,
+                state=ScreenState.STAGE_DETAIL,
+                reason=(
+                    f"关卡「{stage_title or '当前关'}」未解锁（等级或前置受限），"
+                    "点击左上角返回讨伐地图寻找可打的未满三星关卡"
+                ),
+                target_px=back_px,
+                target_label="返回(关卡未解锁)",
+                wait_sec=self._rules.timings.post_click_delay_sec,
+            )
+
+        # 2. Already 3/3 stars -> skip via right `>` (`NextArea_btn`) or back out at end of area
+        stars = observation.star_conditions
+        earned_count = sum(1 for c in stars if c.achieved)
+        if self._config.skip_three_star_stages and len(stars) == 3 and earned_count == 3:
+            if (
+                self._stage_detail_next_clicks >= 6
+                or (stage_title and stage_title == self._last_skipped_3star_title)
+            ):
+                self._last_skipped_3star_title = ""
+                self._stage_detail_next_clicks = 0
+                self._advance_to_next_area = True
+                back_px = self._top_left_back_px(observation)
+                return ActionPlan(
+                    kind=ActionKind.CLICK,
+                    state=ScreenState.STAGE_DETAIL,
+                    reason="当前小章后续关卡均已满 3 星，点击左上角返回选关页切换下一小章",
+                    target_px=back_px,
+                    target_label="返回(切换小章)",
+                    wait_sec=self._rules.timings.post_click_delay_sec,
+                )
+
+            self._last_skipped_3star_title = stage_title
+            self._stage_detail_next_clicks += 1
+            next_arrow_px = (
+                vp.left + int(round(0.985 * vp.width)),
+                vp.top + int(round(0.492 * vp.height)),
+            )
+            return ActionPlan(
+                kind=ActionKind.CLICK,
+                state=ScreenState.STAGE_DETAIL,
+                reason=(
+                    f"关卡「{stage_title or '当前关'}」已满 3/3 星，跳过不重复打，"
+                    "点击右侧「>」检查下一关"
+                ),
+                target_px=next_arrow_px,
+                target_label="下一关箭头(>)",
+                wait_sec=self._rules.timings.post_click_delay_sec,
+            )
+
+        # 3. Playable (< 3 stars or 3-star skip disabled) -> record unmet conditions & click `战斗准备`
+        if ready_btn is not None:
+            r_box, r_label = ready_btn
+            self._last_skipped_3star_title = ""
+            self._stage_detail_next_clicks = 0
+            self._current_chapter_locked = False
+
+            elems, filts = self.parse_team_requirements(stars)
+            self._pending_req_elements = elems
+            self._pending_req_filters = filts
+            self._reset_team_prep_session()
+
+            unmet_texts = [c.text for c in stars if not c.achieved]
+            star_desc = (
+                f"当前 {earned_count}/{len(stars)} 星"
+                + (f"，待达成：{'、'.join(unmet_texts)}" if unmet_texts else "")
+                if stars
+                else "可挑战"
+            )
+            return ActionPlan(
+                kind=ActionKind.CLICK,
+                state=ScreenState.STAGE_DETAIL,
+                reason=f"关卡「{stage_title or '当前关'}」（{star_desc}），点击「{r_label}」进入编队",
+                target_px=r_box.bbox.center,
+                target_label=r_label,
+                wait_sec=self._rules.timings.post_click_delay_sec,
+                matched_box=r_box,
+            )
+
+        return None
+
     def _decide_crusade_part_select(
         self, observation: FrameObservation, joined: str
     ) -> ActionPlan | None:
-        """Select Part 1 / Part 2 card on `Level_Main_Select` popup after clicking `讨伐`.
-
-        Excludes `Level_return_Main_new`'s top-left Part switcher dropdown (`norm_x=0.043`) by
-        requiring card titles inside `crusade_part_cards` (`0.18 <= norm_x <= 0.85`) and absence
-        of `crusade_map_phrases` (`最新进度` / `每日限量`).
-        """
+        """Select Part 1 / Part 2 card on `Level_Main_Select` popup after clicking `讨伐`."""
         if not self._rules.part_select_titles:
             return None
         if self._has_any_phrase(joined, self._rules.crusade_map_phrases) is not None:
@@ -300,17 +880,25 @@ class CrusadeStateMachine:
             chosen_title = "第二部"
         else:
             for title in self._rules.part_select_titles:
-                if title in part_cards and not _is_card_hundred_percent(part_cards[title]):
+                if (
+                    title in part_cards
+                    and title not in self._level_blocked_parts
+                    and not _is_card_hundred_percent(part_cards[title])
+                ):
                     chosen_title = title
                     break
             if chosen_title is None:
-                # Fallback to the latest visible Part card
-                chosen_title = list(part_cards.keys())[-1]
+                for title in self._rules.part_select_titles:
+                    if title in part_cards and title not in self._level_blocked_parts:
+                        chosen_title = title
+                        break
+            if chosen_title is None:
+                chosen_title = list(part_cards.keys())[0]
 
+        self._active_part_choice = chosen_title
         chosen_box = part_cards[chosen_title]
         vp = observation.viewport
         tx = chosen_box.bbox.center[0]
-        # Click center of `StoryCg` inside `Story_BG` (0.18 * canvas height below `Text_Title`)
         ty = min(
             chosen_box.bbox.center[1] + int(round(0.18 * vp.height)),
             vp.top + int(round(0.75 * vp.height)),
@@ -318,7 +906,11 @@ class CrusadeStateMachine:
         mode_note = (
             "按你指定的部数"
             if self._config.crusade_part in ("part1", "part2")
-            else "自动按未满 100% 进度优先"
+            else (
+                "第一部受等级限制，自动切换第二部"
+                if "第一部" in self._level_blocked_parts and chosen_title == "第二部"
+                else "自动按未满 100% 进度优先"
+            )
         )
         return ActionPlan(
             kind=ActionKind.CLICK,
@@ -330,10 +922,107 @@ class CrusadeStateMachine:
             matched_box=chosen_box,
         )
 
-    def _decide_crusade_map(self, observation: FrameObservation) -> ActionPlan:
-        """Select the frontier stage on `Level_return_Main_new` (`讨伐` stage list)."""
+    def _detect_current_part_on_map(self, observation: FrameObservation) -> str:
+        for b in observation.ocr_boxes:
+            if b.norm_x <= 0.16 and 0.14 <= b.norm_y <= 0.30:
+                norm = normalize_text(b.text)
+                for title in ("第一部", "第二部", "第三部"):
+                    if normalize_text(title) in norm:
+                        return title
+        return self._active_part_choice
+
+    def _decide_crusade_map(self, observation: FrameObservation, joined: str) -> ActionPlan:
+        """Select an unlocked `< 3`-star or frontier stage on `Level_return_Main_new` (`< 讨伐`)."""
         vp = observation.viewport
         stage_x = vp.left + int(round(0.85 * vp.width))
+        current_part = self._detect_current_part_on_map(observation)
+
+        lock_boxes = [
+            b
+            for b in observation.ocr_boxes
+            if 0.76 <= b.norm_x <= 0.89
+            and 0.15 <= b.norm_y <= 0.88
+            and _LEVEL_LOCK_RE.match(normalize_text(b.text))
+        ]
+        lock_min_y = min((b.norm_y for b in lock_boxes), default=1.0)
+
+        chapter_locked_on_map = (
+            self._current_chapter_locked
+            or "解锁条件" in joined
+            or "冒险团达到" in joined
+            or (bool(lock_boxes) and lock_min_y <= 0.34)
+        )
+
+        # 0. Current displayed chapter is level-gated (e.g. `4-1` needing `冒险团达到22级`)
+        if chapter_locked_on_map:
+            self._current_chapter_locked = False
+            # In `auto` mode, if Part 1 frontier is level-gated, switch to Part 2 first;
+            # if Part 2 is also locked, switch back to Part 1 to backtrack earlier chapters for <3-star stages.
+            if (
+                self._config.crusade_part == "auto"
+                and current_part in ("第一部", "第二部")
+                and current_part not in self._level_blocked_parts
+            ):
+                self._level_blocked_parts.add(current_part)
+                other_part = "第二部" if current_part == "第一部" else "第一部"
+                back_px = self._top_left_back_px(observation)
+                return ActionPlan(
+                    kind=ActionKind.CLICK,
+                    state=ScreenState.CRUSADE_MAP,
+                    reason=(
+                        f"{current_part}当前前沿章节受冒险团等级限制尚未解锁，"
+                        f"自动退回选部界面切换至{other_part}"
+                    ),
+                    target_px=back_px,
+                    target_label=f"返回切换{other_part}",
+                    wait_sec=self._rules.timings.post_click_delay_sec,
+                )
+
+            # Otherwise backtrack up the left chapter column (`x=0.025`, `y=0.391`, `0.297`) to check
+            # earlier unlocked chapters for `< 3`-star stages before stopping
+            backtrack_ys = (0.391, 0.297)
+            if self._locked_chapter_backtracks < len(backtrack_ys):
+                ny = backtrack_ys[self._locked_chapter_backtracks]
+                self._locked_chapter_backtracks += 1
+                self._area_tab_cursor = 0
+                return ActionPlan(
+                    kind=ActionKind.CLICK,
+                    state=ScreenState.CRUSADE_MAP,
+                    reason="当前前沿章节受等级限制未开放，点击左侧上一章节图标检查是否有未满三星关卡",
+                    target_px=(
+                        vp.left + int(round(0.025 * vp.width)),
+                        vp.top + int(round(ny * vp.height)),
+                    ),
+                    target_label="切换上一章节",
+                    wait_sec=self._rules.timings.post_click_delay_sec,
+                )
+
+            return ActionPlan(
+                kind=ActionKind.STOP,
+                state=ScreenState.CHAPTER_END,
+                reason="当前前沿章节受冒险团等级限制尚未开放，且已无可推进关卡，安全停机",
+                stop_reason=StopReason.CHAPTER_END,
+            )
+
+        # 0.5 If `< 关卡` reported all stages in current small-chapter are 3/3 stars, click next area circle
+        if self._advance_to_next_area:
+            self._advance_to_next_area = False
+            if self._area_tab_cursor < 6:
+                area_nx = 0.207 + self._area_tab_cursor * 0.053
+                area_no = self._area_tab_cursor + 1
+                self._area_tab_cursor += 1
+                self._crusade_map_attempts = 0
+                return ActionPlan(
+                    kind=ActionKind.CLICK,
+                    state=ScreenState.CRUSADE_MAP,
+                    reason=f"当前小章已全部满三星，点击底部第 {area_no} 小章圆标继续检查",
+                    target_px=(
+                        vp.left + int(round(area_nx * vp.width)),
+                        vp.top + int(round(0.953 * vp.height)),
+                    ),
+                    target_label=f"小章({area_no})",
+                    wait_sec=self._rules.timings.post_click_delay_sec,
+                )
 
         # 1. Explicit tutorial/frontier arrow text `点击进入关卡`
         hint = self._find_button(
@@ -341,13 +1030,14 @@ class CrusadeStateMachine:
         )
         if hint is not None:
             box, label = hint
-            if box.norm_y < 0.16:
-                ty = min(
+            ty = (
+                min(
                     box.bbox.center[1] + int(round(0.18 * vp.height)),
                     vp.top + int(round(0.80 * vp.height)),
                 )
-            else:
-                ty = box.bbox.center[1]
+                if box.norm_y < 0.16
+                else box.bbox.center[1]
+            )
             self._crusade_map_attempts += 1
             return ActionPlan(
                 kind=ActionKind.CLICK,
@@ -360,13 +1050,13 @@ class CrusadeStateMachine:
             )
 
         # 2. Unplayed frontier stage `New` badge inside `Section/LevelView` (`norm_x` 0.78..0.865)
-        # Strictly right of `StoryBox` (`norm_x=0.749`) so HCG preview is never clicked.
         stage_new_boxes = [
             b
             for b in observation.ocr_boxes
             if normalize_text(b.text) == "new"
             and 0.780 <= b.norm_x <= 0.865
             and 0.14 <= b.norm_y <= 0.86
+            and b.norm_y < (lock_min_y - 0.04)
         ]
         if stage_new_boxes:
             target_new = min(stage_new_boxes, key=lambda b: b.norm_y)
@@ -378,15 +1068,38 @@ class CrusadeStateMachine:
             return ActionPlan(
                 kind=ActionKind.CLICK,
                 state=ScreenState.CRUSADE_MAP,
-                reason="讨伐选关页右侧列表检测到新解锁关卡「New」，点击进入关卡备战",
+                reason="讨伐选关页右侧列表检测到未通关「New」关卡，点击查看关卡详情",
                 target_px=(stage_x, ty),
                 target_label="讨伐新关卡(New)",
                 wait_sec=self._rules.timings.post_click_delay_sec,
                 matched_box=target_new,
             )
 
-        # 3. Click `最新进度` (`Botton_NewsSection`) once per Crusade map visit to jump to frontier
-        if not self._news_clicked_on_crusade_visit:
+        # 2.5 Unplayed 0-star stage `x50` first-clear reward badge above the `Lv.XX` lock line
+        unplayed_x50 = [
+            b
+            for b in observation.ocr_boxes
+            if normalize_text(b.text) == "x50"
+            and b.norm_x >= 0.91
+            and 0.24 <= b.norm_y <= 0.86
+            and b.norm_y < (lock_min_y - 0.04)
+            and not any(abs(lb.norm_y - b.norm_y) <= 0.07 for lb in lock_boxes)
+        ]
+        if unplayed_x50:
+            first_unplayed = min(unplayed_x50, key=lambda b: b.norm_y)
+            self._crusade_map_attempts += 1
+            return ActionPlan(
+                kind=ActionKind.CLICK,
+                state=ScreenState.CRUSADE_MAP,
+                reason="讨伐选关页检测到首通未打关卡（x50 首通奖励未领），点击进入关卡详情",
+                target_px=(stage_x, first_unplayed.bbox.center[1]),
+                target_label="讨伐未首通关卡",
+                wait_sec=self._rules.timings.post_click_delay_sec,
+                matched_box=first_unplayed,
+            )
+
+        # 3. Click `最新进度` (`Botton_NewsSection`) once per Crusade map visit if visible
+        if not self._news_clicked_on_crusade_visit and self._locked_chapter_backtracks == 0:
             latest_btn = self._find_button(
                 observation, self._rules.buttons.latest_progress, exact=True
             )
@@ -396,23 +1109,14 @@ class CrusadeStateMachine:
                 return ActionPlan(
                     kind=ActionKind.CLICK,
                     state=ScreenState.CRUSADE_MAP,
-                    reason="讨伐选关页未见「New」标记，先点击「最新进度」跳转到最新解锁章节",
+                    reason="讨伐选关页点击「最新进度」定位最新解锁章节",
                     target_px=box.bbox.center,
                     target_label=label,
                     wait_sec=self._rules.timings.post_click_delay_sec,
                     matched_box=box,
                 )
 
-        # 4. Inspect right-side `Section/LevelView` unlocked stage rows vs `Lv.XX` level locks
-        lock_boxes = [
-            b
-            for b in observation.ocr_boxes
-            if 0.78 <= b.norm_x <= 0.89
-            and 0.15 <= b.norm_y <= 0.88
-            and _LEVEL_LOCK_RE.match(normalize_text(b.text))
-        ]
-        lock_min_y = min((b.norm_y for b in lock_boxes), default=1.0)
-
+        # 4. Enter first unlocked stage row in `Section/LevelView` so `< 关卡` can scan 3-star status
         digit_rows = [
             b
             for b in observation.ocr_boxes
@@ -432,43 +1136,30 @@ class CrusadeStateMachine:
         unlocked_rows = digit_rows if digit_rows else drop_rows
 
         if unlocked_rows:
-            ordered = sorted(unlocked_rows, key=lambda b: b.norm_y, reverse=True)
+            # Start from top row when skipping 3-star stages (`>` in `< 关卡` scans 1..6 cleanly),
+            # or bottom row when 3-star skip is disabled.
+            ordered = sorted(
+                unlocked_rows,
+                key=lambda b: b.norm_y,
+                reverse=not self._config.skip_three_star_stages,
+            )
             candidates: list[tuple[int, str, OcrBox | None]] = [
                 (b.bbox.center[1], f"讨伐关卡({b.text})", b) for b in ordered
             ]
-            bottom_row = ordered[0]
-            boss_slot_norm_y = bottom_row.norm_y + 0.128
-            if boss_slot_norm_y < min(lock_min_y - 0.04, 0.84):
-                candidates.insert(
-                    1,
-                    (
-                        vp.top + int(round(boss_slot_norm_y * vp.height)),
-                        "讨伐前沿Boss关卡",
-                        None,
-                    ),
-                )
             pick_y, pick_label, pick_box = candidates[self._crusade_map_attempts % len(candidates)]
             self._crusade_map_attempts += 1
             return ActionPlan(
                 kind=ActionKind.CLICK,
                 state=ScreenState.CRUSADE_MAP,
-                reason=f"讨伐选关页选择右侧已解锁关卡「{pick_label}」进入备战",
+                reason=f"讨伐选关页点击右侧已解锁关卡「{pick_label}」核对星等与条件",
                 target_px=(stage_x, pick_y),
                 target_label=pick_label,
                 wait_sec=self._rules.timings.post_click_delay_sec,
                 matched_box=pick_box,
             )
 
-        if lock_boxes and lock_min_y <= 0.28 and self._crusade_map_attempts >= 2:
-            return ActionPlan(
-                kind=ActionKind.STOP,
-                state=ScreenState.CHAPTER_END,
-                reason=f"当前前沿关卡受等级限制（{lock_boxes[0].text}）尚未开放，已安全停机",
-                stop_reason=StopReason.CHAPTER_END,
-            )
-
-        # 5. Pure-icon fallback inside right-hand `Section/LevelView` (`norm_x=0.85`, safe stage column)
-        candidate_ys = [y for y in (0.24, 0.37, 0.50, 0.63, 0.76) if y < (lock_min_y - 0.04)]
+        # 5. Pure-icon fallback inside right-hand `Section/LevelView` (`norm_x=0.85`)
+        candidate_ys = [y for y in (0.31, 0.43, 0.55, 0.67, 0.78) if y < (lock_min_y - 0.04)]
         if candidate_ys:
             norm_y = candidate_ys[self._crusade_map_attempts % len(candidate_ys)]
             self._crusade_map_attempts += 1
@@ -476,7 +1167,7 @@ class CrusadeStateMachine:
             return ActionPlan(
                 kind=ActionKind.CLICK,
                 state=ScreenState.CRUSADE_MAP,
-                reason="讨伐选关页右侧列表未识别到文字编号，点击前沿关卡卡片区域进入备战",
+                reason="讨伐选关页点击右侧关卡卡片进入关卡详情核对三星状态",
                 target_px=(stage_x, ty),
                 target_label="讨伐关卡卡片",
                 wait_sec=self._rules.timings.post_click_delay_sec,
@@ -502,7 +1193,6 @@ class CrusadeStateMachine:
         if frame_changed:
             self._last_frame_hash = observation.frame_hash
 
-        # Active battle gets a wider timeout (at least 3 minutes) so long boss fights don't abort.
         if state == ScreenState.BATTLE_ACTIVE:
             battle_limit = max(self._config.stuck_timeout_sec * 3.0, 180.0)
             if frame_changed:
@@ -534,12 +1224,16 @@ class CrusadeStateMachine:
                     stop_reason=StopReason.STUCK_TIMEOUT,
                 )
 
-        if plan.state != ScreenState.CRUSADE_MAP and plan.state != ScreenState.UNKNOWN:
+        if plan.state not in (ScreenState.CRUSADE_MAP, ScreenState.STAGE_DETAIL, ScreenState.UNKNOWN):
             self._news_clicked_on_crusade_visit = False
             self._crusade_map_attempts = 0
-        if plan.state != ScreenState.STAGE_PREP:
+        if plan.state not in (ScreenState.STAGE_PREP, ScreenState.TEAM_FILTER, ScreenState.UNKNOWN):
             self._stage_prep_same_hash = ""
             self._stage_prep_clicks_on_hash = 0
+        if plan.state in (ScreenState.BATTLE_ACTIVE, ScreenState.BATTLE_VICTORY, ScreenState.CRUSADE_MAP):
+            self._pending_req_elements.clear()
+            self._pending_req_filters.clear()
+            self._reset_team_prep_session()
 
         self.stats.last_state = plan.state
         if plan.kind == ActionKind.STOP:
@@ -797,7 +1491,6 @@ class CrusadeStateMachine:
                     ),
                 )
 
-            # Area-end victory screen may show STATS/Redo/EXIT without `下一关`
             exit_or_cont = self._find_button(
                 observation,
                 self._rules.buttons.battle_exit + self._rules.buttons.continue_or_leave,
@@ -838,7 +1531,7 @@ class CrusadeStateMachine:
                 exact=False,
             )
             if ack is not None:
-                box, label = ack
+                box, _ = ack
                 return self._finalize(
                     observation,
                     ActionPlan(
@@ -965,6 +1658,11 @@ class CrusadeStateMachine:
                 ),
             )
 
+        # --- Priority 8.5: Team Filter Modal (`Role0_team_Filter`) ---
+        filter_plan = self._decide_team_filter_modal(observation, joined)
+        if filter_plan is not None:
+            return self._finalize(observation, filter_plan)
+
         # --- Priority 9: Team Preparation / Start Battle (`Role0_team` + `Fight_team_Anime`) ---
         start_btn = self._find_button(
             observation,
@@ -973,48 +1671,13 @@ class CrusadeStateMachine:
             roi_key="bottom_actions",
         )
         if start_btn is not None:
-            box, label = start_btn
-            if observation.frame_hash and observation.frame_hash == self._stage_prep_same_hash:
-                self._stage_prep_clicks_on_hash += 1
-            else:
-                self._stage_prep_same_hash = observation.frame_hash
-                self._stage_prep_clicks_on_hash = 1
+            s_box, s_label = start_btn
+            return self._finalize(observation, self._decide_stage_prep(observation, s_box, s_label))
 
-            # If clicking `战斗开始` twice didn't start because team slot is empty, click `一键组队` once
-            if self._stage_prep_clicks_on_hash == 3 and self._rules.buttons.one_touch_team:
-                auto_team = self._find_button(
-                    observation,
-                    self._rules.buttons.one_touch_team,
-                    exact=True,
-                    roi_key="bottom_actions",
-                )
-                if auto_team is not None:
-                    t_box, t_label = auto_team
-                    return self._finalize(
-                        observation,
-                        ActionPlan(
-                            kind=ActionKind.CLICK,
-                            state=ScreenState.STAGE_PREP,
-                            reason=f"点击「{label}」未进入战斗（可能队伍为空），尝试点击「{t_label}」自动编队",
-                            target_px=t_box.bbox.center,
-                            target_label=t_label,
-                            wait_sec=self._rules.timings.post_click_delay_sec,
-                            matched_box=t_box,
-                        ),
-                    )
-
-            return self._finalize(
-                observation,
-                ActionPlan(
-                    kind=ActionKind.CLICK,
-                    state=ScreenState.STAGE_PREP,
-                    reason=f"编队备战页检测到「{label}」，点击开始战斗",
-                    target_px=box.bbox.center,
-                    target_label=label,
-                    wait_sec=self._rules.timings.post_click_delay_sec,
-                    matched_box=box,
-                ),
-            )
+        # --- Priority 9.5: Stage Detail / Star Condition Check (`Level_LevelClass_close` / `< 关卡`) ---
+        detail_plan = self._decide_stage_detail(observation, joined)
+        if detail_plan is not None:
+            return self._finalize(observation, detail_plan)
 
         # --- Priority 10: Wrong Sub-Page Recovery (e.g. `< 挑战关卡` / `< 素材关卡`) ---
         wrong_header = self._detect_wrong_subpage_header(observation)
@@ -1040,10 +1703,10 @@ class CrusadeStateMachine:
 
         # --- Priority 11: Crusade Stage Select Screen (`Level_return_Main_new`) ---
         if (
-            self._has_top_left_crusade_header(observation)
+            self._has_top_left_header_word(observation, "讨伐")
             or self._has_any_phrase(joined, self._rules.crusade_map_phrases) is not None
         ):
-            return self._finalize(observation, self._decide_crusade_map(observation))
+            return self._finalize(observation, self._decide_crusade_map(observation, joined))
 
         # --- Priority 12: Adventure Screen -> Enter Crusade (`Level_Top_OB`) ---
         crusade_btn = self._find_button(
