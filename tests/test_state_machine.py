@@ -37,6 +37,7 @@ def obs(
     h: str,
     stars: tuple[StarConditionItem, ...] = (),
     cards: tuple[HeroCardSlot, ...] = (),
+    chest_px: tuple[int, int] | None = None,
 ) -> FrameObservation:
     return FrameObservation.from_boxes(
         timestamp=ts,
@@ -46,6 +47,7 @@ def obs(
         frame_hash=h,
         star_conditions=stars,
         hero_cards=cards,
+        claimable_star_chest_px=chest_px,
     )
 
 
@@ -558,10 +560,11 @@ class TestCrusadeStateMachine(unittest.TestCase):
         self.assertEqual(p_ok.state, ScreenState.TEAM_FILTER)
         self.assertEqual(p_ok.target_label, "确定")
 
-        # 2. Level-gated `第一部` 4-1 (`解锁条件` / `冒险团达到22级`) backs out and auto-selects `第二部`
-        sm_lvl = CrusadeStateMachine(self.rules, RunConfig(crusade_part="auto"))
+        # 2a. Level-gated `第一部` 4-1 (`Lv.22 <= 40`): `第二部 1-1` requires `Lv.40`,
+        # so state machine MUST immediately backtrack `第一部` left chapter icons instead of trying `第二部`!
+        sm_lv22 = CrusadeStateMachine(self.rules, RunConfig(crusade_part="auto"))
         back_crusade = box("讨伐", 30, 12, 66, 26)
-        p_map = sm_lvl.decide(
+        p_backtrack = sm_lv22.decide(
             obs(
                 [
                     back_crusade,
@@ -572,7 +575,28 @@ class TestCrusadeStateMachine(unittest.TestCase):
                     box("Lv.22", 921, 188, 52, 20),
                 ],
                 ts=1.0,
-                h="lvl_map",
+                h="lvl22_map",
+            )
+        )
+        self.assertEqual(p_backtrack.state, ScreenState.CRUSADE_MAP)
+        self.assertEqual(p_backtrack.target_label, "切换上一章节")
+        assert p_backtrack.target_px is not None
+        self.assertAlmostEqual(p_backtrack.target_px[0], int(round(0.025 * 1136)), delta=4)
+
+        # 2b. Level-gated `第一部` 8-1 (`Lv.50 > 40`): player may be Lv.40..49, so switch to `第二部`!
+        sm_lv50 = CrusadeStateMachine(self.rules, RunConfig(crusade_part="auto"))
+        p_map = sm_lv50.decide(
+            obs(
+                [
+                    back_crusade,
+                    box("第一部↓", 12, 124, 64, 24),
+                    box("每日限量", 965, 110, 90, 28),
+                    box("解锁条件：", 312, 245, 100, 22),
+                    box("冒险团达到50级", 296, 358, 140, 22),
+                    box("Lv.50", 921, 188, 52, 20),
+                ],
+                ts=1.0,
+                h="lvl50_map",
             )
         )
         self.assertEqual(p_map.state, ScreenState.CRUSADE_MAP)
@@ -581,12 +605,12 @@ class TestCrusadeStateMachine(unittest.TestCase):
 
         part1 = box("第一部", 350, 122, 60, 24)
         part2 = box("第二部", 730, 121, 60, 24)
-        p_part2 = sm_lvl.decide(
+        p_part2 = sm_lv50.decide(
             obs(
                 [
                     part1,
                     part2,
-                    box("0%", 460, 490, 30, 21),
+                    box("70%", 460, 490, 38, 21),
                     box("0%", 842, 492, 30, 18),
                     box("点击任一空白处关闭", 487, 607, 166, 23),
                 ],
@@ -596,6 +620,78 @@ class TestCrusadeStateMachine(unittest.TestCase):
         )
         self.assertEqual(p_part2.state, ScreenState.CRUSADE_PART_SELECT)
         self.assertEqual(p_part2.target_label, "第二部")
+
+    def test_zero_click_hero_catalog_precheck_party_size_star_chest_and_target_area_stop(self) -> None:
+        ready_box = box("战斗准备", 965, 502, 92, 32)
+        start_box = box("战斗开始", 913, 550, 94, 48)
+        sort_box = box("选别", 805, 152, 54, 24)
+
+        # 1. Zero-click hero catalog pre-verification:
+        # Unmet `队伍中有风系英雄`, and field HUD already shows `"彼得潘"` (`风` in catalog) -> instant `战斗开始`!
+        sm_zero = CrusadeStateMachine(self.rules, RunConfig(target_area_code="2-6"))
+        wind_stars = (
+            StarConditionItem("关卡通关", True, Rect(550, 170, 630, 190)),
+            StarConditionItem("队伍中有风系英雄", False, Rect(550, 205, 700, 225)),
+            StarConditionItem("全员存活", True, Rect(550, 240, 630, 260)),
+        )
+        sm_zero.decide(
+            obs(
+                [box("关卡", 30, 12, 66, 26), box("2-6隐藏之力关卡6", 745, 110, 145, 22), ready_box],
+                ts=1.0,
+                h="z1",
+                stars=wind_stars,
+            )
+        )
+        p_instant = sm_zero.decide(
+            obs(
+                [box("彼得潘", 220, 210, 80, 24), box("Lv.35", 220, 185, 54, 20), sort_box, start_box],
+                ts=2.0,
+                h="z2",
+            )
+        )
+        self.assertEqual(p_instant.state, ScreenState.STAGE_PREP)
+        self.assertEqual(p_instant.target_label, "战斗开始")
+
+        # 2. Clearing `2-6 关卡6` when `target_area_code="2-6"` triggers `TARGET_STAGE_REACHED`!
+        p_target_stop = sm_zero.decide(
+            obs([box("获得经验", 180, 210), box("下一关", 920, 560, 111, 31)], ts=15.0, h="z_vic")
+        )
+        self.assertEqual(p_target_stop.kind, ActionKind.STOP)
+        self.assertEqual(p_target_stop.stop_reason, StopReason.TARGET_STAGE_REACHED)
+
+        # 3. `以 3 人完成关卡` (`conditionType=6`): un-deploys 4th hero when 4 heroes are on field, then starts!
+        sm_size = CrusadeStateMachine(self.rules, RunConfig())
+        size_stars = (
+            StarConditionItem("关卡通关", True, Rect(550, 170, 630, 190)),
+            StarConditionItem("以3人完成关卡", False, Rect(550, 205, 700, 225)),
+            StarConditionItem("全员存活", True, Rect(550, 240, 630, 260)),
+        )
+        sm_size.decide(obs([box("关卡", 30, 12, 66, 26), ready_box], ts=1.0, h="sz1", stars=size_stars))
+        four_lvs = [
+            box("Lv.40", 180, 190, 54, 20),
+            box("Lv.38", 180, 340, 54, 20),
+            box("Lv.12", 340, 260, 54, 20),
+            box("Lv.35", 340, 150, 54, 20),
+        ]
+        p_trim = sm_size.decide(obs([*four_lvs, sort_box, start_box], ts=2.5, h="sz2"))
+        self.assertEqual(p_trim.target_label, "下阵(Lv.12)")
+        p_size_ok = sm_size.decide(obs([*four_lvs[:2], four_lvs[3], sort_box, start_box], ts=4.0, h="sz3"))
+        self.assertEqual(p_size_ok.target_label, "战斗开始")
+
+        # 4. Claimable star chest RedDot on `CRUSADE_MAP` is clicked once and tracked in stats
+        sm_chest = CrusadeStateMachine(self.rules, RunConfig(claim_star_chests=True))
+        p_chest = sm_chest.decide(
+            obs(
+                [box("讨伐", 30, 12, 66, 26), box("最新进度", 95, 552, 110, 34), box("每日限量", 965, 110, 90, 28)],
+                ts=1.0,
+                h="ch_map",
+                chest_px=(441, 532),
+            )
+        )
+        self.assertEqual(p_chest.state, ScreenState.CRUSADE_MAP)
+        self.assertEqual(p_chest.target_label, "章节星数宝箱")
+        self.assertEqual(p_chest.target_px, (441, 532))
+        self.assertEqual(sm_chest.stats.star_chests_claimed, 1)
 
 
 if __name__ == "__main__":

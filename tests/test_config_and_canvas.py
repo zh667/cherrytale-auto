@@ -15,12 +15,14 @@ from cherrytale_auto.domain import (
     OcrBox,
     Rect,
     ScreenState,
+    load_crusade_catalog,
     load_crusade_rules,
 )
 from cherrytale_auto.vision import (
     OcrEngine,
     compute_frame_hash,
     detect_game_viewport,
+    extract_claimable_star_chest,
     extract_hero_cards,
     extract_star_conditions,
     is_mostly_black,
@@ -191,6 +193,73 @@ class TestConfigAndVisionUtils(unittest.TestCase):
         self.assertEqual(cards[0].label, "仙度瑞拉")
         self.assertFalse(cards[1].is_deployed)
         self.assertEqual(cards[1].label, "彼得潘")
+
+    def test_decompiled_crusade_catalog_and_hero_attributes(self) -> None:
+        cat = load_crusade_catalog()
+        self.assertEqual(len(cat.areas), 90)
+        self.assertEqual(sum(a.stage_count for a in cat.areas), 537)
+        self.assertEqual(cat.part2_min_unlock_lv, 40)
+        self.assertGreaterEqual(len(cat.heroes), 295)
+
+        area_1_1 = cat.find_area("第一部 1-1")
+        self.assertIsNotNone(area_1_1)
+        assert area_1_1 is not None
+        self.assertEqual(area_1_1.stage_count, 3)
+
+        area_2_6 = cat.find_area("2-6")
+        self.assertIsNotNone(area_2_6)
+        assert area_2_6 is not None
+        self.assertEqual(area_2_6.stage_count, 6)
+        self.assertEqual(area_2_6.star_chests, (6, 12, 18))
+
+        matched_area, matched_stage = cat.match_screen_stage_to_area("2-6隐藏之力关卡6")
+        self.assertIsNotNone(matched_area)
+        assert matched_area is not None
+        self.assertEqual((matched_area.code, matched_stage), ("2-6", 6))
+
+        named_hero = cat.extract_named_hero_from_condition("队伍中有 仙度瑞拉")
+        self.assertIsNotNone(named_hero)
+        assert named_hero is not None
+        self.assertEqual(named_hero.name, "仙度瑞拉")
+        hero = cat.lookup_hero("彼得潘")
+        self.assertIsNotNone(hero)
+        assert hero is not None
+        self.assertEqual(hero.element, "风")
+
+    def test_ocr_replace_and_claimable_star_chest_red_dot_outside_red_lid(self) -> None:
+        rules = load_crusade_rules()
+        eng = OcrEngine(ocr_replace=rules.ocr_replace)
+        self.assertEqual(eng._apply_ocr_replace("V.22"), "Lv.22")
+        self.assertEqual(eng._apply_ocr_replace("Lv.22)"), "Lv.22")
+        self.assertEqual(eng._apply_ocr_replace("%0"), "0%")
+
+        import numpy as np
+
+        # Locked Chest 3 has a red lid around (0.388, 0.831), while its RedDot anchor (0.410, 0.802) is grey
+        img = Image.new("RGB", (1136, 640), (195, 195, 198))
+        draw = ImageDraw.Draw(img)
+        vp = Rect(0, 0, 1136, 640)
+        map_ocr = (
+            OcrBox("每日限量", 0.99, Rect(965, 110, 1055, 138), 0.89, 0.19, (0.85, 0.17, 0.93, 0.22)),
+        )
+        cx3, cy3 = int(0.388 * 1136), int(0.831 * 640)
+        draw.rectangle([cx3 - 14, cy3 - 14, cx3 + 14, cy3 + 14], fill=(225, 42, 42))
+        self.assertIsNone(
+            extract_claimable_star_chest(
+                np.asarray(img, dtype=np.uint8), vp, map_ocr, rules.star_chest_slots
+            )
+        )
+
+        # Drawing the actual claimable RedDot at (0.410, 0.802) triggers Chest 3 click center!
+        dx3, dy3 = int(0.410 * 1136), int(0.802 * 640)
+        draw.ellipse([dx3 - 5, dy3 - 5, dx3 + 5, dy3 + 5], fill=(240, 35, 35))
+        claim_px = extract_claimable_star_chest(
+            np.asarray(img, dtype=np.uint8), vp, map_ocr, rules.star_chest_slots
+        )
+        self.assertIsNotNone(claim_px)
+        assert claim_px is not None
+        self.assertAlmostEqual(claim_px[0], cx3, delta=3)
+        self.assertAlmostEqual(claim_px[1], cy3, delta=3)
 
 
 if __name__ == "__main__":

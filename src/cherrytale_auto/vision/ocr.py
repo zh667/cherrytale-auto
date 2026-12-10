@@ -1,15 +1,18 @@
 from __future__ import annotations
 
+import re
 import time
 from typing import Any
 
 import numpy as np
 from PIL import Image
 
+from cherrytale_auto.domain.config_loader import load_crusade_rules
 from cherrytale_auto.domain.models import FrameObservation, OcrBox, Rect
 from cherrytale_auto.vision.frame_utils import (
     compute_frame_hash,
     detect_game_viewport,
+    extract_claimable_star_chest,
     extract_hero_cards,
     extract_star_conditions,
     is_embedded_subviewport,
@@ -20,13 +23,29 @@ class OcrEngine:
     """Lazy RapidOCR wrapper returning pure `FrameObservation` instances.
 
     Caches confirmed embedded WebGL canvas bounds per `(window_width, window_height)` so fade-to-black
-    or low-contrast transition frames never drop back to OCRing outer browser chrome.
+    or low-contrast transition frames never drop back to OCRing outer browser chrome, and applies
+    MAA-style declarative `ocr_replace` regex rules from `crusade_zhcn.json`.
     """
 
-    def __init__(self, *, min_confidence: float = 0.55) -> None:
+    def __init__(
+        self,
+        *,
+        min_confidence: float = 0.55,
+        ocr_replace: list[tuple[str, str]] | None = None,
+    ) -> None:
         self._min_confidence = min_confidence
         self._engine: Any = None
         self._cached_viewports: dict[tuple[int, int], Rect] = {}
+        raw_rules = ocr_replace if ocr_replace is not None else load_crusade_rules().ocr_replace
+        self._ocr_replace: tuple[tuple[re.Pattern[str], str], ...] = tuple(
+            (re.compile(pat), rep) for pat, rep in raw_rules
+        )
+
+    def _apply_ocr_replace(self, text: str) -> str:
+        cleaned = text.strip()
+        for pat, rep in self._ocr_replace:
+            cleaned = pat.sub(rep, cleaned)
+        return cleaned
 
     def _ensure_engine(self) -> Any:
         if self._engine is None:
@@ -93,7 +112,7 @@ class OcrEngine:
                 )
                 boxes.append(
                     OcrBox(
-                        text=text.strip(),
+                        text=self._apply_ocr_replace(text),
                         confidence=conf,
                         bbox=rect,
                         norm_x=norm_x,
@@ -105,6 +124,7 @@ class OcrEngine:
         box_tuple = tuple(boxes)
         star_conditions = extract_star_conditions(rgb, viewport, box_tuple)
         hero_cards = extract_hero_cards(rgb, viewport, box_tuple)
+        claimable_chest = extract_claimable_star_chest(rgb, viewport, box_tuple)
 
         return FrameObservation(
             timestamp=ts,
@@ -115,4 +135,5 @@ class OcrEngine:
             ocr_boxes=box_tuple,
             star_conditions=star_conditions,
             hero_cards=hero_cards,
+            claimable_star_chest_px=claimable_chest,
         )

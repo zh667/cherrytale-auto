@@ -310,7 +310,21 @@ class CrusadeRunner:
                 else "前台自动推图（短暂接管鼠标并自动归位）"
             )
         )
-        max_stage_desc = f"最多推 {self._config.max_stages} 关" if self._config.max_stages > 0 else "持续推进直到体力耗尽或章节结束"
+        max_stage_desc = (
+            f"最多推 {self._config.max_stages} 关"
+            if self._config.max_stages > 0
+            else "持续推进直到体力耗尽或章节结束"
+        )
+        target_desc = (
+            f"终点章节={self._config.target_area_code.strip()}"
+            if self._config.target_area_code.strip()
+            else "终点章节=不限"
+        )
+        post_zh = {
+            "none": "无动作",
+            "return_home": "安全返回主页",
+            "beep": "系统提示音通知",
+        }.get(self._config.post_action, self._config.post_action)
         self._emit_log("SUMMARY", "========== 开始主线讨伐任务 ==========")
         self._emit_log("INFO", f"运行模式：{mode_zh}")
         part_zh = {
@@ -321,11 +335,14 @@ class CrusadeRunner:
         self._emit_log(
             "INFO",
             (
-                f"推进规则：{part_zh} | {max_stage_desc} | "
+                f"推进规则：{part_zh} | {max_stage_desc} | {target_desc} | "
+                f"唤醒导航={'开' if self._config.enable_wakeup_nav else '关'} | "
                 f"跳过满三星={'开' if self._config.skip_three_star_stages else '关'} | "
                 f"三星属性自动配队={'开' if self._config.auto_adjust_team else '关'} | "
+                f"章节星数宝箱={'开' if self._config.claim_star_chests else '关'} | "
                 f"连续战败 {self._config.max_consecutive_defeats} 次停机 | "
-                f"自动跳剧情={'开' if self._config.auto_skip_story else '关'}"
+                f"自动跳剧情={'开' if self._config.auto_skip_story else '关'} | "
+                f"完成后={post_zh}"
             ),
         )
         self._emit_log(
@@ -356,6 +373,8 @@ class CrusadeRunner:
             self.stats.stop_reason = StopReason.USER_STOPPED
             self._emit_log("INFO", "收到你的停止指令，任务已安全收尾")
 
+        self._execute_post_action()
+
         elapsed = max(self._clock() - (self._started_at or self._clock()), 0.0)
         self._emit_log("SUMMARY", "========== 本次讨伐任务战报 ==========")
         self._emit_log(
@@ -363,10 +382,67 @@ class CrusadeRunner:
             (
                 f"结束原因：{self.stats.stop_reason.zh_label}\n"
                 f"  · 总耗时：{elapsed:.1f} 秒（共检测 {self.stats.ticks} 轮画面）\n"
-                f"  · 本次通关：{self.stats.stages_cleared} 关 | 战败次数：{self.stats.total_defeats} 次 | 断线重连：{self.stats.reconnect_attempts} 次\n"
+                f"  · 本次通关：{self.stats.stages_cleared} 关 | 跳过满三星：{self.stats.skipped_three_star_stages} 关 | "
+                f"自动换阵：{self.stats.team_swaps} 次 | 领取章节宝箱：{self.stats.star_chests_claimed} 次\n"
+                f"  · 战败次数：{self.stats.total_defeats} 次 | 断线重连：{self.stats.reconnect_attempts} 次\n"
                 f"  · 执行点击：{self.stats.clicks_executed} 次（只读演练模拟：{self.stats.clicks_dry_run} 次）| 安全护栏拦截：{self.stats.safety_blocks} 次"
             ),
         )
         if self._storage is not None:
             self._emit_log("SUMMARY", f"  · 日志文件：{self._storage.text_log_path}")
         return self.stats
+
+    def _execute_post_action(self) -> None:
+        action = self._config.post_action
+        if action == "none":
+            return
+        if action == "beep":
+            try:
+                import winsound
+
+                winsound.MessageBeep(winsound.MB_ICONASTERISK)
+                self._emit_log("INFO", "已执行完成后动作：系统提示音通知")
+            except Exception:
+                self._emit_log("INFO", "完成后动作：当前环境不支持 winsound 提示音，已跳过")
+            return
+        if action == "return_home":
+            if self._config.dry_run:
+                self._emit_log("DRYRUN", "完成后动作：只读演练模式下跳过点击返回主页按钮")
+                return
+            if self.stats.stop_reason in (StopReason.DIAMOND_GUARD, StopReason.WINDOW_LOST):
+                self._emit_log("INFO", "完成后动作：因安全护栏或窗口离线结束，保持当前现场不点击返回主页")
+                return
+            try:
+                if not self._window.is_valid() or self._window.is_minimized():
+                    return
+                image = self._window.capture()
+                obs = self._ocr.observe(image, timestamp=self._clock())
+                from cherrytale_auto.domain.models import ScreenState
+
+                if self.stats.last_state in (
+                    ScreenState.CRUSADE_MAP,
+                    ScreenState.CRUSADE_PART_SELECT,
+                    ScreenState.STAGE_DETAIL,
+                    ScreenState.STAGE_PREP,
+                ):
+                    home_px = obs.viewport.to_px(0.955, 0.056)
+                    home_plan = ActionPlan(
+                        kind=ActionKind.CLICK,
+                        state=self.stats.last_state,
+                        reason="任务结束自动点击右上角返回主页按钮",
+                        target_px=home_px,
+                        target_label="返回主页",
+                    )
+                    verdict = self._machine.guard.verify_click(obs, home_plan)
+                    if verdict.allowed:
+                        self._window.click(
+                            home_px[0],
+                            home_px[1],
+                            mode=self._config.input_mode,
+                            jitter_px=self._config.click_jitter_px,
+                        )
+                        self._emit_log("ACTION", f"已执行完成后动作：安全点击右上角返回主页 {home_px}")
+                    else:
+                        self._emit_log("GUARD", f"完成后返回主页被护栏取消：{verdict.reason}")
+            except Exception as exc:
+                self._emit_log("WARN", f"完成后返回主页未执行：{exc}")

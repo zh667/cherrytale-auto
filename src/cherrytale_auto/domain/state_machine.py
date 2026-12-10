@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import re
 
+from .catalog import CrusadeAreaInfo, CrusadeCatalog, load_crusade_catalog
 from .config_loader import CrusadeRules
 from .models import (
     ActionKind,
@@ -17,7 +18,9 @@ from .models import (
 from .safety import DiamondSafetyGuard, normalize_text
 
 _STAGE_WAVE_RE = re.compile(r"^stage[1-9]\d*$")
-_LEVEL_LOCK_RE = re.compile(r"^l?v\d+$")
+_LEVEL_LOCK_RE = re.compile(r"^l?v(\d+)$")
+_REQ_LV_TEXT_RE = re.compile(r"达到(\d+)级")
+_PEOPLE_LIMIT_RE = re.compile(r"以([1-4])人完成关卡")
 _HERO_LV_RE = re.compile(r"^l?v(\d+)$")
 _STAGE_DIGIT_RE = re.compile(r"^[1-9]$")
 _DROP_LIMIT_RE = re.compile(r"^\d+/\d+$")
@@ -41,14 +44,15 @@ _ELEMENT_PATTERNS: tuple[tuple[tuple[str, ...], str], ...] = (
     (("暗系", "暗属性"), "暗"),
 )
 
-_FILTER_MODAL_PATTERNS: tuple[tuple[tuple[str, ...], str], ...] = (
-    (("物攻",), "物攻"),
-    (("魔攻",), "魔攻"),
-    (("冲锋", "前排攻击", "前排强袭"), "前排强袭攻击"),
-    (("镇守", "防护"), "防护"),
-    (("指定攻击", "狙击"), "狙击"),
-    (("范围攻击", "毁灭", "轰炸"), "毁灭"),
-    (("辅助", "应援"), "辅助"),
+# Verified against BOTH `Role0_team_Filter` UI prefab labels and `JobData` localized job names
+_FILTER_MODAL_PATTERNS: tuple[tuple[tuple[str, ...], tuple[str, ...], str], ...] = (
+    (("物攻",), ("物攻",), "物攻"),
+    (("魔攻",), ("魔攻",), "魔攻"),
+    (("冲锋", "前排攻击", "前排强袭"), ("前排强袭攻击", "冲锋"), "冲锋"),
+    (("镇守", "防护"), ("防护", "镇守"), "镇守"),
+    (("指定攻击", "狙击", "精准"), ("狙击", "精准"), "精准"),
+    (("范围攻击", "毁灭", "轰炸"), ("毁灭", "轰炸"), "轰炸"),
+    (("辅助", "应援"), ("辅助", "应援"), "应援"),
 )
 
 
@@ -65,9 +69,21 @@ class CrusadeStateMachine:
     _TOP_LEFT_HEADER_ROI = (0.0, 0.0, 0.26, 0.12)
     _TOP_CURRENCY_BAR_ROI = (0.26, 0.0, 0.80, 0.10)
 
-    def __init__(self, rules: CrusadeRules, config: RunConfig) -> None:
+    def __init__(
+        self,
+        rules: CrusadeRules,
+        config: RunConfig,
+        *,
+        catalog: CrusadeCatalog | None = None,
+    ) -> None:
         self._rules = rules
         self._config = config
+        self._catalog = catalog if catalog is not None else load_crusade_catalog()
+        self._target_area: CrusadeAreaInfo | None = (
+            self._catalog.find_area(config.target_area_code)
+            if config.target_area_code.strip()
+            else None
+        )
         self._guard = DiamondSafetyGuard(rules.safety)
         self.stats = RunStats()
 
@@ -80,23 +96,30 @@ class CrusadeStateMachine:
         self._active_part_choice: str = ""
         self._level_blocked_parts: set[str] = set()
         self._current_chapter_locked: bool = False
+        self._last_locked_req_lv: int = 0
         self._locked_chapter_backtracks: int = 0
         self._news_clicked_on_crusade_visit: bool = False
         self._crusade_map_attempts: int = 0
         self._advance_to_next_area: bool = False
         self._area_tab_cursor: int = 1  # 0..5 for bottom small-chapter circles 1..6
+        self._claimed_chests_on_visit: set[tuple[int, int]] = set()
 
-        # Stage detail (`< 关卡`) 3-star skip & condition tracking
+        # Stage detail (`< 关卡`) 3-star skip, target tracking & condition tracking
         self._last_skipped_3star_title: str = ""
         self._stage_detail_next_clicks: int = 0
+        self._active_stage_area: CrusadeAreaInfo | None = None
+        self._active_stage_no: int = 0
 
         # Team prep (`Role0_team`) requirement & auto-swap state
         self._pending_req_elements: list[str] = []
-        self._pending_req_filters: list[str] = []
+        self._pending_req_filters: list[tuple[tuple[str, ...], str]] = []
+        self._pending_req_hero_names: list[str] = []
+        self._pending_max_team_size: int = 0
         self._team_checked_elements: set[str] = set()
         self._team_checked_filters: set[str] = set()
         self._team_swap_phase: str = "need_filter"
         self._active_check_target: str = ""
+        self._active_filter_candidates: tuple[str, ...] = ()
         self._filter_reset_clicked: bool = False
         self._filter_option_clicked: bool = False
         self._toggled_element_icon: str = ""
@@ -184,32 +207,55 @@ class CrusadeStateMachine:
                     return best, label
         return None
 
-    @staticmethod
     def parse_team_requirements(
+        self,
         star_conditions: tuple[StarConditionItem, ...],
-    ) -> tuple[list[str], list[str]]:
-        """Extract unmet `(required_elements, required_filter_terms)` from stage `星等条件`."""
+    ) -> tuple[list[str], list[tuple[tuple[str, ...], str]], list[str], int]:
+        """Extract unmet `(elements, filter_specs, hero_names, max_team_size)` from `星等条件`."""
         elements: list[str] = []
-        filters: list[str] = []
+        filters: list[tuple[tuple[str, ...], str]] = []
+        hero_names: list[str] = []
+        max_team_size = 0
+
         for cond in star_conditions:
             if cond.achieved:
                 continue
             norm = normalize_text(cond.text)
             if not norm:
                 continue
+
+            m_limit = _PEOPLE_LIMIT_RE.search(norm)
+            if m_limit:
+                lim = int(m_limit.group(1))
+                max_team_size = lim if max_team_size == 0 else min(max_team_size, lim)
+
             for triggers, elem in _ELEMENT_PATTERNS:
                 if any(t in norm for t in triggers) and elem not in elements:
                     elements.append(elem)
-            for triggers, f_term in _FILTER_MODAL_PATTERNS:
-                if any(t in norm for t in triggers) and f_term not in filters:
-                    filters.append(f_term)
-        return elements, filters
+
+            for triggers, btn_candidates, canonical in _FILTER_MODAL_PATTERNS:
+                if "不能有" in norm:
+                    continue
+                if any(t in norm for t in triggers):
+                    spec = (btn_candidates, canonical)
+                    if spec not in filters:
+                        filters.append(spec)
+
+            named_hero = self._catalog.extract_named_hero_from_condition(cond.text)
+            if named_hero is not None:
+                if named_hero.name not in hero_names:
+                    hero_names.append(named_hero.name)
+                if named_hero.element in _ELEMENT_FILTER_NORM_X and named_hero.element not in elements:
+                    elements.append(named_hero.element)
+
+        return elements, filters, hero_names, max_team_size
 
     def _reset_team_prep_session(self) -> None:
         self._team_checked_elements.clear()
         self._team_checked_filters.clear()
         self._team_swap_phase = "need_filter"
         self._active_check_target = ""
+        self._active_filter_candidates = ()
         self._filter_reset_clicked = False
         self._filter_option_clicked = False
         self._toggled_element_icon = ""
@@ -372,16 +418,17 @@ class CrusadeStateMachine:
                 )
 
         if not self._filter_option_clicked:
-            opt = self._find_button(observation, [target_term], exact=False)
+            candidates = list(self._active_filter_candidates) if self._active_filter_candidates else [target_term]
+            opt = self._find_button(observation, candidates, exact=False)
             if opt is not None:
-                box, _ = opt
+                box, matched_label = opt
                 self._filter_option_clicked = True
                 return ActionPlan(
                     kind=ActionKind.CLICK,
                     state=ScreenState.TEAM_FILTER,
-                    reason=f"筛选弹窗勾选三星条件所需的「{target_term}」",
+                    reason=f"筛选弹窗勾选三星条件所需的「{matched_label}」",
                     target_px=box.bbox.center,
-                    target_label=target_term,
+                    target_label=matched_label,
                     wait_sec=0.7,
                     matched_box=box,
                 )
@@ -466,6 +513,44 @@ class CrusadeStateMachine:
                 return True
         return False
 
+    def _field_hero_satisfying(
+        self, observation: FrameObservation, *, req_kind: str, canonical_target: str
+    ) -> str | None:
+        """Zero-click check against decompiled 300-hero attribute index using field HUD names."""
+        if self._pending_req_hero_names:
+            # When a specific named hero is required (`队伍中有 彼得潘`), verify exact hero name
+            field_norms = {
+                normalize_text(b.text)
+                for b in observation.ocr_boxes
+                if 0.04 <= b.norm_x <= 0.66 and 0.10 <= b.norm_y <= 0.74
+            }
+            for h_name in self._pending_req_hero_names:
+                if normalize_text(h_name) in field_norms:
+                    return h_name
+            return None
+
+        for b in observation.ocr_boxes:
+            if not (0.04 <= b.norm_x <= 0.66 and 0.10 <= b.norm_y <= 0.74):
+                continue
+            hero = self._catalog.lookup_hero(b.text)
+            if hero is None:
+                continue
+            if req_kind == "elem" and hero.element == canonical_target:
+                return hero.name
+            if req_kind == "filt" and (
+                hero.attack_type == canonical_target or hero.job == canonical_target
+            ):
+                return hero.name
+        return None
+
+    def _pick_preferred_card(self, observation: FrameObservation):
+        if self._pending_req_hero_names:
+            wanted = {normalize_text(n) for n in self._pending_req_hero_names}
+            for c in observation.hero_cards:
+                if normalize_text(c.label) in wanted:
+                    return c
+        return observation.hero_cards[0]
+
     def _decide_stage_prep(
         self, observation: FrameObservation, start_box: OcrBox, start_label: str
     ) -> ActionPlan:
@@ -476,8 +561,11 @@ class CrusadeStateMachine:
             and len(observation.star_conditions) == 3
             and all(c.achieved for c in observation.star_conditions)
         ):
+            self.stats.skipped_three_star_stages += 1
             self._pending_req_elements.clear()
             self._pending_req_filters.clear()
+            self._pending_req_hero_names.clear()
+            self._pending_max_team_size = 0
             self._reset_team_prep_session()
             back_px = self._top_left_back_px(observation)
             return ActionPlan(
@@ -490,34 +578,60 @@ class CrusadeStateMachine:
             )
 
         # 2. Populate requirements from `Role0_team`'s left-hand `星等条件` if not already set from `< 关卡`
-        if not self._pending_req_elements and not self._pending_req_filters and observation.star_conditions:
-            elems, filts = self.parse_team_requirements(observation.star_conditions)
+        if (
+            not self._pending_req_elements
+            and not self._pending_req_filters
+            and not self._pending_max_team_size
+            and observation.star_conditions
+        ):
+            elems, filts, h_names, max_sz = self.parse_team_requirements(observation.star_conditions)
             self._pending_req_elements = elems
             self._pending_req_filters = filts
+            self._pending_req_hero_names = h_names
+            self._pending_max_team_size = max_sz
 
-        # 3. Auto-check & swap team for unmet element/type star conditions
+        # 3. Auto-check & swap team for unmet element/type/people-limit star conditions
         if self._config.auto_adjust_team:
-            for _ in range(4):
+            for _ in range(5):
                 next_elem = next(
                     (e for e in self._pending_req_elements if e not in self._team_checked_elements),
                     None,
                 )
-                next_filt = (
+                next_filt_spec = (
                     None
                     if next_elem is not None
                     else next(
-                        (f for f in self._pending_req_filters if f not in self._team_checked_filters),
+                        (
+                            spec
+                            for spec in self._pending_req_filters
+                            if spec[1] not in self._team_checked_filters
+                        ),
                         None,
                     )
                 )
-                req_kind = "elem" if next_elem is not None else ("filt" if next_filt is not None else "")
-                req_target = next_elem or next_filt or ""
+                req_kind = "elem" if next_elem is not None else ("filt" if next_filt_spec is not None else "")
+                req_target = next_elem or (next_filt_spec[1] if next_filt_spec is not None else "")
                 if not req_target:
                     break
+
+                # Zero-click pre-verification via decompiled 300-hero attribute catalog!
+                if self._team_swap_phase == "need_filter":
+                    matched_field_hero = self._field_hero_satisfying(
+                        observation, req_kind=req_kind, canonical_target=req_target
+                    )
+                    if matched_field_hero is not None:
+                        if req_kind == "elem":
+                            self._team_checked_elements.add(req_target)
+                        else:
+                            self._team_checked_filters.add(req_target)
+                        continue
 
                 vp = observation.viewport
                 if self._active_check_target != req_target:
                     self._active_check_target = req_target
+                    self._active_filter_candidates = (
+                        next_filt_spec[0] if next_filt_spec is not None else (req_target,)
+                    )
                     self._team_swap_phase = "need_filter"
                     self._filter_reset_clicked = False
                     self._filter_option_clicked = False
@@ -539,6 +653,7 @@ class CrusadeStateMachine:
                         self._team_checked_filters.add(req_target)
                     self._team_swap_phase = "need_filter"
                     self._active_check_target = ""
+                    self._active_filter_candidates = ()
 
                 if self._team_swap_phase == "need_filter":
                     if req_kind == "elem" and req_target in _ELEMENT_FILTER_NORM_X:
@@ -596,11 +711,23 @@ class CrusadeStateMachine:
                     if not observation.hero_cards:
                         _mark_current_req_done()
                         continue
-                    if self._is_filtered_hero_already_in_team(observation):
+                    already_ok = (
+                        any(
+                            c.is_deployed
+                            and normalize_text(c.label)
+                            in {normalize_text(n) for n in self._pending_req_hero_names}
+                            for c in observation.hero_cards
+                        )
+                        if self._pending_req_hero_names
+                        else self._is_filtered_hero_already_in_team(observation)
+                    )
+                    if already_ok:
                         _mark_current_req_done()
                         rem_e = [e for e in self._pending_req_elements if e not in self._team_checked_elements]
-                        rem_f = [f for f in self._pending_req_filters if f not in self._team_checked_filters]
-                        if not rem_e and not rem_f:
+                        rem_f = [
+                            s for s in self._pending_req_filters if s[1] not in self._team_checked_filters
+                        ]
+                        if not rem_e and not rem_f and not (0 < self._pending_max_team_size < 5):
                             return ActionPlan(
                                 kind=ActionKind.CLICK,
                                 state=ScreenState.STAGE_PREP,
@@ -620,27 +747,33 @@ class CrusadeStateMachine:
                         and 0.12 <= b.norm_y <= 0.68
                         and _HERO_LV_RE.match(normalize_text(b.text))
                     )
-                    if lv_count >= 5:
+                    slot_cap = (
+                        self._pending_max_team_size
+                        if 0 < self._pending_max_team_size < 5
+                        else 5
+                    )
+                    if lv_count >= slot_cap:
                         undep_px, undep_desc = self._find_lowest_deployed_hero_px(observation)
                         self._team_swap_phase = "deploy_top_card"
                         return ActionPlan(
                             kind=ActionKind.CLICK,
                             state=ScreenState.STAGE_PREP,
                             reason=(
-                                f"当前队伍缺少「{req_target}」角色且已满 5 人，"
+                                f"当前队伍缺少「{req_target}」角色且人数已达上限 ({lv_count}/{slot_cap})，"
                                 f"先点击下阵 {undep_desc} 腾出空位"
                             ),
                             target_px=undep_px,
                             target_label=f"下阵({undep_desc})",
                             wait_sec=self._rules.timings.post_click_delay_sec,
                         )
-                    top_card = observation.hero_cards[0]
+                    top_card = self._pick_preferred_card(observation)
                     self._pre_deploy_power = self._find_team_power_str(observation)
                     self._team_swap_phase = "verify_or_undeploy"
+                    self.stats.team_swaps += 1
                     return ActionPlan(
                         kind=ActionKind.CLICK,
                         state=ScreenState.STAGE_PREP,
-                        reason=f"当前队伍缺少「{req_target}」角色，点击上阵右侧首位角色（{top_card.label}）",
+                        reason=f"当前队伍缺少「{req_target}」角色，点击上阵右侧角色（{top_card.label}）",
                         target_px=top_card.center_px,
                         target_label=f"上阵({top_card.label})",
                         wait_sec=self._rules.timings.post_click_delay_sec,
@@ -670,8 +803,9 @@ class CrusadeStateMachine:
 
                 if self._team_swap_phase == "deploy_top_card":
                     if observation.hero_cards:
-                        top_card = observation.hero_cards[0]
+                        top_card = self._pick_preferred_card(observation)
                         _mark_current_req_done()
+                        self.stats.team_swaps += 1
                         return ActionPlan(
                             kind=ActionKind.CLICK,
                             state=ScreenState.STAGE_PREP,
@@ -682,6 +816,29 @@ class CrusadeStateMachine:
                         )
                     _mark_current_req_done()
                     continue
+
+            # 3.5 Enforce `conditionType=6` (`以 N 人完成关卡`) if extra heroes remain on field
+            if 0 < self._pending_max_team_size < 5:
+                lv_count = sum(
+                    1
+                    for b in observation.ocr_boxes
+                    if 0.05 <= b.norm_x <= 0.66
+                    and 0.12 <= b.norm_y <= 0.68
+                    and _HERO_LV_RE.match(normalize_text(b.text))
+                )
+                if lv_count > self._pending_max_team_size:
+                    undep_px, undep_desc = self._find_lowest_deployed_hero_px(observation)
+                    return ActionPlan(
+                        kind=ActionKind.CLICK,
+                        state=ScreenState.STAGE_PREP,
+                        reason=(
+                            f"三星条件要求「以 {self._pending_max_team_size} 人完成关卡」，"
+                            f"当前场上 {lv_count} 人，点击下阵 {undep_desc}"
+                        ),
+                        target_px=undep_px,
+                        target_label=f"下阵({undep_desc})",
+                        wait_sec=self._rules.timings.post_click_delay_sec,
+                    )
 
         # 4. Empty-team safety fallback + Launch Battle (`战斗开始`)
         if observation.frame_hash and observation.frame_hash == self._stage_prep_same_hash:
@@ -726,6 +883,18 @@ class CrusadeStateMachine:
                     return b.text.strip()
         return ""
 
+    @staticmethod
+    def _extract_locked_req_lv(joined: str, lock_boxes: list[OcrBox]) -> int:
+        m_txt = _REQ_LV_TEXT_RE.search(joined)
+        if m_txt:
+            return int(m_txt.group(1))
+        lvs: list[int] = []
+        for b in lock_boxes:
+            m = _LEVEL_LOCK_RE.match(normalize_text(b.text))
+            if m:
+                lvs.append(int(m.group(1)))
+        return min(lvs) if lvs else 0
+
     def _decide_stage_detail(self, observation: FrameObservation, joined: str) -> ActionPlan | None:
         """Handle `Level_LevelClass_close` (`< 关卡` screen with `星等条件` & `战斗准备`)."""
         has_header = self._has_top_left_header_word(observation, "关卡") and not any(
@@ -745,16 +914,40 @@ class CrusadeStateMachine:
 
         vp = observation.viewport
         stage_title = self._find_stage_detail_title(observation)
+        matched_area, matched_stage_no = self._catalog.match_screen_stage_to_area(
+            stage_title, self._active_part_choice
+        )
+        self._active_stage_area = matched_area
+        self._active_stage_no = matched_stage_no
+
+        # 0. Check if we already passed a user-configured target small-chapter
+        if self._target_area is not None and matched_area is not None:
+            cur_idx = self._catalog.area_order_index(matched_area)
+            tgt_idx = self._catalog.area_order_index(self._target_area)
+            if cur_idx > tgt_idx >= 0:
+                return ActionPlan(
+                    kind=ActionKind.STOP,
+                    state=ScreenState.STAGE_DETAIL,
+                    reason=(
+                        f"当前已推进至「{matched_area.display_name}」，"
+                        f"设定的目标章节「{self._target_area.display_name}」已完成，安全停机"
+                    ),
+                    stop_reason=StopReason.TARGET_STAGE_REACHED,
+                )
 
         # 1. Stage is locked (e.g. `4-1 意外的待遇 关卡1` -> `关卡未解锁 需冒险团达到22级`)
         if locked_hit or (ready_btn is None and "星等条件" in joined):
             self._current_chapter_locked = True
+            req_lv = self._extract_locked_req_lv(joined, [])
+            if req_lv > 0:
+                self._last_locked_req_lv = req_lv
             back_px = self._top_left_back_px(observation)
             return ActionPlan(
                 kind=ActionKind.CLICK,
                 state=ScreenState.STAGE_DETAIL,
                 reason=(
-                    f"关卡「{stage_title or '当前关'}」未解锁（等级或前置受限），"
+                    f"关卡「{stage_title or '当前关'}」未解锁"
+                    f"{f'（需 Lv.{req_lv}）' if req_lv > 0 else '（等级或前置受限）'}，"
                     "点击左上角返回讨伐地图寻找可打的未满三星关卡"
                 ),
                 target_px=back_px,
@@ -767,7 +960,22 @@ class CrusadeStateMachine:
         earned_count = sum(1 for c in stars if c.achieved)
         if self._config.skip_three_star_stages and len(stars) == 3 and earned_count == 3:
             if (
-                self._stage_detail_next_clicks >= 6
+                self._target_area is not None
+                and matched_area is not None
+                and matched_area.area_id == self._target_area.area_id
+                and matched_stage_no >= self._target_area.stage_count
+            ):
+                return ActionPlan(
+                    kind=ActionKind.STOP,
+                    state=ScreenState.STAGE_DETAIL,
+                    reason=f"目标章节「{self._target_area.display_name}」末关已满 3/3 星，目标达成停机",
+                    stop_reason=StopReason.TARGET_STAGE_REACHED,
+                )
+
+            max_area_stages = matched_area.stage_count if matched_area is not None else 6
+            if (
+                self._stage_detail_next_clicks >= max_area_stages
+                or (matched_stage_no > 0 and matched_stage_no >= max_area_stages)
                 or (stage_title and stage_title == self._last_skipped_3star_title)
             ):
                 self._last_skipped_3star_title = ""
@@ -777,12 +985,13 @@ class CrusadeStateMachine:
                 return ActionPlan(
                     kind=ActionKind.CLICK,
                     state=ScreenState.STAGE_DETAIL,
-                    reason="当前小章后续关卡均已满 3 星，点击左上角返回选关页切换下一小章",
+                    reason="当前小章关卡均已满 3 星，点击左上角返回选关页切换下一小章",
                     target_px=back_px,
                     target_label="返回(切换小章)",
                     wait_sec=self._rules.timings.post_click_delay_sec,
                 )
 
+            self.stats.skipped_three_star_stages += 1
             self._last_skipped_3star_title = stage_title
             self._stage_detail_next_clicks += 1
             next_arrow_px = (
@@ -808,9 +1017,11 @@ class CrusadeStateMachine:
             self._stage_detail_next_clicks = 0
             self._current_chapter_locked = False
 
-            elems, filts = self.parse_team_requirements(stars)
+            elems, filts, h_names, max_sz = self.parse_team_requirements(stars)
             self._pending_req_elements = elems
             self._pending_req_filters = filts
+            self._pending_req_hero_names = h_names
+            self._pending_max_team_size = max_sz
             self._reset_team_prep_session()
 
             unmet_texts = [c.text for c in stars if not c.achieved]
@@ -874,26 +1085,31 @@ class CrusadeStateMachine:
             return False
 
         chosen_title: str | None = None
-        if self._config.crusade_part == "part1" and "第一部" in part_cards:
-            chosen_title = "第一部"
-        elif self._config.crusade_part == "part2" and "第二部" in part_cards:
-            chosen_title = "第二部"
-        else:
-            for title in self._rules.part_select_titles:
-                if (
-                    title in part_cards
-                    and title not in self._level_blocked_parts
-                    and not _is_card_hundred_percent(part_cards[title])
-                ):
-                    chosen_title = title
-                    break
-            if chosen_title is None:
+        if self._target_area is not None:
+            t_part_zh = "第二部" if self._target_area.part == "part2" else "第一部"
+            if t_part_zh in part_cards:
+                chosen_title = t_part_zh
+        if chosen_title is None:
+            if self._config.crusade_part == "part1" and "第一部" in part_cards:
+                chosen_title = "第一部"
+            elif self._config.crusade_part == "part2" and "第二部" in part_cards:
+                chosen_title = "第二部"
+            else:
                 for title in self._rules.part_select_titles:
-                    if title in part_cards and title not in self._level_blocked_parts:
+                    if (
+                        title in part_cards
+                        and title not in self._level_blocked_parts
+                        and not _is_card_hundred_percent(part_cards[title])
+                    ):
                         chosen_title = title
                         break
-            if chosen_title is None:
-                chosen_title = list(part_cards.keys())[0]
+                if chosen_title is None:
+                    for title in self._rules.part_select_titles:
+                        if title in part_cards and title not in self._level_blocked_parts:
+                            chosen_title = title
+                            break
+                if chosen_title is None:
+                    chosen_title = list(part_cards.keys())[0]
 
         self._active_part_choice = chosen_title
         chosen_box = part_cards[chosen_title]
@@ -953,16 +1169,30 @@ class CrusadeStateMachine:
             or (bool(lock_boxes) and lock_min_y <= 0.34)
         )
 
-        # 0. Current displayed chapter is level-gated (e.g. `4-1` needing `冒险团达到22级`)
+        # 0. Current displayed chapter is level-gated (e.g. `4-1` needing `冒险团达到22级` or `8-1` needing `Lv.50`)
         if chapter_locked_on_map:
             self._current_chapter_locked = False
-            # In `auto` mode, if Part 1 frontier is level-gated, switch to Part 2 first;
-            # if Part 2 is also locked, switch back to Part 1 to backtrack earlier chapters for <3-star stages.
-            if (
+            req_lv = self._extract_locked_req_lv(joined, lock_boxes) or self._last_locked_req_lv
+            if req_lv > 0:
+                self._last_locked_req_lv = req_lv
+
+            # Verified decompiled truth (`StageAreaData`): `第二部 1-1「通道」` requires `unlockLV = 40`!
+            # Only switch from `第一部` -> `第二部` if the lock on `第一部` is ABOVE `part2_min_unlock_lv`
+            # (e.g. `第一部 8-1` locked at Lv.50 while player is Lv.40..49) or unknown (`req_lv == 0`).
+            # When `0 < req_lv <= 40` (like `4-1` needing Lv.22), `第二部` is guaranteed locked too,
+            # so immediately backtrack earlier chapters in `第一部` without wasting clicks!
+            can_try_other_part = (
                 self._config.crusade_part == "auto"
+                and self._target_area is None
                 and current_part in ("第一部", "第二部")
                 and current_part not in self._level_blocked_parts
-            ):
+                and (
+                    current_part == "第二部"
+                    or req_lv == 0
+                    or req_lv > self._catalog.part2_min_unlock_lv
+                )
+            )
+            if can_try_other_part:
                 self._level_blocked_parts.add(current_part)
                 other_part = "第二部" if current_part == "第一部" else "第一部"
                 back_px = self._top_left_back_px(observation)
@@ -970,7 +1200,8 @@ class CrusadeStateMachine:
                     kind=ActionKind.CLICK,
                     state=ScreenState.CRUSADE_MAP,
                     reason=(
-                        f"{current_part}当前前沿章节受冒险团等级限制尚未解锁，"
+                        f"{current_part}当前前沿章节受冒险团等级限制"
+                        f"{f'（需 Lv.{req_lv}）' if req_lv > 0 else ''}，"
                         f"自动退回选部界面切换至{other_part}"
                     ),
                     target_px=back_px,
@@ -978,17 +1209,22 @@ class CrusadeStateMachine:
                     wait_sec=self._rules.timings.post_click_delay_sec,
                 )
 
-            # Otherwise backtrack up the left chapter column (`x=0.025`, `y=0.391`, `0.297`) to check
+            # Backtrack up the left chapter column (`x=0.025`, `y=0.391`, `0.297`) to check
             # earlier unlocked chapters for `< 3`-star stages before stopping
             backtrack_ys = (0.391, 0.297)
             if self._locked_chapter_backtracks < len(backtrack_ys):
                 ny = backtrack_ys[self._locked_chapter_backtracks]
                 self._locked_chapter_backtracks += 1
                 self._area_tab_cursor = 0
+                lv_note = (
+                    f"（需 Lv.{req_lv}，第二部需 Lv.{self._catalog.part2_min_unlock_lv} 亦未开放）"
+                    if (current_part == "第一部" and 0 < req_lv <= self._catalog.part2_min_unlock_lv)
+                    else (f"（需 Lv.{req_lv}）" if req_lv > 0 else "")
+                )
                 return ActionPlan(
                     kind=ActionKind.CLICK,
                     state=ScreenState.CRUSADE_MAP,
-                    reason="当前前沿章节受等级限制未开放，点击左侧上一章节图标检查是否有未满三星关卡",
+                    reason=f"当前前沿章节受等级限制未开放{lv_note}，点击左侧上一章节图标查漏补满未三星关卡",
                     target_px=(
                         vp.left + int(round(0.025 * vp.width)),
                         vp.top + int(round(ny * vp.height)),
@@ -1000,8 +1236,26 @@ class CrusadeStateMachine:
             return ActionPlan(
                 kind=ActionKind.STOP,
                 state=ScreenState.CHAPTER_END,
-                reason="当前前沿章节受冒险团等级限制尚未开放，且已无可推进关卡，安全停机",
+                reason="当前前沿章节受冒险团等级限制尚未开放，且前序章节已无可补星关卡，安全停机",
                 stop_reason=StopReason.CHAPTER_END,
+            )
+
+        # 0.2 Claim glowing Area Star Chest (`Setp1..3_Chest/Chest_open_all/RedDot`) if enabled
+        if (
+            self._config.claim_star_chests
+            and observation.claimable_star_chest_px is not None
+            and observation.claimable_star_chest_px not in self._claimed_chests_on_visit
+        ):
+            chest_px = observation.claimable_star_chest_px
+            self._claimed_chests_on_visit.add(chest_px)
+            self.stats.star_chests_claimed += 1
+            return ActionPlan(
+                kind=ActionKind.CLICK,
+                state=ScreenState.CRUSADE_MAP,
+                reason="检测到当前小章有可领取的星数宝箱（红点亮起），点击领取章节奖励",
+                target_px=chest_px,
+                target_label="章节星数宝箱",
+                wait_sec=self._rules.timings.post_click_delay_sec,
             )
 
         # 0.5 If `< 关卡` reported all stages in current small-chapter are 3/3 stars, click next area circle
@@ -1224,15 +1478,18 @@ class CrusadeStateMachine:
                     stop_reason=StopReason.STUCK_TIMEOUT,
                 )
 
-        if plan.state not in (ScreenState.CRUSADE_MAP, ScreenState.STAGE_DETAIL, ScreenState.UNKNOWN):
+        if plan.state not in (ScreenState.CRUSADE_MAP, ScreenState.STAGE_DETAIL, ScreenState.REWARD_OR_CONTINUE, ScreenState.UNKNOWN):
             self._news_clicked_on_crusade_visit = False
             self._crusade_map_attempts = 0
+            self._claimed_chests_on_visit.clear()
         if plan.state not in (ScreenState.STAGE_PREP, ScreenState.TEAM_FILTER, ScreenState.UNKNOWN):
             self._stage_prep_same_hash = ""
             self._stage_prep_clicks_on_hash = 0
         if plan.state in (ScreenState.BATTLE_ACTIVE, ScreenState.BATTLE_VICTORY, ScreenState.CRUSADE_MAP):
             self._pending_req_elements.clear()
             self._pending_req_filters.clear()
+            self._pending_req_hero_names.clear()
+            self._pending_max_team_size = 0
             self._reset_team_prep_session()
 
         self.stats.last_state = plan.state
@@ -1461,6 +1718,25 @@ class CrusadeStateMachine:
             if not self._victory_counted_for_screen:
                 self.stats.stages_cleared += 1
                 self._victory_counted_for_screen = True
+
+            if (
+                self._target_area is not None
+                and self._active_stage_area is not None
+                and self._active_stage_area.area_id == self._target_area.area_id
+                and self._active_stage_no >= self._target_area.stage_count
+            ):
+                return self._finalize(
+                    observation,
+                    ActionPlan(
+                        kind=ActionKind.STOP,
+                        state=ScreenState.BATTLE_VICTORY,
+                        reason=(
+                            f"已成功通关设定目标章节「{self._target_area.display_name}」"
+                            f"第 {self._active_stage_no} 关，安全停止"
+                        ),
+                        stop_reason=StopReason.TARGET_STAGE_REACHED,
+                    ),
+                )
 
             if self._config.max_stages > 0 and self.stats.stages_cleared >= self._config.max_stages:
                 return self._finalize(
@@ -1709,42 +1985,43 @@ class CrusadeStateMachine:
             return self._finalize(observation, self._decide_crusade_map(observation, joined))
 
         # --- Priority 12: Adventure Screen -> Enter Crusade (`Level_Top_OB`) ---
-        crusade_btn = self._find_button(
-            observation, self._rules.buttons.enter_crusade, exact=True
-        )
-        if crusade_btn is not None:
-            box, label = crusade_btn
-            return self._finalize(
-                observation,
-                ActionPlan(
-                    kind=ActionKind.CLICK,
-                    state=ScreenState.CRUSADE_ENTRY,
-                    reason=f"冒险页检测到主线「{label}」入口，点击进入讨伐选关",
-                    target_px=box.bbox.center,
-                    target_label=label,
-                    wait_sec=self._rules.timings.post_click_delay_sec,
-                    matched_box=box,
-                ),
+        if self._config.enable_wakeup_nav:
+            crusade_btn = self._find_button(
+                observation, self._rules.buttons.enter_crusade, exact=True
             )
+            if crusade_btn is not None:
+                box, label = crusade_btn
+                return self._finalize(
+                    observation,
+                    ActionPlan(
+                        kind=ActionKind.CLICK,
+                        state=ScreenState.CRUSADE_ENTRY,
+                        reason=f"冒险页检测到主线「{label}」入口，点击进入讨伐选关",
+                        target_px=box.bbox.center,
+                        target_label=label,
+                        wait_sec=self._rules.timings.post_click_delay_sec,
+                        matched_box=box,
+                    ),
+                )
 
-        # --- Priority 13: Main Lobby -> Enter Adventure ---
-        adv_btn = self._find_button(
-            observation, self._rules.buttons.enter_adventure, exact=True
-        )
-        if adv_btn is not None:
-            box, label = adv_btn
-            return self._finalize(
-                observation,
-                ActionPlan(
-                    kind=ActionKind.CLICK,
-                    state=ScreenState.ADVENTURE_ENTRY,
-                    reason=f"主界面检测到「{label}」入口，点击进入冒险地图",
-                    target_px=box.bbox.center,
-                    target_label=label,
-                    wait_sec=self._rules.timings.post_click_delay_sec,
-                    matched_box=box,
-                ),
+            # --- Priority 13: Main Lobby -> Enter Adventure ---
+            adv_btn = self._find_button(
+                observation, self._rules.buttons.enter_adventure, exact=True
             )
+            if adv_btn is not None:
+                box, label = adv_btn
+                return self._finalize(
+                    observation,
+                    ActionPlan(
+                        kind=ActionKind.CLICK,
+                        state=ScreenState.ADVENTURE_ENTRY,
+                        reason=f"主界面检测到「{label}」入口，点击进入冒险地图",
+                        target_px=box.bbox.center,
+                        target_label=label,
+                        wait_sec=self._rules.timings.post_click_delay_sec,
+                        matched_box=box,
+                    ),
+                )
 
         # --- Priority 14: Safe Generic Continue / Close ---
         if not self._guard.screen_has_any_spend_keyword(observation):

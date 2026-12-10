@@ -3,6 +3,7 @@
 from .frame_utils import (
     compute_frame_hash,
     detect_game_viewport,
+    extract_claimable_star_chest,
     extract_hero_cards,
     extract_star_conditions,
     is_mostly_black,
@@ -14,6 +15,7 @@ __all__ = [
     "OcrEngine",
     "compute_frame_hash",
     "detect_game_viewport",
+    "extract_claimable_star_chest",
     "extract_hero_cards",
     "extract_star_conditions",
     "is_mostly_black",

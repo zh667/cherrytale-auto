@@ -62,6 +62,8 @@ class CrusadeRules(BaseModel):
     reward_popup_phrases: list[str] = Field(default_factory=list)
     buttons: ButtonRules
     roi_hints: dict[str, tuple[float, float, float, float]] = Field(default_factory=dict)
+    ocr_replace: list[tuple[str, str]] = Field(default_factory=list)
+    star_chest_slots: list[tuple[float, float, float, float]] = Field(default_factory=list)
     timings: TimingRules = Field(default_factory=TimingRules)
 
 

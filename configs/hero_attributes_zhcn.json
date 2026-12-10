@@ -1,0 +1,1505 @@
+{
+  "schema_version": 1,
+  "heroes": {
+    "黄金骑士": {
+      "element": "光",
+      "attack_type": "物攻",
+      "job": "镇守"
+    },
+    "仙度瑞拉": {
+      "element": "光",
+      "attack_type": "魔攻",
+      "job": "应援"
+    },
+    "炎木树魔": {
+      "element": "火",
+      "attack_type": "物攻",
+      "job": "冲锋"
+    },
+    "巨龙": {
+      "element": "水",
+      "attack_type": "物攻",
+      "job": "精准"
+    },
+    "阿拉丁": {
+      "element": "土",
+      "attack_type": "物攻",
+      "job": "镇守"
+    },
+    "费妲": {
+      "element": "火",
+      "attack_type": "物攻",
+      "job": "精准"
+    },
+    "贾法尔": {
+      "element": "风",
+      "attack_type": "魔攻",
+      "job": "精准"
+    },
+    "唐吉诃德": {
+      "element": "风",
+      "attack_type": "物攻",
+      "job": "镇守"
+    },
+    "爱丽丝": {
+      "element": "水",
+      "attack_type": "物攻",
+      "job": "镇守"
+    },
+    "羊妈妈": {
+      "element": "光",
+      "attack_type": "魔攻",
+      "job": "镇守"
+    },
+    "小雪": {
+      "element": "水",
+      "attack_type": "魔攻",
+      "job": "镇守"
+    },
+    "三月兔": {
+      "element": "光",
+      "attack_type": "物攻",
+      "job": "冲锋"
+    },
+    "虎姑婆": {
+      "element": "土",
+      "attack_type": "物攻",
+      "job": "冲锋"
+    },
+    "韩赛儿": {
+      "element": "暗",
+      "attack_type": "魔攻",
+      "job": "镇守"
+    },
+    "丑小鸭": {
+      "element": "风",
+      "attack_type": "物攻",
+      "job": "精准"
+    },
+    "天照": {
+      "element": "光",
+      "attack_type": "魔攻",
+      "job": "精准"
+    },
+    "诸葛亮": {
+      "element": "暗",
+      "attack_type": "魔攻",
+      "job": "应援"
+    },
+    "卑弥呼": {
+      "element": "火",
+      "attack_type": "魔攻",
+      "job": "轰炸"
+    },
+    "碧丝": {
+      "element": "土",
+      "attack_type": "魔攻",
+      "job": "轰炸"
+    },
+    "希尔": {
+      "element": "光",
+      "attack_type": "魔攻",
+      "job": "应援"
+    },
+    "加西莫多": {
+      "element": "土",
+      "attack_type": "魔攻",
+      "job": "应援"
+    },
+    "乌苏娜": {
+      "element": "暗",
+      "attack_type": "物攻",
+      "job": "精准"
+    },
+    "欧若拉": {
+      "element": "暗",
+      "attack_type": "物攻",
+      "job": "冲锋"
+    },
+    "贝儿": {
+      "element": "光",
+      "attack_type": "物攻",
+      "job": "轰炸"
+    },
+    "德古拉": {
+      "element": "暗",
+      "attack_type": "魔攻",
+      "job": "轰炸"
+    },
+    "桃乐丝": {
+      "element": "水",
+      "attack_type": "魔攻",
+      "job": "精准"
+    },
+    "奈菲瑟": {
+      "element": "暗",
+      "attack_type": "魔攻",
+      "job": "应援"
+    },
+    "阿努比斯": {
+      "element": "暗",
+      "attack_type": "魔攻",
+      "job": "精准"
+    },
+    "乙姬": {
+      "element": "水",
+      "attack_type": "魔攻",
+      "job": "轰炸"
+    },
+    "梅杜莎": {
+      "element": "水",
+      "attack_type": "魔攻",
+      "job": "精准"
+    },
+    "蜜尔妮丝": {
+      "element": "水",
+      "attack_type": "物攻",
+      "job": "轰炸"
+    },
+    "安泰西亚": {
+      "element": "火",
+      "attack_type": "物攻",
+      "job": "冲锋"
+    },
+    "库尔蒂丝": {
+      "element": "火",
+      "attack_type": "魔攻",
+      "job": "轰炸"
+    },
+    "小红帽": {
+      "element": "火",
+      "attack_type": "物攻",
+      "job": "冲锋"
+    },
+    "宿傩": {
+      "element": "火",
+      "attack_type": "魔攻",
+      "job": "精准"
+    },
+    "地藏": {
+      "element": "土",
+      "attack_type": "魔攻",
+      "job": "精准"
+    },
+    "皮诺丘": {
+      "element": "土",
+      "attack_type": "魔攻",
+      "job": "轰炸"
+    },
+    "加百列": {
+      "element": "风",
+      "attack_type": "物攻",
+      "job": "精准"
+    },
+    "蓝胡子": {
+      "element": "水",
+      "attack_type": "物攻",
+      "job": "冲锋"
+    },
+    "米迦勒": {
+      "element": "光",
+      "attack_type": "魔攻",
+      "job": "轰炸"
+    },
+    "汀克贝尔": {
+      "element": "风",
+      "attack_type": "物攻",
+      "job": "精准"
+    },
+    "葛丽特": {
+      "element": "光",
+      "attack_type": "物攻",
+      "job": "镇守"
+    },
+    "小锡兵": {
+      "element": "火",
+      "attack_type": "物攻",
+      "job": "冲锋"
+    },
+    "金礼子": {
+      "element": "土",
+      "attack_type": "物攻",
+      "job": "冲锋"
+    },
+    "亚森罗苹": {
+      "element": "火",
+      "attack_type": "物攻",
+      "job": "精准"
+    },
+    "北风": {
+      "element": "风",
+      "attack_type": "物攻",
+      "job": "轰炸"
+    },
+    "丝黛瑞菈": {
+      "element": "水",
+      "attack_type": "魔攻",
+      "job": "轰炸"
+    },
+    "露普希": {
+      "element": "暗",
+      "attack_type": "物攻",
+      "job": "冲锋"
+    },
+    "彼得潘": {
+      "element": "风",
+      "attack_type": "物攻",
+      "job": "冲锋"
+    },
+    "乐佩": {
+      "element": "光",
+      "attack_type": "魔攻",
+      "job": "应援"
+    },
+    "太阳": {
+      "element": "火",
+      "attack_type": "物攻",
+      "job": "镇守"
+    },
+    "浦岛田子": {
+      "element": "水",
+      "attack_type": "物攻",
+      "job": "冲锋"
+    },
+    "伊布丝": {
+      "element": "暗",
+      "attack_type": "物攻",
+      "job": "冲锋"
+    },
+    "崔西里亚": {
+      "element": "土",
+      "attack_type": "物攻",
+      "job": "冲锋"
+    },
+    "奥兹": {
+      "element": "暗",
+      "attack_type": "魔攻",
+      "job": "应援"
+    },
+    "白雪": {
+      "element": "光",
+      "attack_type": "魔攻",
+      "job": "精准"
+    },
+    "金桔布兰妮": {
+      "element": "土",
+      "attack_type": "物攻",
+      "job": "轰炸"
+    },
+    "疯帽子": {
+      "element": "风",
+      "attack_type": "物攻",
+      "job": "冲锋"
+    },
+    "虎克": {
+      "element": "火",
+      "attack_type": "物攻",
+      "job": "精准"
+    },
+    "伊莉莎白一世": {
+      "element": "光",
+      "attack_type": "魔攻",
+      "job": "冲锋"
+    },
+    "武则天": {
+      "element": "火",
+      "attack_type": "魔攻",
+      "job": "冲锋"
+    },
+    "大天狗": {
+      "element": "风",
+      "attack_type": "物攻",
+      "job": "冲锋"
+    },
+    "萍": {
+      "element": "水",
+      "attack_type": "魔攻",
+      "job": "冲锋"
+    },
+    "酒吞童子": {
+      "element": "水",
+      "attack_type": "物攻",
+      "job": "冲锋"
+    },
+    "图坦卡门": {
+      "element": "土",
+      "attack_type": "魔攻",
+      "job": "轰炸"
+    },
+    "阎罗": {
+      "element": "暗",
+      "attack_type": "物攻",
+      "job": "轰炸"
+    },
+    "八岐大蛇": {
+      "element": "暗",
+      "attack_type": "魔攻",
+      "job": "冲锋"
+    },
+    "嫦娥": {
+      "element": "水",
+      "attack_type": "物攻",
+      "job": "精准"
+    },
+    "咲子": {
+      "element": "火",
+      "attack_type": "魔攻",
+      "job": "轰炸"
+    },
+    "凛子": {
+      "element": "风",
+      "attack_type": "魔攻",
+      "job": "轰炸"
+    },
+    "玛莎": {
+      "element": "风",
+      "attack_type": "魔攻",
+      "job": "轰炸"
+    },
+    "海拉": {
+      "element": "暗",
+      "attack_type": "物攻",
+      "job": "轰炸"
+    },
+    "莉莉丝": {
+      "element": "土",
+      "attack_type": "魔攻",
+      "job": "精准"
+    },
+    "路西法": {
+      "element": "光",
+      "attack_type": "魔攻",
+      "job": "轰炸"
+    },
+    "尤儿": {
+      "element": "暗",
+      "attack_type": "魔攻",
+      "job": "冲锋"
+    },
+    "波赛顿": {
+      "element": "水",
+      "attack_type": "物攻",
+      "job": "冲锋"
+    },
+    "将臣": {
+      "element": "土",
+      "attack_type": "物攻",
+      "job": "轰炸"
+    },
+    "普罗米修斯": {
+      "element": "火",
+      "attack_type": "魔攻",
+      "job": "精准"
+    },
+    "后羿": {
+      "element": "光",
+      "attack_type": "物攻",
+      "job": "精准"
+    },
+    "懒妹": {
+      "element": "土",
+      "attack_type": "物攻",
+      "job": "冲锋"
+    },
+    "观月墨水": {
+      "element": "水",
+      "attack_type": "魔攻",
+      "job": "冲锋"
+    },
+    "Melody": {
+      "element": "暗",
+      "attack_type": "物攻",
+      "job": "精准"
+    },
+    "聂小倩": {
+      "element": "风",
+      "attack_type": "魔攻",
+      "job": "精准"
+    },
+    "米娅": {
+      "element": "暗",
+      "attack_type": "物攻",
+      "job": "冲锋"
+    },
+    "杏仁ミル": {
+      "element": "光",
+      "attack_type": "物攻",
+      "job": "精准"
+    },
+    "克丽奥佩脱拉": {
+      "element": "水",
+      "attack_type": "魔攻",
+      "job": "轰炸"
+    },
+    "索尔": {
+      "element": "风",
+      "attack_type": "物攻",
+      "job": "冲锋"
+    },
+    "洛基": {
+      "element": "土",
+      "attack_type": "物攻",
+      "job": "轰炸"
+    },
+    "忒提斯": {
+      "element": "水",
+      "attack_type": "魔攻",
+      "job": "轰炸"
+    },
+    "赫菲斯托斯": {
+      "element": "火",
+      "attack_type": "物攻",
+      "job": "冲锋"
+    },
+    "阿芙罗狄忒": {
+      "element": "风",
+      "attack_type": "魔攻",
+      "job": "轰炸"
+    },
+    "埃帕蒂": {
+      "element": "风",
+      "attack_type": "物攻",
+      "job": "冲锋"
+    },
+    "璐茜娅": {
+      "element": "火",
+      "attack_type": "魔攻",
+      "job": "轰炸"
+    },
+    "菈法瑞": {
+      "element": "水",
+      "attack_type": "魔攻",
+      "job": "应援"
+    },
+    "亚瑟": {
+      "element": "光",
+      "attack_type": "物攻",
+      "job": "冲锋"
+    },
+    "兰斯洛特": {
+      "element": "风",
+      "attack_type": "魔攻",
+      "job": "冲锋"
+    },
+    "桂妮薇亚": {
+      "element": "暗",
+      "attack_type": "魔攻",
+      "job": "冲锋"
+    },
+    "月读": {
+      "element": "暗",
+      "attack_type": "物攻",
+      "job": "轰炸"
+    },
+    "伊月志摩": {
+      "element": "土",
+      "attack_type": "物攻",
+      "job": "冲锋"
+    },
+    "吉野绚花": {
+      "element": "火",
+      "attack_type": "物攻",
+      "job": "冲锋"
+    },
+    "仁见雾子": {
+      "element": "风",
+      "attack_type": "物攻",
+      "job": "精准"
+    },
+    "乌尔德": {
+      "element": "暗",
+      "attack_type": "魔攻",
+      "job": "轰炸"
+    },
+    "薇儿丹蒂": {
+      "element": "风",
+      "attack_type": "魔攻",
+      "job": "轰炸"
+    },
+    "诗蔻蒂": {
+      "element": "光",
+      "attack_type": "魔攻",
+      "job": "冲锋"
+    },
+    "素戋呜尊": {
+      "element": "水",
+      "attack_type": "物攻",
+      "job": "冲锋"
+    },
+    "伊邪那岐": {
+      "element": "光",
+      "attack_type": "物攻",
+      "job": "冲锋"
+    },
+    "伊邪那美": {
+      "element": "火",
+      "attack_type": "魔攻",
+      "job": "冲锋"
+    },
+    "潘金莲": {
+      "element": "土",
+      "attack_type": "物攻",
+      "job": "精准"
+    },
+    "庞春梅": {
+      "element": "火",
+      "attack_type": "物攻",
+      "job": "冲锋"
+    },
+    "李瓶儿": {
+      "element": "水",
+      "attack_type": "魔攻",
+      "job": "轰炸"
+    },
+    "哈姆雷特": {
+      "element": "光",
+      "attack_type": "魔攻",
+      "job": "冲锋"
+    },
+    "葛楚": {
+      "element": "火",
+      "attack_type": "魔攻",
+      "job": "应援"
+    },
+    "克劳迪": {
+      "element": "暗",
+      "attack_type": "魔攻",
+      "job": "冲锋"
+    },
+    "小灵": {
+      "element": "暗",
+      "attack_type": "物攻",
+      "job": "冲锋"
+    },
+    "玉兔": {
+      "element": "水",
+      "attack_type": "物攻",
+      "job": "应援"
+    },
+    "蜜儿": {
+      "element": "光",
+      "attack_type": "物攻",
+      "job": "轰炸"
+    },
+    "玛丽": {
+      "element": "光",
+      "attack_type": "物攻",
+      "job": "轰炸"
+    },
+    "娜奇拉": {
+      "element": "火",
+      "attack_type": "魔攻",
+      "job": "冲锋"
+    },
+    "宗像瑠璃江": {
+      "element": "火",
+      "attack_type": "魔攻",
+      "job": "精准"
+    },
+    "宗像奈琴": {
+      "element": "光",
+      "attack_type": "魔攻",
+      "job": "冲锋"
+    },
+    "嵩原恋": {
+      "element": "风",
+      "attack_type": "魔攻",
+      "job": "冲锋"
+    },
+    "服部半藏": {
+      "element": "风",
+      "attack_type": "魔攻",
+      "job": "精准"
+    },
+    "望月千代女": {
+      "element": "水",
+      "attack_type": "魔攻",
+      "job": "冲锋"
+    },
+    "猿飞佐助": {
+      "element": "土",
+      "attack_type": "物攻",
+      "job": "精准"
+    },
+    "考尔莫兰": {
+      "element": "暗",
+      "attack_type": "魔攻",
+      "job": "冲锋"
+    },
+    "杰克": {
+      "element": "土",
+      "attack_type": "物攻",
+      "job": "冲锋"
+    },
+    "哈梅尔": {
+      "element": "光",
+      "attack_type": "魔攻",
+      "job": "轰炸"
+    },
+    "徐长今": {
+      "element": "水",
+      "attack_type": "魔攻",
+      "job": "应援"
+    },
+    "于宇同": {
+      "element": "风",
+      "attack_type": "魔攻",
+      "job": "轰炸"
+    },
+    "春香": {
+      "element": "火",
+      "attack_type": "魔攻",
+      "job": "应援"
+    },
+    "悟空": {
+      "element": "火",
+      "attack_type": "物攻",
+      "job": "冲锋"
+    },
+    "悟能": {
+      "element": "土",
+      "attack_type": "魔攻",
+      "job": "镇守"
+    },
+    "悟净": {
+      "element": "风",
+      "attack_type": "魔攻",
+      "job": "轰炸"
+    },
+    "史进": {
+      "element": "风",
+      "attack_type": "物攻",
+      "job": "冲锋"
+    },
+    "咧嘴猫": {
+      "element": "暗",
+      "attack_type": "物攻",
+      "job": "冲锋"
+    },
+    "福尔摩斯": {
+      "element": "光",
+      "attack_type": "物攻",
+      "job": "精准"
+    },
+    "华生": {
+      "element": "火",
+      "attack_type": "物攻",
+      "job": "精准"
+    },
+    "洁琪": {
+      "element": "暗",
+      "attack_type": "物攻",
+      "job": "冲锋"
+    },
+    "大乔": {
+      "element": "土",
+      "attack_type": "物攻",
+      "job": "轰炸"
+    },
+    "小乔": {
+      "element": "光",
+      "attack_type": "物攻",
+      "job": "冲锋"
+    },
+    "孙尚香": {
+      "element": "水",
+      "attack_type": "物攻",
+      "job": "冲锋"
+    },
+    "奥丁": {
+      "element": "水",
+      "attack_type": "魔攻",
+      "job": "冲锋"
+    },
+    "芙蕾雅": {
+      "element": "风",
+      "attack_type": "魔攻",
+      "job": "应援"
+    },
+    "布伦希尔德": {
+      "element": "火",
+      "attack_type": "物攻",
+      "job": "冲锋"
+    },
+    "罗刹女": {
+      "element": "风",
+      "attack_type": "魔攻",
+      "job": "轰炸"
+    },
+    "玉凝": {
+      "element": "暗",
+      "attack_type": "魔攻",
+      "job": "精准"
+    },
+    "织萦": {
+      "element": "土",
+      "attack_type": "魔攻",
+      "job": "冲锋"
+    },
+    "Sweetie Fox": {
+      "element": "火",
+      "attack_type": "魔攻",
+      "job": "冲锋"
+    },
+    "宫本武藏": {
+      "element": "暗",
+      "attack_type": "物攻",
+      "job": "冲锋"
+    },
+    "佐佐木小次郎": {
+      "element": "火",
+      "attack_type": "物攻",
+      "job": "冲锋"
+    },
+    "柳生十兵卫": {
+      "element": "光",
+      "attack_type": "物攻",
+      "job": "冲锋"
+    },
+    "玛门": {
+      "element": "光",
+      "attack_type": "魔攻",
+      "job": "轰炸"
+    },
+    "梅林": {
+      "element": "风",
+      "attack_type": "魔攻",
+      "job": "轰炸"
+    },
+    "雅典娜": {
+      "element": "光",
+      "attack_type": "物攻",
+      "job": "镇守"
+    },
+    "米涅瓦": {
+      "element": "土",
+      "attack_type": "物攻",
+      "job": "冲锋"
+    },
+    "潘朵拉": {
+      "element": "暗",
+      "attack_type": "魔攻",
+      "job": "轰炸"
+    },
+    "拉斐尔": {
+      "element": "风",
+      "attack_type": "魔攻",
+      "job": "轰炸"
+    },
+    "Aoi Hinamori": {
+      "element": "暗",
+      "attack_type": "魔攻",
+      "job": "轰炸"
+    },
+    "邱比特": {
+      "element": "水",
+      "attack_type": "物攻",
+      "job": "精准"
+    },
+    "凡妮娜": {
+      "element": "火",
+      "attack_type": "魔攻",
+      "job": "轰炸"
+    },
+    "立花": {
+      "element": "水",
+      "attack_type": "物攻",
+      "job": "冲锋"
+    },
+    "天童美亚": {
+      "element": "暗",
+      "attack_type": "物攻",
+      "job": "冲锋"
+    },
+    "雨宫": {
+      "element": "火",
+      "attack_type": "物攻",
+      "job": "冲锋"
+    },
+    "马可波罗": {
+      "element": "土",
+      "attack_type": "魔攻",
+      "job": "轰炸"
+    },
+    "武松": {
+      "element": "暗",
+      "attack_type": "物攻",
+      "job": "冲锋"
+    },
+    "鲁智深": {
+      "element": "风",
+      "attack_type": "物攻",
+      "job": "镇守"
+    },
+    "孙二娘": {
+      "element": "光",
+      "attack_type": "物攻",
+      "job": "冲锋"
+    },
+    "赤鬼伯伯": {
+      "element": "水",
+      "attack_type": "魔攻",
+      "job": "精准"
+    },
+    "亚拉蜜丝": {
+      "element": "风",
+      "attack_type": "魔攻",
+      "job": "冲锋"
+    },
+    "爱多丝": {
+      "element": "光",
+      "attack_type": "物攻",
+      "job": "精准"
+    },
+    "波尔朵丝": {
+      "element": "土",
+      "attack_type": "物攻",
+      "job": "冲锋"
+    },
+    "郑汐月": {
+      "element": "暗",
+      "attack_type": "魔攻",
+      "job": "轰炸"
+    },
+    "达太安": {
+      "element": "土",
+      "attack_type": "魔攻",
+      "job": "冲锋"
+    },
+    "安倍晴明": {
+      "element": "火",
+      "attack_type": "魔攻",
+      "job": "精准"
+    },
+    "芦屋道满": {
+      "element": "暗",
+      "attack_type": "魔攻",
+      "job": "轰炸"
+    },
+    "源博雅": {
+      "element": "风",
+      "attack_type": "魔攻",
+      "job": "应援"
+    },
+    "织女": {
+      "element": "水",
+      "attack_type": "魔攻",
+      "job": "镇守"
+    },
+    "辉夜": {
+      "element": "风",
+      "attack_type": "物攻",
+      "job": "精准"
+    },
+    "间宫麻理绘": {
+      "element": "光",
+      "attack_type": "物攻",
+      "job": "轰炸"
+    },
+    "间宫麻理华": {
+      "element": "水",
+      "attack_type": "物攻",
+      "job": "轰炸"
+    },
+    "间宫麻理沙": {
+      "element": "暗",
+      "attack_type": "物攻",
+      "job": "精准"
+    },
+    "雪莱": {
+      "element": "暗",
+      "attack_type": "物攻",
+      "job": "镇守"
+    },
+    "达文西": {
+      "element": "土",
+      "attack_type": "魔攻",
+      "job": "精准"
+    },
+    "莎乐美": {
+      "element": "火",
+      "attack_type": "魔攻",
+      "job": "镇守"
+    },
+    "皮格玛莉翁": {
+      "element": "水",
+      "attack_type": "物攻",
+      "job": "轰炸"
+    },
+    "格列佛": {
+      "element": "风",
+      "attack_type": "魔攻",
+      "job": "轰炸"
+    },
+    "狄蜜特": {
+      "element": "光",
+      "attack_type": "魔攻",
+      "job": "冲锋"
+    },
+    "清嵐": {
+      "element": "风",
+      "attack_type": "魔攻",
+      "job": "轰炸"
+    },
+    "嘯霜": {
+      "element": "风",
+      "attack_type": "魔攻",
+      "job": "应援"
+    },
+    "熾翎": {
+      "element": "风",
+      "attack_type": "物攻",
+      "job": "冲锋"
+    },
+    "幽玄": {
+      "element": "风",
+      "attack_type": "魔攻",
+      "job": "镇守"
+    },
+    "乌列尔": {
+      "element": "火",
+      "attack_type": "魔攻",
+      "job": "冲锋"
+    },
+    "露蒂": {
+      "element": "土",
+      "attack_type": "物攻",
+      "job": "应援"
+    },
+    "貂蝉": {
+      "element": "暗",
+      "attack_type": "魔攻",
+      "job": "应援"
+    },
+    "甄宓": {
+      "element": "土",
+      "attack_type": "物攻",
+      "job": "冲锋"
+    },
+    "蔡文姬": {
+      "element": "光",
+      "attack_type": "魔攻",
+      "job": "应援"
+    },
+    "灿": {
+      "element": "火",
+      "attack_type": "物攻",
+      "job": "冲锋"
+    },
+    "仓木铃奈": {
+      "element": "风",
+      "attack_type": "物攻",
+      "job": "冲锋"
+    },
+    "春川朋美": {
+      "element": "风",
+      "attack_type": "物攻",
+      "job": "精准"
+    },
+    "栗原沙耶香": {
+      "element": "风",
+      "attack_type": "物攻",
+      "job": "精准"
+    },
+    "御寰": {
+      "element": "风",
+      "attack_type": "物攻",
+      "job": "冲锋"
+    },
+    "家花": {
+      "element": "风",
+      "attack_type": "物攻",
+      "job": "冲锋"
+    },
+    "宵": {
+      "element": "风",
+      "attack_type": "物攻",
+      "job": "轰炸"
+    },
+    "亚特兰大": {
+      "element": "风",
+      "attack_type": "物攻",
+      "job": "冲锋"
+    },
+    "巴里": {
+      "element": "风",
+      "attack_type": "魔攻",
+      "job": "轰炸"
+    },
+    "罗西·韦斯": {
+      "element": "风",
+      "attack_type": "物攻",
+      "job": "冲锋"
+    },
+    "艾达恩": {
+      "element": "风",
+      "attack_type": "物攻",
+      "job": "冲锋"
+    },
+    "白素贞": {
+      "element": "风",
+      "attack_type": "物攻",
+      "job": "精准"
+    },
+    "织田信长": {
+      "element": "风",
+      "attack_type": "物攻",
+      "job": "精准"
+    },
+    "上杉谦信": {
+      "element": "风",
+      "attack_type": "物攻",
+      "job": "冲锋"
+    },
+    "今川义元": {
+      "element": "风",
+      "attack_type": "物攻",
+      "job": "冲锋"
+    },
+    "仙都瑞拉【闪耀夏日】": {
+      "element": "风",
+      "attack_type": "物攻",
+      "job": "精准"
+    },
+    "黑川": {
+      "element": "风",
+      "attack_type": "物攻",
+      "job": "精准"
+    },
+    "山口": {
+      "element": "风",
+      "attack_type": "物攻",
+      "job": "精准"
+    },
+    "平松": {
+      "element": "风",
+      "attack_type": "物攻",
+      "job": "冲锋"
+    },
+    "薇丝朋": {
+      "element": "风",
+      "attack_type": "物攻",
+      "job": "精准"
+    },
+    "杜兰朵": {
+      "element": "风",
+      "attack_type": "物攻",
+      "job": "冲锋"
+    },
+    "蜜莉恩": {
+      "element": "光",
+      "attack_type": "物攻",
+      "job": "镇守"
+    },
+    "落羽树魔": {
+      "element": "土",
+      "attack_type": "物攻",
+      "job": "轰炸"
+    },
+    "西维亚": {
+      "element": "风",
+      "attack_type": "物攻",
+      "job": "轰炸"
+    },
+    "莎碧娜": {
+      "element": "水",
+      "attack_type": "魔攻",
+      "job": "轰炸"
+    },
+    "不净咒身": {
+      "element": "暗",
+      "attack_type": "物攻",
+      "job": "冲锋"
+    },
+    "乔伊丝": {
+      "element": "风",
+      "attack_type": "物攻",
+      "job": "冲锋"
+    },
+    "闪耀恶仆": {
+      "element": "光",
+      "attack_type": "魔攻",
+      "job": "应援"
+    },
+    "诺蒂丝": {
+      "element": "火",
+      "attack_type": "物攻",
+      "job": "镇守"
+    },
+    "银叶树魔": {
+      "element": "水",
+      "attack_type": "物攻",
+      "job": "轰炸"
+    },
+    "艾丽卡": {
+      "element": "暗",
+      "attack_type": "物攻",
+      "job": "冲锋"
+    },
+    "蜜尔娜": {
+      "element": "土",
+      "attack_type": "物攻",
+      "job": "冲锋"
+    },
+    "惧影恶仆": {
+      "element": "暗",
+      "attack_type": "魔攻",
+      "job": "应援"
+    },
+    "明光祭司": {
+      "element": "光",
+      "attack_type": "魔攻",
+      "job": "精准"
+    },
+    "乔治亚": {
+      "element": "土",
+      "attack_type": "物攻",
+      "job": "轰炸"
+    },
+    "巨杉树魔": {
+      "element": "风",
+      "attack_type": "物攻",
+      "job": "冲锋"
+    },
+    "玛瑞妮": {
+      "element": "火",
+      "attack_type": "物攻",
+      "job": "精准"
+    },
+    "卡蜜拉": {
+      "element": "土",
+      "attack_type": "物攻",
+      "job": "镇守"
+    },
+    "风雷祭司": {
+      "element": "风",
+      "attack_type": "魔攻",
+      "job": "精准"
+    },
+    "碧蓝骑士": {
+      "element": "水",
+      "attack_type": "魔攻",
+      "job": "镇守"
+    },
+    "黑曜骑士": {
+      "element": "暗",
+      "attack_type": "魔攻",
+      "job": "镇守"
+    },
+    "哀伤恶童": {
+      "element": "风",
+      "attack_type": "物攻",
+      "job": "精准"
+    },
+    "梵妮": {
+      "element": "光",
+      "attack_type": "魔攻",
+      "job": "应援"
+    },
+    "夜暮狂热者": {
+      "element": "暗",
+      "attack_type": "物攻",
+      "job": "精准"
+    },
+    "曼蒂": {
+      "element": "暗",
+      "attack_type": "物攻",
+      "job": "冲锋"
+    },
+    "烈火祭司": {
+      "element": "火",
+      "attack_type": "魔攻",
+      "job": "冲锋"
+    },
+    "无患树魔": {
+      "element": "风",
+      "attack_type": "物攻",
+      "job": "轰炸"
+    },
+    "肉桂树魔": {
+      "element": "土",
+      "attack_type": "物攻",
+      "job": "冲锋"
+    },
+    "红心骑士": {
+      "element": "火",
+      "attack_type": "物攻",
+      "job": "镇守"
+    },
+    "惊涛祭司": {
+      "element": "水",
+      "attack_type": "魔攻",
+      "job": "轰炸"
+    },
+    "相思树魔": {
+      "element": "无",
+      "attack_type": "物攻",
+      "job": "冲锋"
+    },
+    "焦虑恶童": {
+      "element": "光",
+      "attack_type": "物攻",
+      "job": "精准"
+    },
+    "黑暗祭司": {
+      "element": "暗",
+      "attack_type": "魔攻",
+      "job": "精准"
+    },
+    "羞愧恶童": {
+      "element": "风",
+      "attack_type": "物攻",
+      "job": "精准"
+    },
+    "净土祭司": {
+      "element": "土",
+      "attack_type": "魔攻",
+      "job": "精准"
+    },
+    "焚火幽魔": {
+      "element": "火",
+      "attack_type": "魔攻",
+      "job": "冲锋"
+    },
+    "冬青树魔": {
+      "element": "水",
+      "attack_type": "物攻",
+      "job": "冲锋"
+    },
+    "枯木树魔": {
+      "element": "无",
+      "attack_type": "物攻",
+      "job": "镇守"
+    },
+    "日轮幽魔": {
+      "element": "光",
+      "attack_type": "魔攻",
+      "job": "冲锋"
+    },
+    "不洁恶仆": {
+      "element": "暗",
+      "attack_type": "魔攻",
+      "job": "应援"
+    },
+    "龙柏树魔": {
+      "element": "风",
+      "attack_type": "魔攻",
+      "job": "冲锋"
+    },
+    "黑板树魔": {
+      "element": "土",
+      "attack_type": "物攻",
+      "job": "冲锋"
+    },
+    "织炎幽魔": {
+      "element": "火",
+      "attack_type": "魔攻",
+      "job": "冲锋"
+    },
+    "怒水幽魔": {
+      "element": "水",
+      "attack_type": "魔攻",
+      "job": "轰炸"
+    },
+    "笼火祭司": {
+      "element": "无",
+      "attack_type": "魔攻",
+      "job": "轰炸"
+    },
+    "夜暮信徒": {
+      "element": "光",
+      "attack_type": "物攻",
+      "job": "冲锋"
+    },
+    "夜暮教士": {
+      "element": "暗",
+      "attack_type": "魔攻",
+      "job": "冲锋"
+    },
+    "翡翠骑士": {
+      "element": "风",
+      "attack_type": "物攻",
+      "job": "镇守"
+    },
+    "可可树魔": {
+      "element": "土",
+      "attack_type": "物攻",
+      "job": "轰炸"
+    },
+    "烈火幽魔": {
+      "element": "火",
+      "attack_type": "魔攻",
+      "job": "轰炸"
+    },
+    "寒霜恶仆": {
+      "element": "水",
+      "attack_type": "魔攻",
+      "job": "应援"
+    },
+    "烦恼恶童": {
+      "element": "无",
+      "attack_type": "物攻",
+      "job": "精准"
+    },
+    "神圣恶仆": {
+      "element": "光",
+      "attack_type": "魔攻",
+      "job": "应援"
+    },
+    "幽冥祭司": {
+      "element": "暗",
+      "attack_type": "魔攻",
+      "job": "轰炸"
+    },
+    "自律人偶零零零型": {
+      "element": "暗",
+      "attack_type": "物攻",
+      "job": "镇守"
+    },
+    "自律人偶壹貳零型": {
+      "element": "暗",
+      "attack_type": "物攻",
+      "job": "冲锋"
+    },
+    "自律人偶貳肆零型": {
+      "element": "暗",
+      "attack_type": "物攻",
+      "job": "轰炸"
+    },
+    "自律人偶參陸零型": {
+      "element": "暗",
+      "attack_type": "物攻",
+      "job": "应援"
+    },
+    "自律人偶肆捌零型": {
+      "element": "暗",
+      "attack_type": "物攻",
+      "job": "精准"
+    },
+    "懒猴": {
+      "element": "土",
+      "attack_type": "物攻",
+      "job": "冲锋"
+    },
+    "伊莱恩1阶": {
+      "element": "暗",
+      "attack_type": "物攻",
+      "job": "冲锋"
+    },
+    "伊莱恩2阶": {
+      "element": "暗",
+      "attack_type": "物攻",
+      "job": "冲锋"
+    },
+    "伊莱恩3阶": {
+      "element": "暗",
+      "attack_type": "物攻",
+      "job": "冲锋"
+    },
+    "伊莱恩4阶": {
+      "element": "暗",
+      "attack_type": "物攻",
+      "job": "冲锋"
+    },
+    "妮妙1阶": {
+      "element": "水",
+      "attack_type": "魔攻",
+      "job": "冲锋"
+    },
+    "妮妙2阶": {
+      "element": "水",
+      "attack_type": "魔攻",
+      "job": "冲锋"
+    },
+    "妮妙3阶": {
+      "element": "水",
+      "attack_type": "魔攻",
+      "job": "冲锋"
+    },
+    "妮妙4阶": {
+      "element": "水",
+      "attack_type": "魔攻",
+      "job": "冲锋"
+    },
+    "薇薇安1阶": {
+      "element": "风",
+      "attack_type": "魔攻",
+      "job": "冲锋"
+    },
+    "薇薇安2阶": {
+      "element": "风",
+      "attack_type": "魔攻",
+      "job": "冲锋"
+    },
+    "薇薇安3阶": {
+      "element": "风",
+      "attack_type": "魔攻",
+      "job": "冲锋"
+    },
+    "薇薇安4阶": {
+      "element": "风",
+      "attack_type": "魔攻",
+      "job": "冲锋"
+    },
+    "妮姆薇1阶": {
+      "element": "光",
+      "attack_type": "物攻",
+      "job": "冲锋"
+    },
+    "妮姆薇2阶": {
+      "element": "光",
+      "attack_type": "物攻",
+      "job": "冲锋"
+    },
+    "妮姆薇3阶": {
+      "element": "光",
+      "attack_type": "物攻",
+      "job": "冲锋"
+    },
+    "妮姆薇4阶": {
+      "element": "光",
+      "attack_type": "物攻",
+      "job": "冲锋"
+    },
+    "妮妮安妮1阶": {
+      "element": "火",
+      "attack_type": "物攻",
+      "job": "冲锋"
+    },
+    "妮妮安妮2阶": {
+      "element": "火",
+      "attack_type": "物攻",
+      "job": "冲锋"
+    },
+    "妮妮安妮3阶": {
+      "element": "火",
+      "attack_type": "物攻",
+      "job": "冲锋"
+    },
+    "妮妮安妮4阶": {
+      "element": "火",
+      "attack_type": "物攻",
+      "job": "冲锋"
+    },
+    "妮薇安1阶": {
+      "element": "土",
+      "attack_type": "魔攻",
+      "job": "冲锋"
+    },
+    "妮薇安2阶": {
+      "element": "土",
+      "attack_type": "魔攻",
+      "job": "冲锋"
+    },
+    "妮薇安3阶": {
+      "element": "土",
+      "attack_type": "魔攻",
+      "job": "冲锋"
+    },
+    "妮薇安4阶": {
+      "element": "土",
+      "attack_type": "魔攻",
+      "job": "冲锋"
+    }
+  }
+}

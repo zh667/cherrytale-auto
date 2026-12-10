@@ -1,0 +1,6996 @@
+{
+  "schema_version": 1,
+  "part2_min_unlock_lv": 40,
+  "areas": [
+    {
+      "area_id": 101000001,
+      "part": "part1",
+      "chapter_no": 1,
+      "sub_no": 1,
+      "code": "1-1",
+      "title": "与魔王大人的契约",
+      "display_name": "第一部 1-1 与魔王大人的契约",
+      "unlock_lv": 1,
+      "stage_count": 3,
+      "star_chests": [
+        3,
+        6,
+        9
+      ],
+      "stages": [
+        {
+          "section_no": 1,
+          "energy_cost": 6,
+          "suggest_cp": 102,
+          "star_conditions": [
+            "关卡通关",
+            "全员存活",
+            "在 60 秒内通关"
+          ]
+        },
+        {
+          "section_no": 2,
+          "energy_cost": 6,
+          "suggest_cp": 127,
+          "star_conditions": [
+            "关卡通关",
+            "队伍中有 火 系英雄",
+            "在 60 秒内通关"
+          ]
+        },
+        {
+          "section_no": 3,
+          "energy_cost": 6,
+          "suggest_cp": 207,
+          "star_conditions": [
+            "关卡通关",
+            "队伍中有 火 系英雄",
+            "在 60 秒内通关"
+          ]
+        }
+      ]
+    },
+    {
+      "area_id": 101000002,
+      "part": "part1",
+      "chapter_no": 1,
+      "sub_no": 2,
+      "code": "1-2",
+      "title": "突如其来的天使",
+      "display_name": "第一部 1-2 突如其来的天使",
+      "unlock_lv": 1,
+      "stage_count": 6,
+      "star_chests": [
+        6,
+        12,
+        18
+      ],
+      "stages": [
+        {
+          "section_no": 1,
+          "energy_cost": 6,
+          "suggest_cp": 179,
+          "star_conditions": [
+            "关卡通关",
+            "全员存活",
+            "在 60 秒内通关"
+          ]
+        },
+        {
+          "section_no": 2,
+          "energy_cost": 6,
+          "suggest_cp": 255,
+          "star_conditions": [
+            "关卡通关",
+            "队伍中有 火 系英雄",
+            "在 60 秒内通关"
+          ]
+        },
+        {
+          "section_no": 3,
+          "energy_cost": 6,
+          "suggest_cp": 102,
+          "star_conditions": [
+            "关卡通关",
+            "全员存活",
+            "在 60 秒内通关"
+          ]
+        },
+        {
+          "section_no": 4,
+          "energy_cost": 6,
+          "suggest_cp": 255,
+          "star_conditions": [
+            "关卡通关",
+            "队伍中有 火 系英雄",
+            "在 60 秒内通关"
+          ]
+        },
+        {
+          "section_no": 5,
+          "energy_cost": 6,
+          "suggest_cp": 179,
+          "star_conditions": [
+            "关卡通关",
+            "全员存活",
+            "在 60 秒内通关"
+          ]
+        },
+        {
+          "section_no": 6,
+          "energy_cost": 6,
+          "suggest_cp": 259,
+          "star_conditions": [
+            "关卡通关",
+            "队伍中有 火 系英雄",
+            "在 60 秒内通关"
+          ]
+        }
+      ]
+    },
+    {
+      "area_id": 101000003,
+      "part": "part1",
+      "chapter_no": 1,
+      "sub_no": 3,
+      "code": "1-3",
+      "title": "翡翠国的危机",
+      "display_name": "第一部 1-3 翡翠国的危机",
+      "unlock_lv": 1,
+      "stage_count": 6,
+      "star_chests": [
+        6,
+        12,
+        18
+      ],
+      "stages": [
+        {
+          "section_no": 1,
+          "energy_cost": 6,
+          "suggest_cp": 189,
+          "star_conditions": [
+            "关卡通关",
+            "全员存活",
+            "在 60 秒内通关"
+          ]
+        },
+        {
+          "section_no": 2,
+          "energy_cost": 6,
+          "suggest_cp": 258,
+          "star_conditions": [
+            "关卡通关",
+            "队伍中有 火 系英雄",
+            "在 60 秒内通关"
+          ]
+        },
+        {
+          "section_no": 3,
+          "energy_cost": 6,
+          "suggest_cp": 221,
+          "star_conditions": [
+            "关卡通关",
+            "全员存活",
+            "在 60 秒内通关"
+          ]
+        },
+        {
+          "section_no": 4,
+          "energy_cost": 6,
+          "suggest_cp": 262,
+          "star_conditions": [
+            "关卡通关",
+            "队伍中有 火 系英雄",
+            "在 60 秒内通关"
+          ]
+        },
+        {
+          "section_no": 5,
+          "energy_cost": 6,
+          "suggest_cp": 211,
+          "star_conditions": [
+            "关卡通关",
+            "全员存活",
+            "在 60 秒内通关"
+          ]
+        },
+        {
+          "section_no": 6,
+          "energy_cost": 6,
+          "suggest_cp": 279,
+          "star_conditions": [
+            "关卡通关",
+            "队伍中有 火 系英雄",
+            "在 60 秒内通关"
+          ]
+        }
+      ]
+    },
+    {
+      "area_id": 101000004,
+      "part": "part1",
+      "chapter_no": 1,
+      "sub_no": 4,
+      "code": "1-4",
+      "title": "北风与太阳",
+      "display_name": "第一部 1-4 北风与太阳",
+      "unlock_lv": 1,
+      "stage_count": 6,
+      "star_chests": [
+        6,
+        12,
+        18
+      ],
+      "stages": [
+        {
+          "section_no": 1,
+          "energy_cost": 6,
+          "suggest_cp": 202,
+          "star_conditions": [
+            "关卡通关",
+            "全员存活",
+            "在 60 秒内通关"
+          ]
+        },
+        {
+          "section_no": 2,
+          "energy_cost": 6,
+          "suggest_cp": 283,
+          "star_conditions": [
+            "关卡通关",
+            "队伍中有 火 系英雄",
+            "在 60 秒内通关"
+          ]
+        },
+        {
+          "section_no": 3,
+          "energy_cost": 6,
+          "suggest_cp": 222,
+          "star_conditions": [
+            "关卡通关",
+            "全员存活",
+            "在 60 秒内通关"
+          ]
+        },
+        {
+          "section_no": 4,
+          "energy_cost": 6,
+          "suggest_cp": 276,
+          "star_conditions": [
+            "关卡通关",
+            "队伍中有 火 系英雄",
+            "在 60 秒内通关"
+          ]
+        },
+        {
+          "section_no": 5,
+          "energy_cost": 6,
+          "suggest_cp": 209,
+          "star_conditions": [
+            "关卡通关",
+            "全员存活",
+            "在 60 秒内通关"
+          ]
+        },
+        {
+          "section_no": 6,
+          "energy_cost": 6,
+          "suggest_cp": 278,
+          "star_conditions": [
+            "关卡通关",
+            "队伍中有 火 系英雄",
+            "在 60 秒内通关"
+          ]
+        }
+      ]
+    },
+    {
+      "area_id": 101000005,
+      "part": "part1",
+      "chapter_no": 1,
+      "sub_no": 5,
+      "code": "1-5",
+      "title": "王位挑战赛",
+      "display_name": "第一部 1-5 王位挑战赛",
+      "unlock_lv": 1,
+      "stage_count": 6,
+      "star_chests": [
+        6,
+        12,
+        18
+      ],
+      "stages": [
+        {
+          "section_no": 1,
+          "energy_cost": 6,
+          "suggest_cp": 193,
+          "star_conditions": [
+            "关卡通关",
+            "全员存活",
+            "在 60 秒内通关"
+          ]
+        },
+        {
+          "section_no": 2,
+          "energy_cost": 6,
+          "suggest_cp": 283,
+          "star_conditions": [
+            "关卡通关",
+            "队伍中有 火 系英雄",
+            "在 60 秒内通关"
+          ]
+        },
+        {
+          "section_no": 3,
+          "energy_cost": 6,
+          "suggest_cp": 212,
+          "star_conditions": [
+            "关卡通关",
+            "全员存活",
+            "在 60 秒内通关"
+          ]
+        },
+        {
+          "section_no": 4,
+          "energy_cost": 6,
+          "suggest_cp": 282,
+          "star_conditions": [
+            "关卡通关",
+            "队伍中有 火 系英雄",
+            "在 60 秒内通关"
+          ]
+        },
+        {
+          "section_no": 5,
+          "energy_cost": 6,
+          "suggest_cp": 220,
+          "star_conditions": [
+            "关卡通关",
+            "全员存活",
+            "在 60 秒内通关"
+          ]
+        },
+        {
+          "section_no": 6,
+          "energy_cost": 6,
+          "suggest_cp": 283,
+          "star_conditions": [
+            "关卡通关",
+            "队伍中有 火 系英雄",
+            "在 60 秒内通关"
+          ]
+        }
+      ]
+    },
+    {
+      "area_id": 101000006,
+      "part": "part1",
+      "chapter_no": 1,
+      "sub_no": 6,
+      "code": "1-6",
+      "title": "翡翠国新统治者",
+      "display_name": "第一部 1-6 翡翠国新统治者",
+      "unlock_lv": 1,
+      "stage_count": 6,
+      "star_chests": [
+        6,
+        12,
+        18
+      ],
+      "stages": [
+        {
+          "section_no": 1,
+          "energy_cost": 6,
+          "suggest_cp": 208,
+          "star_conditions": [
+            "关卡通关",
+            "全员存活",
+            "在 60 秒内通关"
+          ]
+        },
+        {
+          "section_no": 2,
+          "energy_cost": 6,
+          "suggest_cp": 288,
+          "star_conditions": [
+            "关卡通关",
+            "队伍中有 火 系英雄",
+            "在 60 秒内通关"
+          ]
+        },
+        {
+          "section_no": 3,
+          "energy_cost": 6,
+          "suggest_cp": 230,
+          "star_conditions": [
+            "关卡通关",
+            "全员存活",
+            "在 60 秒内通关"
+          ]
+        },
+        {
+          "section_no": 4,
+          "energy_cost": 6,
+          "suggest_cp": 274,
+          "star_conditions": [
+            "关卡通关",
+            "队伍中有 火 系英雄",
+            "在 60 秒内通关"
+          ]
+        },
+        {
+          "section_no": 5,
+          "energy_cost": 6,
+          "suggest_cp": 208,
+          "star_conditions": [
+            "关卡通关",
+            "全员存活",
+            "在 60 秒内通关"
+          ]
+        },
+        {
+          "section_no": 6,
+          "energy_cost": 6,
+          "suggest_cp": 276,
+          "star_conditions": [
+            "关卡通关",
+            "队伍中有 火 系英雄",
+            "在 60 秒内通关"
+          ]
+        }
+      ]
+    },
+    {
+      "area_id": 101000007,
+      "part": "part1",
+      "chapter_no": 2,
+      "sub_no": 1,
+      "code": "2-1",
+      "title": "欢乐镇的糖衣",
+      "display_name": "第一部 2-1 欢乐镇的糖衣",
+      "unlock_lv": 1,
+      "stage_count": 6,
+      "star_chests": [
+        6,
+        12,
+        18
+      ],
+      "stages": [
+        {
+          "section_no": 1,
+          "energy_cost": 6,
+          "suggest_cp": 215,
+          "star_conditions": [
+            "关卡通关",
+            "全员存活",
+            "在 60 秒内通关"
+          ]
+        },
+        {
+          "section_no": 2,
+          "energy_cost": 6,
+          "suggest_cp": 307,
+          "star_conditions": [
+            "关卡通关",
+            "队伍中有 风 系英雄",
+            "在 60 秒内通关"
+          ]
+        },
+        {
+          "section_no": 3,
+          "energy_cost": 6,
+          "suggest_cp": 233,
+          "star_conditions": [
+            "关卡通关",
+            "全员存活",
+            "在 60 秒内通关"
+          ]
+        },
+        {
+          "section_no": 4,
+          "energy_cost": 6,
+          "suggest_cp": 305,
+          "star_conditions": [
+            "关卡通关",
+            "队伍中有 风 系英雄",
+            "在 60 秒内通关"
+          ]
+        },
+        {
+          "section_no": 5,
+          "energy_cost": 6,
+          "suggest_cp": 226,
+          "star_conditions": [
+            "关卡通关",
+            "全员存活",
+            "在 60 秒内通关"
+          ]
+        },
+        {
+          "section_no": 6,
+          "energy_cost": 6,
+          "suggest_cp": 313,
+          "star_conditions": [
+            "关卡通关",
+            "队伍中有 风 系英雄",
+            "在 60 秒内通关"
+          ]
+        }
+      ]
+    },
+    {
+      "area_id": 101000008,
+      "part": "part1",
+      "chapter_no": 2,
+      "sub_no": 2,
+      "code": "2-2",
+      "title": "糖衣下的真相",
+      "display_name": "第一部 2-2 糖衣下的真相",
+      "unlock_lv": 1,
+      "stage_count": 6,
+      "star_chests": [
+        6,
+        12,
+        18
+      ],
+      "stages": [
+        {
+          "section_no": 1,
+          "energy_cost": 6,
+          "suggest_cp": 220,
+          "star_conditions": [
+            "关卡通关",
+            "全员存活",
+            "在 60 秒内通关"
+          ]
+        },
+        {
+          "section_no": 2,
+          "energy_cost": 6,
+          "suggest_cp": 294,
+          "star_conditions": [
+            "关卡通关",
+            "队伍中有 风 系英雄",
+            "在 60 秒内通关"
+          ]
+        },
+        {
+          "section_no": 3,
+          "energy_cost": 6,
+          "suggest_cp": 250,
+          "star_conditions": [
+            "关卡通关",
+            "全员存活",
+            "在 60 秒内通关"
+          ]
+        },
+        {
+          "section_no": 4,
+          "energy_cost": 6,
+          "suggest_cp": 288,
+          "star_conditions": [
+            "关卡通关",
+            "队伍中有 风 系英雄",
+            "在 60 秒内通关"
+          ]
+        },
+        {
+          "section_no": 5,
+          "energy_cost": 6,
+          "suggest_cp": 265,
+          "star_conditions": [
+            "关卡通关",
+            "全员存活",
+            "在 60 秒内通关"
+          ]
+        },
+        {
+          "section_no": 6,
+          "energy_cost": 6,
+          "suggest_cp": 295,
+          "star_conditions": [
+            "关卡通关",
+            "队伍中有 风 系英雄",
+            "在 60 秒内通关"
+          ]
+        }
+      ]
+    },
+    {
+      "area_id": 101000009,
+      "part": "part1",
+      "chapter_no": 2,
+      "sub_no": 3,
+      "code": "2-3",
+      "title": "蓝夫人的癖好",
+      "display_name": "第一部 2-3 蓝夫人的癖好",
+      "unlock_lv": 1,
+      "stage_count": 6,
+      "star_chests": [
+        6,
+        12,
+        18
+      ],
+      "stages": [
+        {
+          "section_no": 1,
+          "energy_cost": 6,
+          "suggest_cp": 221,
+          "star_conditions": [
+            "关卡通关",
+            "全员存活",
+            "在 60 秒内通关"
+          ]
+        },
+        {
+          "section_no": 2,
+          "energy_cost": 6,
+          "suggest_cp": 303,
+          "star_conditions": [
+            "关卡通关",
+            "队伍中有 风 系英雄",
+            "在 60 秒内通关"
+          ]
+        },
+        {
+          "section_no": 3,
+          "energy_cost": 6,
+          "suggest_cp": 241,
+          "star_conditions": [
+            "关卡通关",
+            "全员存活",
+            "在 60 秒内通关"
+          ]
+        },
+        {
+          "section_no": 4,
+          "energy_cost": 6,
+          "suggest_cp": 330,
+          "star_conditions": [
+            "关卡通关",
+            "队伍中有 风 系英雄",
+            "在 60 秒内通关"
+          ]
+        },
+        {
+          "section_no": 5,
+          "energy_cost": 6,
+          "suggest_cp": 281,
+          "star_conditions": [
+            "关卡通关",
+            "全员存活",
+            "在 60 秒内通关"
+          ]
+        },
+        {
+          "section_no": 6,
+          "energy_cost": 6,
+          "suggest_cp": 357,
+          "star_conditions": [
+            "关卡通关",
+            "队伍中有 风 系英雄",
+            "在 60 秒内通关"
+          ]
+        }
+      ]
+    },
+    {
+      "area_id": 101000010,
+      "part": "part1",
+      "chapter_no": 2,
+      "sub_no": 4,
+      "code": "2-4",
+      "title": "扰乱欢乐镇的凶手",
+      "display_name": "第一部 2-4 扰乱欢乐镇的凶手",
+      "unlock_lv": 1,
+      "stage_count": 6,
+      "star_chests": [
+        6,
+        12,
+        18
+      ],
+      "stages": [
+        {
+          "section_no": 1,
+          "energy_cost": 6,
+          "suggest_cp": 227,
+          "star_conditions": [
+            "关卡通关",
+            "全员存活",
+            "在 60 秒内通关"
+          ]
+        },
+        {
+          "section_no": 2,
+          "energy_cost": 6,
+          "suggest_cp": 327,
+          "star_conditions": [
+            "关卡通关",
+            "队伍中有 风 系英雄",
+            "在 60 秒内通关"
+          ]
+        },
+        {
+          "section_no": 3,
+          "energy_cost": 6,
+          "suggest_cp": 253,
+          "star_conditions": [
+            "关卡通关",
+            "全员存活",
+            "在 60 秒内通关"
+          ]
+        },
+        {
+          "section_no": 4,
+          "energy_cost": 6,
+          "suggest_cp": 309,
+          "star_conditions": [
+            "关卡通关",
+            "队伍中有 风 系英雄",
+            "在 60 秒内通关"
+          ]
+        },
+        {
+          "section_no": 5,
+          "energy_cost": 6,
+          "suggest_cp": 261,
+          "star_conditions": [
+            "关卡通关",
+            "全员存活",
+            "在 60 秒内通关"
+          ]
+        },
+        {
+          "section_no": 6,
+          "energy_cost": 6,
+          "suggest_cp": 321,
+          "star_conditions": [
+            "关卡通关",
+            "队伍中有 风 系英雄",
+            "在 60 秒内通关"
+          ]
+        }
+      ]
+    },
+    {
+      "area_id": 101000011,
+      "part": "part1",
+      "chapter_no": 2,
+      "sub_no": 5,
+      "code": "2-5",
+      "title": "血雨腥风前的宁静",
+      "display_name": "第一部 2-5 血雨腥风前的宁静",
+      "unlock_lv": 1,
+      "stage_count": 6,
+      "star_chests": [
+        6,
+        12,
+        18
+      ],
+      "stages": [
+        {
+          "section_no": 1,
+          "energy_cost": 6,
+          "suggest_cp": 256,
+          "star_conditions": [
+            "关卡通关",
+            "全员存活",
+            "在 60 秒内通关"
+          ]
+        },
+        {
+          "section_no": 2,
+          "energy_cost": 6,
+          "suggest_cp": 314,
+          "star_conditions": [
+            "关卡通关",
+            "队伍中有 风 系英雄",
+            "在 60 秒内通关"
+          ]
+        },
+        {
+          "section_no": 3,
+          "energy_cost": 6,
+          "suggest_cp": 284,
+          "star_conditions": [
+            "关卡通关",
+            "全员存活",
+            "在 60 秒内通关"
+          ]
+        },
+        {
+          "section_no": 4,
+          "energy_cost": 6,
+          "suggest_cp": 351,
+          "star_conditions": [
+            "关卡通关",
+            "队伍中有 风 系英雄",
+            "在 60 秒内通关"
+          ]
+        },
+        {
+          "section_no": 5,
+          "energy_cost": 6,
+          "suggest_cp": 236,
+          "star_conditions": [
+            "关卡通关",
+            "全员存活",
+            "在 60 秒内通关"
+          ]
+        },
+        {
+          "section_no": 6,
+          "energy_cost": 6,
+          "suggest_cp": 340,
+          "star_conditions": [
+            "关卡通关",
+            "队伍中有 风 系英雄",
+            "在 60 秒内通关"
+          ]
+        }
+      ]
+    },
+    {
+      "area_id": 101000012,
+      "part": "part1",
+      "chapter_no": 2,
+      "sub_no": 6,
+      "code": "2-6",
+      "title": "隐藏之力",
+      "display_name": "第一部 2-6 隐藏之力",
+      "unlock_lv": 1,
+      "stage_count": 6,
+      "star_chests": [
+        6,
+        12,
+        18
+      ],
+      "stages": [
+        {
+          "section_no": 1,
+          "energy_cost": 6,
+          "suggest_cp": 236,
+          "star_conditions": [
+            "关卡通关",
+            "全员存活",
+            "在 60 秒内通关"
+          ]
+        },
+        {
+          "section_no": 2,
+          "energy_cost": 6,
+          "suggest_cp": 342,
+          "star_conditions": [
+            "关卡通关",
+            "队伍中有 风 系英雄",
+            "在 60 秒内通关"
+          ]
+        },
+        {
+          "section_no": 3,
+          "energy_cost": 6,
+          "suggest_cp": 258,
+          "star_conditions": [
+            "关卡通关",
+            "全员存活",
+            "在 60 秒内通关"
+          ]
+        },
+        {
+          "section_no": 4,
+          "energy_cost": 6,
+          "suggest_cp": 369,
+          "star_conditions": [
+            "关卡通关",
+            "队伍中有 风 系英雄",
+            "在 60 秒内通关"
+          ]
+        },
+        {
+          "section_no": 5,
+          "energy_cost": 6,
+          "suggest_cp": 266,
+          "star_conditions": [
+            "关卡通关",
+            "全员存活",
+            "在 60 秒内通关"
+          ]
+        },
+        {
+          "section_no": 6,
+          "energy_cost": 6,
+          "suggest_cp": 381,
+          "star_conditions": [
+            "关卡通关",
+            "队伍中有 风 系英雄",
+            "完成 1 次中断"
+          ]
+        }
+      ]
+    },
+    {
+      "area_id": 101000013,
+      "part": "part1",
+      "chapter_no": 3,
+      "sub_no": 1,
+      "code": "3-1",
+      "title": "凛冬的寒风",
+      "display_name": "第一部 3-1 凛冬的寒风",
+      "unlock_lv": 1,
+      "stage_count": 6,
+      "star_chests": [
+        6,
+        12,
+        18
+      ],
+      "stages": [
+        {
+          "section_no": 1,
+          "energy_cost": 9,
+          "suggest_cp": 270,
+          "star_conditions": [
+            "关卡通关",
+            "全员存活",
+            "在 60 秒内通关"
+          ]
+        },
+        {
+          "section_no": 2,
+          "energy_cost": 9,
+          "suggest_cp": 376,
+          "star_conditions": [
+            "关卡通关",
+            "队伍中有 土 系英雄",
+            "在 60 秒内通关"
+          ]
+        },
+        {
+          "section_no": 3,
+          "energy_cost": 9,
+          "suggest_cp": 292,
+          "star_conditions": [
+            "关卡通关",
+            "全员存活",
+            "在 60 秒内通关"
+          ]
+        },
+        {
+          "section_no": 4,
+          "energy_cost": 9,
+          "suggest_cp": 383,
+          "star_conditions": [
+            "关卡通关",
+            "队伍中有 土 系英雄",
+            "在 60 秒内通关"
+          ]
+        },
+        {
+          "section_no": 5,
+          "energy_cost": 9,
+          "suggest_cp": 272,
+          "star_conditions": [
+            "关卡通关",
+            "全员存活",
+            "在 60 秒内通关"
+          ]
+        },
+        {
+          "section_no": 6,
+          "energy_cost": 9,
+          "suggest_cp": 443,
+          "star_conditions": [
+            "关卡通关",
+            "队伍中有 土 系英雄",
+            "在 60 秒内通关"
+          ]
+        }
+      ]
+    },
+    {
+      "area_id": 101000014,
+      "part": "part1",
+      "chapter_no": 3,
+      "sub_no": 2,
+      "code": "3-2",
+      "title": "玩物？朋友？",
+      "display_name": "第一部 3-2 玩物？朋友？",
+      "unlock_lv": 1,
+      "stage_count": 6,
+      "star_chests": [
+        6,
+        12,
+        18
+      ],
+      "stages": [
+        {
+          "section_no": 1,
+          "energy_cost": 9,
+          "suggest_cp": 275,
+          "star_conditions": [
+            "关卡通关",
+            "全员存活",
+            "在 60 秒内通关"
+          ]
+        },
+        {
+          "section_no": 2,
+          "energy_cost": 9,
+          "suggest_cp": 347,
+          "star_conditions": [
+            "关卡通关",
+            "队伍中有 土 系英雄",
+            "在 60 秒内通关"
+          ]
+        },
+        {
+          "section_no": 3,
+          "energy_cost": 9,
+          "suggest_cp": 308,
+          "star_conditions": [
+            "关卡通关",
+            "全员存活",
+            "在 60 秒内通关"
+          ]
+        },
+        {
+          "section_no": 4,
+          "energy_cost": 9,
+          "suggest_cp": 333,
+          "star_conditions": [
+            "关卡通关",
+            "队伍中有 土 系英雄",
+            "在 60 秒内通关"
+          ]
+        },
+        {
+          "section_no": 5,
+          "energy_cost": 9,
+          "suggest_cp": 777,
+          "star_conditions": [
+            "关卡通关",
+            "全员存活",
+            "在 60 秒内通关"
+          ]
+        },
+        {
+          "section_no": 6,
+          "energy_cost": 9,
+          "suggest_cp": 550,
+          "star_conditions": [
+            "关卡通关",
+            "队伍中有 土 系英雄",
+            "在 60 秒内通关"
+          ]
+        }
+      ]
+    },
+    {
+      "area_id": 101000015,
+      "part": "part1",
+      "chapter_no": 3,
+      "sub_no": 3,
+      "code": "3-3",
+      "title": "破除魔咒",
+      "display_name": "第一部 3-3 破除魔咒",
+      "unlock_lv": 1,
+      "stage_count": 6,
+      "star_chests": [
+        6,
+        12,
+        18
+      ],
+      "stages": [
+        {
+          "section_no": 1,
+          "energy_cost": 9,
+          "suggest_cp": 688,
+          "star_conditions": [
+            "关卡通关",
+            "全员存活",
+            "在 60 秒内通关"
+          ]
+        },
+        {
+          "section_no": 2,
+          "energy_cost": 9,
+          "suggest_cp": 738,
+          "star_conditions": [
+            "关卡通关",
+            "队伍中有 土 系英雄",
+            "在 60 秒内通关"
+          ]
+        },
+        {
+          "section_no": 3,
+          "energy_cost": 9,
+          "suggest_cp": 550,
+          "star_conditions": [
+            "关卡通关",
+            "全员存活",
+            "在 60 秒内通关"
+          ]
+        },
+        {
+          "section_no": 4,
+          "energy_cost": 9,
+          "suggest_cp": 869,
+          "star_conditions": [
+            "关卡通关",
+            "队伍中有 土 系英雄",
+            "在 60 秒内通关"
+          ]
+        },
+        {
+          "section_no": 5,
+          "energy_cost": 9,
+          "suggest_cp": 898,
+          "star_conditions": [
+            "关卡通关",
+            "全员存活",
+            "在 60 秒内通关"
+          ]
+        },
+        {
+          "section_no": 6,
+          "energy_cost": 9,
+          "suggest_cp": 919,
+          "star_conditions": [
+            "关卡通关",
+            "队伍中有 土 系英雄",
+            "在 60 秒内通关"
+          ]
+        }
+      ]
+    },
+    {
+      "area_id": 101000016,
+      "part": "part1",
+      "chapter_no": 3,
+      "sub_no": 4,
+      "code": "3-4",
+      "title": "世界魔法",
+      "display_name": "第一部 3-4 世界魔法",
+      "unlock_lv": 1,
+      "stage_count": 6,
+      "star_chests": [
+        6,
+        12,
+        18
+      ],
+      "stages": [
+        {
+          "section_no": 1,
+          "energy_cost": 9,
+          "suggest_cp": 587,
+          "star_conditions": [
+            "关卡通关",
+            "全员存活",
+            "在 60 秒内通关"
+          ]
+        },
+        {
+          "section_no": 2,
+          "energy_cost": 9,
+          "suggest_cp": 928,
+          "star_conditions": [
+            "关卡通关",
+            "队伍中有 土 系英雄",
+            "在 60 秒内通关"
+          ]
+        },
+        {
+          "section_no": 3,
+          "energy_cost": 9,
+          "suggest_cp": 637,
+          "star_conditions": [
+            "关卡通关",
+            "全员存活",
+            "在 60 秒内通关"
+          ]
+        },
+        {
+          "section_no": 4,
+          "energy_cost": 9,
+          "suggest_cp": 735,
+          "star_conditions": [
+            "关卡通关",
+            "队伍中有 土 系英雄",
+            "在 60 秒内通关"
+          ]
+        },
+        {
+          "section_no": 5,
+          "energy_cost": 9,
+          "suggest_cp": 10283,
+          "star_conditions": [
+            "关卡通关",
+            "全员存活",
+            "在 60 秒内通关"
+          ]
+        },
+        {
+          "section_no": 6,
+          "energy_cost": 9,
+          "suggest_cp": 9476,
+          "star_conditions": [
+            "关卡通关",
+            "队伍中有 土 系英雄",
+            "完成 1 次中断"
+          ]
+        }
+      ]
+    },
+    {
+      "area_id": 101000017,
+      "part": "part1",
+      "chapter_no": 3,
+      "sub_no": 5,
+      "code": "3-5",
+      "title": "魔法阵的一切",
+      "display_name": "第一部 3-5 魔法阵的一切",
+      "unlock_lv": 1,
+      "stage_count": 6,
+      "star_chests": [
+        6,
+        12,
+        18
+      ],
+      "stages": [
+        {
+          "section_no": 1,
+          "energy_cost": 9,
+          "suggest_cp": 3911,
+          "star_conditions": [
+            "关卡通关",
+            "全员存活",
+            "在 60 秒内通关"
+          ]
+        },
+        {
+          "section_no": 2,
+          "energy_cost": 9,
+          "suggest_cp": 7467,
+          "star_conditions": [
+            "关卡通关",
+            "队伍中有 土 系英雄",
+            "在 60 秒内通关"
+          ]
+        },
+        {
+          "section_no": 3,
+          "energy_cost": 9,
+          "suggest_cp": 4252,
+          "star_conditions": [
+            "关卡通关",
+            "全员存活",
+            "在 60 秒内通关"
+          ]
+        },
+        {
+          "section_no": 4,
+          "energy_cost": 9,
+          "suggest_cp": 9276,
+          "star_conditions": [
+            "关卡通关",
+            "队伍中有 土 系英雄",
+            "在 60 秒内通关"
+          ]
+        },
+        {
+          "section_no": 5,
+          "energy_cost": 9,
+          "suggest_cp": 4581,
+          "star_conditions": [
+            "关卡通关",
+            "全员存活",
+            "在 60 秒内通关"
+          ]
+        },
+        {
+          "section_no": 6,
+          "energy_cost": 9,
+          "suggest_cp": 11556,
+          "star_conditions": [
+            "关卡通关",
+            "队伍中有 土 系英雄",
+            "完成 1 次中断"
+          ]
+        }
+      ]
+    },
+    {
+      "area_id": 101000018,
+      "part": "part1",
+      "chapter_no": 3,
+      "sub_no": 6,
+      "code": "3-6",
+      "title": "粉色头发的少女",
+      "display_name": "第一部 3-6 粉色头发的少女",
+      "unlock_lv": 1,
+      "stage_count": 6,
+      "star_chests": [
+        6,
+        12,
+        18
+      ],
+      "stages": [
+        {
+          "section_no": 1,
+          "energy_cost": 9,
+          "suggest_cp": 4955,
+          "star_conditions": [
+            "关卡通关",
+            "全员存活",
+            "在 60 秒内通关"
+          ]
+        },
+        {
+          "section_no": 2,
+          "energy_cost": 9,
+          "suggest_cp": 10492,
+          "star_conditions": [
+            "关卡通关",
+            "队伍中有 土 系英雄",
+            "在 60 秒内通关"
+          ]
+        },
+        {
+          "section_no": 3,
+          "energy_cost": 9,
+          "suggest_cp": 7201,
+          "star_conditions": [
+            "关卡通关",
+            "全员存活",
+            "在 60 秒内通关"
+          ]
+        },
+        {
+          "section_no": 4,
+          "energy_cost": 9,
+          "suggest_cp": 7997,
+          "star_conditions": [
+            "关卡通关",
+            "队伍中有 土 系英雄",
+            "在 60 秒内通关"
+          ]
+        },
+        {
+          "section_no": 5,
+          "energy_cost": 9,
+          "suggest_cp": 7570,
+          "star_conditions": [
+            "关卡通关",
+            "全员存活",
+            "在 60 秒内通关"
+          ]
+        },
+        {
+          "section_no": 6,
+          "energy_cost": 9,
+          "suggest_cp": 6600,
+          "star_conditions": [
+            "关卡通关",
+            "队伍中有 土 系英雄",
+            "完成 1 次中断"
+          ]
+        }
+      ]
+    },
+    {
+      "area_id": 101000019,
+      "part": "part1",
+      "chapter_no": 4,
+      "sub_no": 1,
+      "code": "4-1",
+      "title": "意外的待遇",
+      "display_name": "第一部 4-1 意外的待遇",
+      "unlock_lv": 22,
+      "stage_count": 6,
+      "star_chests": [
+        6,
+        12,
+        18
+      ],
+      "stages": [
+        {
+          "section_no": 1,
+          "energy_cost": 9,
+          "suggest_cp": 47559,
+          "star_conditions": [
+            "关卡通关",
+            "全员存活",
+            "在 60 秒内通关"
+          ]
+        },
+        {
+          "section_no": 2,
+          "energy_cost": 9,
+          "suggest_cp": 71404,
+          "star_conditions": [
+            "关卡通关",
+            "队伍中有 水 系英雄",
+            "在 60 秒内通关"
+          ]
+        },
+        {
+          "section_no": 3,
+          "energy_cost": 9,
+          "suggest_cp": 49300,
+          "star_conditions": [
+            "关卡通关",
+            "全员存活",
+            "在 60 秒内通关"
+          ]
+        },
+        {
+          "section_no": 4,
+          "energy_cost": 9,
+          "suggest_cp": 69227,
+          "star_conditions": [
+            "关卡通关",
+            "队伍中有 水 系英雄",
+            "在 60 秒内通关"
+          ]
+        },
+        {
+          "section_no": 5,
+          "energy_cost": 9,
+          "suggest_cp": 41463,
+          "star_conditions": [
+            "关卡通关",
+            "全员存活",
+            "在 60 秒内通关"
+          ]
+        },
+        {
+          "section_no": 6,
+          "energy_cost": 9,
+          "suggest_cp": 76948,
+          "star_conditions": [
+            "关卡通关",
+            "队伍中有 水 系英雄",
+            "在 60 秒内通关"
+          ]
+        }
+      ]
+    },
+    {
+      "area_id": 101000020,
+      "part": "part1",
+      "chapter_no": 4,
+      "sub_no": 2,
+      "code": "4-2",
+      "title": "仙境娱乐",
+      "display_name": "第一部 4-2 仙境娱乐",
+      "unlock_lv": 23,
+      "stage_count": 6,
+      "star_chests": [
+        6,
+        12,
+        18
+      ],
+      "stages": [
+        {
+          "section_no": 1,
+          "energy_cost": 9,
+          "suggest_cp": 43737,
+          "star_conditions": [
+            "关卡通关",
+            "全员存活",
+            "在 60 秒内通关"
+          ]
+        },
+        {
+          "section_no": 2,
+          "energy_cost": 9,
+          "suggest_cp": 48778,
+          "star_conditions": [
+            "关卡通关",
+            "队伍中有 水 系英雄",
+            "在 60 秒内通关"
+          ]
+        },
+        {
+          "section_no": 3,
+          "energy_cost": 9,
+          "suggest_cp": 59914,
+          "star_conditions": [
+            "关卡通关",
+            "全员存活",
+            "在 60 秒内通关"
+          ]
+        },
+        {
+          "section_no": 4,
+          "energy_cost": 9,
+          "suggest_cp": 52531,
+          "star_conditions": [
+            "关卡通关",
+            "队伍中有 水 系英雄",
+            "在 60 秒内通关"
+          ]
+        },
+        {
+          "section_no": 5,
+          "energy_cost": 9,
+          "suggest_cp": 69132,
+          "star_conditions": [
+            "关卡通关",
+            "全员存活",
+            "在 60 秒内通关"
+          ]
+        },
+        {
+          "section_no": 6,
+          "energy_cost": 9,
+          "suggest_cp": 57872,
+          "star_conditions": [
+            "关卡通关",
+            "队伍中有 水 系英雄",
+            "在 60 秒内通关"
+          ]
+        }
+      ]
+    },
+    {
+      "area_id": 101000021,
+      "part": "part1",
+      "chapter_no": 4,
+      "sub_no": 3,
+      "code": "4-3",
+      "title": "红心女王的目的",
+      "display_name": "第一部 4-3 红心女王的目的",
+      "unlock_lv": 24,
+      "stage_count": 6,
+      "star_chests": [
+        6,
+        12,
+        18
+      ],
+      "stages": [
+        {
+          "section_no": 1,
+          "energy_cost": 9,
+          "suggest_cp": 40118,
+          "star_conditions": [
+            "关卡通关",
+            "全员存活",
+            "在 60 秒内通关"
+          ]
+        },
+        {
+          "section_no": 2,
+          "energy_cost": 9,
+          "suggest_cp": 67404,
+          "star_conditions": [
+            "关卡通关",
+            "队伍中有 水 系英雄",
+            "在 60 秒内通关"
+          ]
+        },
+        {
+          "section_no": 3,
+          "energy_cost": 9,
+          "suggest_cp": 63079,
+          "star_conditions": [
+            "关卡通关",
+            "全员存活",
+            "在 60 秒内通关"
+          ]
+        },
+        {
+          "section_no": 4,
+          "energy_cost": 9,
+          "suggest_cp": 79032,
+          "star_conditions": [
+            "关卡通关",
+            "队伍中有 水 系英雄",
+            "在 60 秒内通关"
+          ]
+        },
+        {
+          "section_no": 5,
+          "energy_cost": 9,
+          "suggest_cp": 67712,
+          "star_conditions": [
+            "关卡通关",
+            "全员存活",
+            "在 60 秒内通关"
+          ]
+        },
+        {
+          "section_no": 6,
+          "energy_cost": 9,
+          "suggest_cp": 87837,
+          "star_conditions": [
+            "关卡通关",
+            "队伍中有 水 系英雄",
+            "在 60 秒内通关"
+          ]
+        }
+      ]
+    },
+    {
+      "area_id": 101000022,
+      "part": "part1",
+      "chapter_no": 4,
+      "sub_no": 4,
+      "code": "4-4",
+      "title": "狂赌盛宴",
+      "display_name": "第一部 4-4 狂赌盛宴",
+      "unlock_lv": 25,
+      "stage_count": 6,
+      "star_chests": [
+        6,
+        12,
+        18
+      ],
+      "stages": [
+        {
+          "section_no": 1,
+          "energy_cost": 9,
+          "suggest_cp": 96437,
+          "star_conditions": [
+            "关卡通关",
+            "全员存活",
+            "在 60 秒内通关"
+          ]
+        },
+        {
+          "section_no": 2,
+          "energy_cost": 9,
+          "suggest_cp": 159250,
+          "star_conditions": [
+            "关卡通关",
+            "队伍中有 水 系英雄",
+            "在 60 秒内通关"
+          ]
+        },
+        {
+          "section_no": 3,
+          "energy_cost": 9,
+          "suggest_cp": 150399,
+          "star_conditions": [
+            "关卡通关",
+            "全员存活",
+            "在 60 秒内通关"
+          ]
+        },
+        {
+          "section_no": 4,
+          "energy_cost": 9,
+          "suggest_cp": 123544,
+          "star_conditions": [
+            "关卡通关",
+            "队伍中有 水 系英雄",
+            "在 60 秒内通关"
+          ]
+        },
+        {
+          "section_no": 5,
+          "energy_cost": 9,
+          "suggest_cp": 124804,
+          "star_conditions": [
+            "关卡通关",
+            "全员存活",
+            "在 60 秒内通关"
+          ]
+        },
+        {
+          "section_no": 6,
+          "energy_cost": 9,
+          "suggest_cp": 136835,
+          "star_conditions": [
+            "关卡通关",
+            "队伍中有 水 系英雄",
+            "全员存活"
+          ]
+        }
+      ]
+    },
+    {
+      "area_id": 101000023,
+      "part": "part1",
+      "chapter_no": 4,
+      "sub_no": 5,
+      "code": "4-5",
+      "title": "永生魔法",
+      "display_name": "第一部 4-5 永生魔法",
+      "unlock_lv": 26,
+      "stage_count": 6,
+      "star_chests": [
+        6,
+        12,
+        18
+      ],
+      "stages": [
+        {
+          "section_no": 1,
+          "energy_cost": 9,
+          "suggest_cp": 133780,
+          "star_conditions": [
+            "关卡通关",
+            "全员存活",
+            "在 60 秒内通关"
+          ]
+        },
+        {
+          "section_no": 2,
+          "energy_cost": 9,
+          "suggest_cp": 116138,
+          "star_conditions": [
+            "关卡通关",
+            "队伍中有 水 系英雄",
+            "在 60 秒内通关"
+          ]
+        },
+        {
+          "section_no": 3,
+          "energy_cost": 9,
+          "suggest_cp": 141776,
+          "star_conditions": [
+            "关卡通关",
+            "全员存活",
+            "在 60 秒内通关"
+          ]
+        },
+        {
+          "section_no": 4,
+          "energy_cost": 9,
+          "suggest_cp": 169523,
+          "star_conditions": [
+            "关卡通关",
+            "队伍中有 水 系英雄",
+            "在 60 秒内通关"
+          ]
+        },
+        {
+          "section_no": 5,
+          "energy_cost": 9,
+          "suggest_cp": 90522,
+          "star_conditions": [
+            "关卡通关",
+            "全员存活",
+            "在 60 秒内通关"
+          ]
+        },
+        {
+          "section_no": 6,
+          "energy_cost": 9,
+          "suggest_cp": 202456,
+          "star_conditions": [
+            "关卡通关",
+            "队伍中有 水 系英雄",
+            "全员存活"
+          ]
+        }
+      ]
+    },
+    {
+      "area_id": 101000024,
+      "part": "part1",
+      "chapter_no": 4,
+      "sub_no": 6,
+      "code": "4-6",
+      "title": "海上战场",
+      "display_name": "第一部 4-6 海上战场",
+      "unlock_lv": 27,
+      "stage_count": 6,
+      "star_chests": [
+        6,
+        12,
+        18
+      ],
+      "stages": [
+        {
+          "section_no": 1,
+          "energy_cost": 9,
+          "suggest_cp": 86665,
+          "star_conditions": [
+            "关卡通关",
+            "全员存活",
+            "在 60 秒内通关"
+          ]
+        },
+        {
+          "section_no": 2,
+          "energy_cost": 9,
+          "suggest_cp": 165789,
+          "star_conditions": [
+            "关卡通关",
+            "队伍中有 水 系英雄",
+            "在 60 秒内通关"
+          ]
+        },
+        {
+          "section_no": 3,
+          "energy_cost": 9,
+          "suggest_cp": 98040,
+          "star_conditions": [
+            "关卡通关",
+            "全员存活",
+            "在 60 秒内通关"
+          ]
+        },
+        {
+          "section_no": 4,
+          "energy_cost": 9,
+          "suggest_cp": 119011,
+          "star_conditions": [
+            "关卡通关",
+            "队伍中有 水 系英雄",
+            "在 60 秒内通关"
+          ]
+        },
+        {
+          "section_no": 5,
+          "energy_cost": 9,
+          "suggest_cp": 109399,
+          "star_conditions": [
+            "关卡通关",
+            "全员存活",
+            "在 60 秒内通关"
+          ]
+        },
+        {
+          "section_no": 6,
+          "energy_cost": 9,
+          "suggest_cp": 140869,
+          "star_conditions": [
+            "关卡通关",
+            "队伍中有 水 系英雄",
+            "全员存活"
+          ]
+        }
+      ]
+    },
+    {
+      "area_id": 101000025,
+      "part": "part1",
+      "chapter_no": 5,
+      "sub_no": 1,
+      "code": "5-1",
+      "title": "海边夜色",
+      "display_name": "第一部 5-1 海边夜色",
+      "unlock_lv": 28,
+      "stage_count": 6,
+      "star_chests": [
+        6,
+        12,
+        18
+      ],
+      "stages": [
+        {
+          "section_no": 1,
+          "energy_cost": 9,
+          "suggest_cp": 117608,
+          "star_conditions": [
+            "关卡通关",
+            "全员存活",
+            "在 60 秒内通关"
+          ]
+        },
+        {
+          "section_no": 2,
+          "energy_cost": 9,
+          "suggest_cp": 165416,
+          "star_conditions": [
+            "关卡通关",
+            "全员存活",
+            "在 60 秒内通关"
+          ]
+        },
+        {
+          "section_no": 3,
+          "energy_cost": 9,
+          "suggest_cp": 133408,
+          "star_conditions": [
+            "关卡通关",
+            "全员存活",
+            "在 60 秒内通关"
+          ]
+        },
+        {
+          "section_no": 4,
+          "energy_cost": 9,
+          "suggest_cp": 188525,
+          "star_conditions": [
+            "关卡通关",
+            "全员存活",
+            "在 60 秒内通关"
+          ]
+        },
+        {
+          "section_no": 5,
+          "energy_cost": 9,
+          "suggest_cp": 158196,
+          "star_conditions": [
+            "关卡通关",
+            "全员存活",
+            "在 60 秒内通关"
+          ]
+        },
+        {
+          "section_no": 6,
+          "energy_cost": 9,
+          "suggest_cp": 224128,
+          "star_conditions": [
+            "关卡通关",
+            "全员存活",
+            "完成 2 次追击"
+          ]
+        }
+      ]
+    },
+    {
+      "area_id": 101000026,
+      "part": "part1",
+      "chapter_no": 5,
+      "sub_no": 2,
+      "code": "5-2",
+      "title": "森林中的重逢",
+      "display_name": "第一部 5-2 森林中的重逢",
+      "unlock_lv": 29,
+      "stage_count": 6,
+      "star_chests": [
+        6,
+        12,
+        18
+      ],
+      "stages": [
+        {
+          "section_no": 1,
+          "energy_cost": 9,
+          "suggest_cp": 134952,
+          "star_conditions": [
+            "关卡通关",
+            "全员存活",
+            "在 60 秒内通关"
+          ]
+        },
+        {
+          "section_no": 2,
+          "energy_cost": 9,
+          "suggest_cp": 206987,
+          "star_conditions": [
+            "关卡通关",
+            "全员存活",
+            "在 60 秒内通关"
+          ]
+        },
+        {
+          "section_no": 3,
+          "energy_cost": 9,
+          "suggest_cp": 141998,
+          "star_conditions": [
+            "关卡通关",
+            "全员存活",
+            "在 60 秒内通关"
+          ]
+        },
+        {
+          "section_no": 4,
+          "energy_cost": 9,
+          "suggest_cp": 180877,
+          "star_conditions": [
+            "关卡通关",
+            "全员存活",
+            "在 60 秒内通关"
+          ]
+        },
+        {
+          "section_no": 5,
+          "energy_cost": 9,
+          "suggest_cp": 167870,
+          "star_conditions": [
+            "关卡通关",
+            "全员存活",
+            "在 60 秒内通关"
+          ]
+        },
+        {
+          "section_no": 6,
+          "energy_cost": 9,
+          "suggest_cp": 199299,
+          "star_conditions": [
+            "关卡通关",
+            "全员存活",
+            "完成 2 次追击"
+          ]
+        }
+      ]
+    },
+    {
+      "area_id": 101000027,
+      "part": "part1",
+      "chapter_no": 5,
+      "sub_no": 3,
+      "code": "5-3",
+      "title": "梦幻岛上的捉迷藏",
+      "display_name": "第一部 5-3 梦幻岛上的捉迷藏",
+      "unlock_lv": 30,
+      "stage_count": 6,
+      "star_chests": [
+        6,
+        12,
+        18
+      ],
+      "stages": [
+        {
+          "section_no": 1,
+          "energy_cost": 9,
+          "suggest_cp": 170878,
+          "star_conditions": [
+            "关卡通关",
+            "全员存活",
+            "在 60 秒内通关"
+          ]
+        },
+        {
+          "section_no": 2,
+          "energy_cost": 9,
+          "suggest_cp": 192264,
+          "star_conditions": [
+            "关卡通关",
+            "全员存活",
+            "在 60 秒内通关"
+          ]
+        },
+        {
+          "section_no": 3,
+          "energy_cost": 9,
+          "suggest_cp": 159082,
+          "star_conditions": [
+            "关卡通关",
+            "全员存活",
+            "在 60 秒内通关"
+          ]
+        },
+        {
+          "section_no": 4,
+          "energy_cost": 9,
+          "suggest_cp": 180582,
+          "star_conditions": [
+            "关卡通关",
+            "全员存活",
+            "在 60 秒内通关"
+          ]
+        },
+        {
+          "section_no": 5,
+          "energy_cost": 9,
+          "suggest_cp": 170878,
+          "star_conditions": [
+            "关卡通关",
+            "全员存活",
+            "在 60 秒内通关"
+          ]
+        },
+        {
+          "section_no": 6,
+          "energy_cost": 9,
+          "suggest_cp": 177408,
+          "star_conditions": [
+            "关卡通关",
+            "全员存活",
+            "完成 2 次中断"
+          ]
+        }
+      ]
+    },
+    {
+      "area_id": 101000028,
+      "part": "part1",
+      "chapter_no": 5,
+      "sub_no": 4,
+      "code": "5-4",
+      "title": "绿荫下的虚与实",
+      "display_name": "第一部 5-4 绿荫下的虚与实",
+      "unlock_lv": 31,
+      "stage_count": 6,
+      "star_chests": [
+        6,
+        12,
+        18
+      ],
+      "stages": [
+        {
+          "section_no": 1,
+          "energy_cost": 9,
+          "suggest_cp": 766380,
+          "star_conditions": [
+            "关卡通关",
+            "全员存活",
+            "在 60 秒内通关"
+          ]
+        },
+        {
+          "section_no": 2,
+          "energy_cost": 9,
+          "suggest_cp": 1166820,
+          "star_conditions": [
+            "关卡通关",
+            "全员存活",
+            "在 60 秒内通关"
+          ]
+        },
+        {
+          "section_no": 3,
+          "energy_cost": 9,
+          "suggest_cp": 886098,
+          "star_conditions": [
+            "关卡通关",
+            "全员存活",
+            "在 60 秒内通关"
+          ]
+        },
+        {
+          "section_no": 4,
+          "energy_cost": 9,
+          "suggest_cp": 920628,
+          "star_conditions": [
+            "关卡通关",
+            "全员存活",
+            "在 60 秒内通关"
+          ]
+        },
+        {
+          "section_no": 5,
+          "energy_cost": 9,
+          "suggest_cp": 820779,
+          "star_conditions": [
+            "关卡通关",
+            "全员存活",
+            "在 60 秒内通关"
+          ]
+        },
+        {
+          "section_no": 6,
+          "energy_cost": 9,
+          "suggest_cp": 939267,
+          "star_conditions": [
+            "关卡通关",
+            "全员存活",
+            "完成 2 次中断"
+          ]
+        }
+      ]
+    },
+    {
+      "area_id": 101000029,
+      "part": "part1",
+      "chapter_no": 5,
+      "sub_no": 5,
+      "code": "5-5",
+      "title": "永生的代价",
+      "display_name": "第一部 5-5 永生的代价",
+      "unlock_lv": 32,
+      "stage_count": 6,
+      "star_chests": [
+        6,
+        12,
+        18
+      ],
+      "stages": [
+        {
+          "section_no": 1,
+          "energy_cost": 9,
+          "suggest_cp": 756424,
+          "star_conditions": [
+            "关卡通关",
+            "全员存活",
+            "在 60 秒内通关"
+          ]
+        },
+        {
+          "section_no": 2,
+          "energy_cost": 9,
+          "suggest_cp": 1080879,
+          "star_conditions": [
+            "关卡通关",
+            "全员存活",
+            "在 60 秒内通关"
+          ]
+        },
+        {
+          "section_no": 3,
+          "energy_cost": 9,
+          "suggest_cp": 820558,
+          "star_conditions": [
+            "关卡通关",
+            "全员存活",
+            "在 60 秒内通关"
+          ]
+        },
+        {
+          "section_no": 4,
+          "energy_cost": 9,
+          "suggest_cp": 946500,
+          "star_conditions": [
+            "关卡通关",
+            "全员存活",
+            "在 60 秒内通关"
+          ]
+        },
+        {
+          "section_no": 5,
+          "energy_cost": 9,
+          "suggest_cp": 859001,
+          "star_conditions": [
+            "关卡通关",
+            "全员存活",
+            "在 60 秒内通关"
+          ]
+        },
+        {
+          "section_no": 6,
+          "energy_cost": 9,
+          "suggest_cp": 1134832,
+          "star_conditions": [
+            "关卡通关",
+            "全员存活",
+            "完成 2 次追击"
+          ]
+        }
+      ]
+    },
+    {
+      "area_id": 101000030,
+      "part": "part1",
+      "chapter_no": 5,
+      "sub_no": 6,
+      "code": "5-6",
+      "title": "海盗飞行",
+      "display_name": "第一部 5-6 海盗飞行",
+      "unlock_lv": 33,
+      "stage_count": 6,
+      "star_chests": [
+        6,
+        12,
+        18
+      ],
+      "stages": [
+        {
+          "section_no": 1,
+          "energy_cost": 9,
+          "suggest_cp": 1050888,
+          "star_conditions": [
+            "关卡通关",
+            "全员存活",
+            "在 60 秒内通关"
+          ]
+        },
+        {
+          "section_no": 2,
+          "energy_cost": 9,
+          "suggest_cp": 1765286,
+          "star_conditions": [
+            "关卡通关",
+            "全员存活",
+            "在 60 秒内通关"
+          ]
+        },
+        {
+          "section_no": 3,
+          "energy_cost": 9,
+          "suggest_cp": 1250684,
+          "star_conditions": [
+            "关卡通关",
+            "全员存活",
+            "在 60 秒内通关"
+          ]
+        },
+        {
+          "section_no": 4,
+          "energy_cost": 9,
+          "suggest_cp": 1772597,
+          "star_conditions": [
+            "关卡通关",
+            "全员存活",
+            "在 60 秒内通关"
+          ]
+        },
+        {
+          "section_no": 5,
+          "energy_cost": 9,
+          "suggest_cp": 1248690,
+          "star_conditions": [
+            "关卡通关",
+            "全员存活",
+            "在 60 秒内通关"
+          ]
+        },
+        {
+          "section_no": 6,
+          "energy_cost": 9,
+          "suggest_cp": 1825329,
+          "star_conditions": [
+            "关卡通关",
+            "全员存活",
+            "完成 2 次追击"
+          ]
+        }
+      ]
+    },
+    {
+      "area_id": 101000031,
+      "part": "part1",
+      "chapter_no": 6,
+      "sub_no": 1,
+      "code": "6-1",
+      "title": "一心向神的巫女",
+      "display_name": "第一部 6-1 一心向神的巫女",
+      "unlock_lv": 34,
+      "stage_count": 6,
+      "star_chests": [
+        6,
+        12,
+        18
+      ],
+      "stages": [
+        {
+          "section_no": 1,
+          "energy_cost": 12,
+          "suggest_cp": 1277235,
+          "star_conditions": [
+            "关卡通关",
+            "全员存活",
+            "在 60 秒内通关"
+          ]
+        },
+        {
+          "section_no": 2,
+          "energy_cost": 12,
+          "suggest_cp": 1533835,
+          "star_conditions": [
+            "关卡通关",
+            "全员存活",
+            "在 60 秒内通关"
+          ]
+        },
+        {
+          "section_no": 3,
+          "energy_cost": 12,
+          "suggest_cp": 1396852,
+          "star_conditions": [
+            "关卡通关",
+            "全员存活",
+            "在 60 秒内通关"
+          ]
+        },
+        {
+          "section_no": 4,
+          "energy_cost": 12,
+          "suggest_cp": 1273461,
+          "star_conditions": [
+            "关卡通关",
+            "全员存活",
+            "在 60 秒内通关"
+          ]
+        },
+        {
+          "section_no": 5,
+          "energy_cost": 12,
+          "suggest_cp": 1200912,
+          "star_conditions": [
+            "关卡通关",
+            "全员存活",
+            "在 60 秒内通关"
+          ]
+        },
+        {
+          "section_no": 6,
+          "energy_cost": 12,
+          "suggest_cp": 1848922,
+          "star_conditions": [
+            "关卡通关",
+            "全员存活",
+            "完成 2 次追击"
+          ]
+        }
+      ]
+    },
+    {
+      "area_id": 101000032,
+      "part": "part1",
+      "chapter_no": 6,
+      "sub_no": 2,
+      "code": "6-2",
+      "title": "天神的异状",
+      "display_name": "第一部 6-2 天神的异状",
+      "unlock_lv": 35,
+      "stage_count": 6,
+      "star_chests": [
+        6,
+        12,
+        18
+      ],
+      "stages": [
+        {
+          "section_no": 1,
+          "energy_cost": 12,
+          "suggest_cp": 1284176,
+          "star_conditions": [
+            "关卡通关",
+            "全员存活",
+            "在 60 秒内通关"
+          ]
+        },
+        {
+          "section_no": 2,
+          "energy_cost": 12,
+          "suggest_cp": 1604309,
+          "star_conditions": [
+            "关卡通关",
+            "全员存活",
+            "在 60 秒内通关"
+          ]
+        },
+        {
+          "section_no": 3,
+          "energy_cost": 12,
+          "suggest_cp": 1796843,
+          "star_conditions": [
+            "关卡通关",
+            "全员存活",
+            "在 60 秒内通关"
+          ]
+        },
+        {
+          "section_no": 4,
+          "energy_cost": 12,
+          "suggest_cp": 2015515,
+          "star_conditions": [
+            "关卡通关",
+            "全员存活",
+            "在 60 秒内通关"
+          ]
+        },
+        {
+          "section_no": 5,
+          "energy_cost": 12,
+          "suggest_cp": 1890841,
+          "star_conditions": [
+            "关卡通关",
+            "全员存活",
+            "在 60 秒内通关"
+          ]
+        },
+        {
+          "section_no": 6,
+          "energy_cost": 12,
+          "suggest_cp": 2706577,
+          "star_conditions": [
+            "关卡通关",
+            "全员存活",
+            "完成 2 次追击"
+          ]
+        }
+      ]
+    },
+    {
+      "area_id": 101000033,
+      "part": "part1",
+      "chapter_no": 6,
+      "sub_no": 3,
+      "code": "6-3",
+      "title": "抉择与奇迹",
+      "display_name": "第一部 6-3 抉择与奇迹",
+      "unlock_lv": 36,
+      "stage_count": 6,
+      "star_chests": [
+        6,
+        12,
+        18
+      ],
+      "stages": [
+        {
+          "section_no": 1,
+          "energy_cost": 12,
+          "suggest_cp": 1342054,
+          "star_conditions": [
+            "关卡通关",
+            "全员存活",
+            "在 60 秒内通关"
+          ]
+        },
+        {
+          "section_no": 2,
+          "energy_cost": 12,
+          "suggest_cp": 1549795,
+          "star_conditions": [
+            "关卡通关",
+            "全员存活",
+            "在 60 秒内通关"
+          ]
+        },
+        {
+          "section_no": 3,
+          "energy_cost": 12,
+          "suggest_cp": 976910,
+          "star_conditions": [
+            "关卡通关",
+            "全员存活",
+            "在 60 秒内通关"
+          ]
+        },
+        {
+          "section_no": 4,
+          "energy_cost": 12,
+          "suggest_cp": 2015515,
+          "star_conditions": [
+            "关卡通关",
+            "全员存活",
+            "在 60 秒内通关"
+          ]
+        },
+        {
+          "section_no": 5,
+          "energy_cost": 12,
+          "suggest_cp": 1991565,
+          "star_conditions": [
+            "关卡通关",
+            "全员存活",
+            "在 60 秒内通关"
+          ]
+        },
+        {
+          "section_no": 6,
+          "energy_cost": 12,
+          "suggest_cp": 2001711,
+          "star_conditions": [
+            "关卡通关",
+            "全员存活",
+            "完成 2 次中断"
+          ]
+        }
+      ]
+    },
+    {
+      "area_id": 101000034,
+      "part": "part1",
+      "chapter_no": 6,
+      "sub_no": 4,
+      "code": "6-4",
+      "title": "百鬼夜行",
+      "display_name": "第一部 6-4 百鬼夜行",
+      "unlock_lv": 37,
+      "stage_count": 6,
+      "star_chests": [
+        6,
+        12,
+        18
+      ],
+      "stages": [
+        {
+          "section_no": 1,
+          "energy_cost": 12,
+          "suggest_cp": 3826858,
+          "star_conditions": [
+            "关卡通关",
+            "全员存活",
+            "在 60 秒内通关"
+          ]
+        },
+        {
+          "section_no": 2,
+          "energy_cost": 12,
+          "suggest_cp": 6104555,
+          "star_conditions": [
+            "关卡通关",
+            "全员存活",
+            "在 60 秒内通关"
+          ]
+        },
+        {
+          "section_no": 3,
+          "energy_cost": 12,
+          "suggest_cp": 3723913,
+          "star_conditions": [
+            "关卡通关",
+            "全员存活",
+            "在 60 秒内通关"
+          ]
+        },
+        {
+          "section_no": 4,
+          "energy_cost": 12,
+          "suggest_cp": 4289820,
+          "star_conditions": [
+            "关卡通关",
+            "全员存活",
+            "在 60 秒内通关"
+          ]
+        },
+        {
+          "section_no": 5,
+          "energy_cost": 12,
+          "suggest_cp": 2762221,
+          "star_conditions": [
+            "关卡通关",
+            "全员存活",
+            "在 60 秒内通关"
+          ]
+        },
+        {
+          "section_no": 6,
+          "energy_cost": 12,
+          "suggest_cp": 5876503,
+          "star_conditions": [
+            "关卡通关",
+            "全员存活",
+            "完成 2 次中断"
+          ]
+        }
+      ]
+    },
+    {
+      "area_id": 101000035,
+      "part": "part1",
+      "chapter_no": 6,
+      "sub_no": 5,
+      "code": "6-5",
+      "title": "灭世之灾",
+      "display_name": "第一部 6-5 灭世之灾",
+      "unlock_lv": 38,
+      "stage_count": 6,
+      "star_chests": [
+        6,
+        12,
+        18
+      ],
+      "stages": [
+        {
+          "section_no": 1,
+          "energy_cost": 12,
+          "suggest_cp": 3863080,
+          "star_conditions": [
+            "关卡通关",
+            "全员存活",
+            "在 60 秒内通关"
+          ]
+        },
+        {
+          "section_no": 2,
+          "energy_cost": 12,
+          "suggest_cp": 4976059,
+          "star_conditions": [
+            "关卡通关",
+            "全员存活",
+            "在 60 秒内通关"
+          ]
+        },
+        {
+          "section_no": 3,
+          "energy_cost": 12,
+          "suggest_cp": 3993728,
+          "star_conditions": [
+            "关卡通关",
+            "全员存活",
+            "在 60 秒内通关"
+          ]
+        },
+        {
+          "section_no": 4,
+          "energy_cost": 12,
+          "suggest_cp": 5780995,
+          "star_conditions": [
+            "关卡通关",
+            "全员存活",
+            "在 60 秒内通关"
+          ]
+        },
+        {
+          "section_no": 5,
+          "energy_cost": 12,
+          "suggest_cp": 4005027,
+          "star_conditions": [
+            "关卡通关",
+            "全员存活",
+            "在 60 秒内通关"
+          ]
+        },
+        {
+          "section_no": 6,
+          "energy_cost": 12,
+          "suggest_cp": 5602819,
+          "star_conditions": [
+            "关卡通关",
+            "全员存活",
+            "完成 2 次追击"
+          ]
+        }
+      ]
+    },
+    {
+      "area_id": 101000036,
+      "part": "part1",
+      "chapter_no": 6,
+      "sub_no": 6,
+      "code": "6-6",
+      "title": "封印的背影与释放的情感",
+      "display_name": "第一部 6-6 封印的背影与释放的情感",
+      "unlock_lv": 39,
+      "stage_count": 6,
+      "star_chests": [
+        6,
+        12,
+        18
+      ],
+      "stages": [
+        {
+          "section_no": 1,
+          "energy_cost": 12,
+          "suggest_cp": 3975792,
+          "star_conditions": [
+            "关卡通关",
+            "全员存活",
+            "在 60 秒内通关"
+          ]
+        },
+        {
+          "section_no": 2,
+          "energy_cost": 12,
+          "suggest_cp": 6368521,
+          "star_conditions": [
+            "关卡通关",
+            "全员存活",
+            "在 60 秒内通关"
+          ]
+        },
+        {
+          "section_no": 3,
+          "energy_cost": 12,
+          "suggest_cp": 5078563,
+          "star_conditions": [
+            "关卡通关",
+            "全员存活",
+            "在 60 秒内通关"
+          ]
+        },
+        {
+          "section_no": 4,
+          "energy_cost": 12,
+          "suggest_cp": 6016664,
+          "star_conditions": [
+            "关卡通关",
+            "全员存活",
+            "在 60 秒内通关"
+          ]
+        },
+        {
+          "section_no": 5,
+          "energy_cost": 12,
+          "suggest_cp": 4573450,
+          "star_conditions": [
+            "关卡通关",
+            "全员存活",
+            "在 60 秒内通关"
+          ]
+        },
+        {
+          "section_no": 6,
+          "energy_cost": 12,
+          "suggest_cp": 6130394,
+          "star_conditions": [
+            "关卡通关",
+            "全员存活",
+            "完成 2 次追击"
+          ]
+        }
+      ]
+    },
+    {
+      "area_id": 101000037,
+      "part": "part1",
+      "chapter_no": 7,
+      "sub_no": 1,
+      "code": "7-1",
+      "title": "沙漠的款待",
+      "display_name": "第一部 7-1 沙漠的款待",
+      "unlock_lv": 40,
+      "stage_count": 6,
+      "star_chests": [
+        6,
+        12,
+        18
+      ],
+      "stages": [
+        {
+          "section_no": 1,
+          "energy_cost": 12,
+          "suggest_cp": 3503217,
+          "star_conditions": [
+            "关卡通关",
+            "全员存活",
+            "在 60 秒内通关"
+          ]
+        },
+        {
+          "section_no": 2,
+          "energy_cost": 12,
+          "suggest_cp": 6810289,
+          "star_conditions": [
+            "关卡通关",
+            "全员存活",
+            "在 60 秒内通关"
+          ]
+        },
+        {
+          "section_no": 3,
+          "energy_cost": 12,
+          "suggest_cp": 4382578,
+          "star_conditions": [
+            "关卡通关",
+            "全员存活",
+            "在 60 秒内通关"
+          ]
+        },
+        {
+          "section_no": 4,
+          "energy_cost": 12,
+          "suggest_cp": 6571219,
+          "star_conditions": [
+            "关卡通关",
+            "全员存活",
+            "在 60 秒内通关"
+          ]
+        },
+        {
+          "section_no": 5,
+          "energy_cost": 12,
+          "suggest_cp": 5406703,
+          "star_conditions": [
+            "关卡通关",
+            "全员存活",
+            "在 60 秒内通关"
+          ]
+        },
+        {
+          "section_no": 6,
+          "energy_cost": 12,
+          "suggest_cp": 5220471,
+          "star_conditions": [
+            "关卡通关",
+            "全员存活",
+            "完成 2 次追击"
+          ]
+        }
+      ]
+    },
+    {
+      "area_id": 101000038,
+      "part": "part1",
+      "chapter_no": 7,
+      "sub_no": 2,
+      "code": "7-2",
+      "title": "第零天灾",
+      "display_name": "第一部 7-2 第零天灾",
+      "unlock_lv": 41,
+      "stage_count": 6,
+      "star_chests": [
+        6,
+        12,
+        18
+      ],
+      "stages": [
+        {
+          "section_no": 1,
+          "energy_cost": 12,
+          "suggest_cp": 4759470,
+          "star_conditions": [
+            "关卡通关",
+            "全员存活",
+            "在 60 秒内通关"
+          ]
+        },
+        {
+          "section_no": 2,
+          "energy_cost": 12,
+          "suggest_cp": 7096608,
+          "star_conditions": [
+            "关卡通关",
+            "全员存活",
+            "在 60 秒内通关"
+          ]
+        },
+        {
+          "section_no": 3,
+          "energy_cost": 12,
+          "suggest_cp": 5651954,
+          "star_conditions": [
+            "关卡通关",
+            "全员存活",
+            "在 60 秒内通关"
+          ]
+        },
+        {
+          "section_no": 4,
+          "energy_cost": 12,
+          "suggest_cp": 6142294,
+          "star_conditions": [
+            "关卡通关",
+            "全员存活",
+            "在 60 秒内通关"
+          ]
+        },
+        {
+          "section_no": 5,
+          "energy_cost": 12,
+          "suggest_cp": 4858557,
+          "star_conditions": [
+            "关卡通关",
+            "全员存活",
+            "在 60 秒内通关"
+          ]
+        },
+        {
+          "section_no": 6,
+          "energy_cost": 12,
+          "suggest_cp": 3912111,
+          "star_conditions": [
+            "关卡通关",
+            "全员存活",
+            "完成 2 次追击"
+          ]
+        }
+      ]
+    },
+    {
+      "area_id": 101000039,
+      "part": "part1",
+      "chapter_no": 7,
+      "sub_no": 3,
+      "code": "7-3",
+      "title": "审判之时",
+      "display_name": "第一部 7-3 审判之时",
+      "unlock_lv": 42,
+      "stage_count": 6,
+      "star_chests": [
+        6,
+        12,
+        18
+      ],
+      "stages": [
+        {
+          "section_no": 1,
+          "energy_cost": 12,
+          "suggest_cp": 4554305,
+          "star_conditions": [
+            "关卡通关",
+            "全员存活",
+            "在 60 秒内通关"
+          ]
+        },
+        {
+          "section_no": 2,
+          "energy_cost": 12,
+          "suggest_cp": 4897042,
+          "star_conditions": [
+            "关卡通关",
+            "全员存活",
+            "在 60 秒内通关"
+          ]
+        },
+        {
+          "section_no": 3,
+          "energy_cost": 12,
+          "suggest_cp": 5348134,
+          "star_conditions": [
+            "关卡通关",
+            "全员存活",
+            "在 60 秒内通关"
+          ]
+        },
+        {
+          "section_no": 4,
+          "energy_cost": 12,
+          "suggest_cp": 6142294,
+          "star_conditions": [
+            "关卡通关",
+            "全员存活",
+            "在 60 秒内通关"
+          ]
+        },
+        {
+          "section_no": 5,
+          "energy_cost": 12,
+          "suggest_cp": 3364916,
+          "star_conditions": [
+            "关卡通关",
+            "全员存活",
+            "在 60 秒内通关"
+          ]
+        },
+        {
+          "section_no": 6,
+          "energy_cost": 12,
+          "suggest_cp": 4761249,
+          "star_conditions": [
+            "关卡通关",
+            "全员存活",
+            "完成 2 次中断"
+          ]
+        }
+      ]
+    },
+    {
+      "area_id": 101000040,
+      "part": "part1",
+      "chapter_no": 7,
+      "sub_no": 4,
+      "code": "7-4",
+      "title": "爱与真实的天秤",
+      "display_name": "第一部 7-4 爱与真实的天秤",
+      "unlock_lv": 43,
+      "stage_count": 6,
+      "star_chests": [
+        6,
+        12,
+        18
+      ],
+      "stages": [
+        {
+          "section_no": 1,
+          "energy_cost": 12,
+          "suggest_cp": 4950283,
+          "star_conditions": [
+            "关卡通关",
+            "全员存活",
+            "在 60 秒内通关"
+          ]
+        },
+        {
+          "section_no": 2,
+          "energy_cost": 12,
+          "suggest_cp": 7390531,
+          "star_conditions": [
+            "关卡通关",
+            "全员存活",
+            "在 60 秒内通关"
+          ]
+        },
+        {
+          "section_no": 3,
+          "energy_cost": 12,
+          "suggest_cp": 5492228,
+          "star_conditions": [
+            "关卡通关",
+            "全员存活",
+            "在 60 秒内通关"
+          ]
+        },
+        {
+          "section_no": 4,
+          "energy_cost": 12,
+          "suggest_cp": 7131470,
+          "star_conditions": [
+            "关卡通关",
+            "全员存活",
+            "在 60 秒内通关"
+          ]
+        },
+        {
+          "section_no": 5,
+          "energy_cost": 12,
+          "suggest_cp": 4677593,
+          "star_conditions": [
+            "关卡通关",
+            "全员存活",
+            "在 60 秒内通关"
+          ]
+        },
+        {
+          "section_no": 6,
+          "energy_cost": 12,
+          "suggest_cp": 6070264,
+          "star_conditions": [
+            "关卡通关",
+            "全员存活",
+            "完成 2 次中断"
+          ]
+        }
+      ]
+    },
+    {
+      "area_id": 101000041,
+      "part": "part1",
+      "chapter_no": 7,
+      "sub_no": 5,
+      "code": "7-5",
+      "title": "死者之王",
+      "display_name": "第一部 7-5 死者之王",
+      "unlock_lv": 44,
+      "stage_count": 6,
+      "star_chests": [
+        6,
+        12,
+        18
+      ],
+      "stages": [
+        {
+          "section_no": 1,
+          "energy_cost": 12,
+          "suggest_cp": 4950283,
+          "star_conditions": [
+            "关卡通关",
+            "全员存活",
+            "在 60 秒内通关"
+          ]
+        },
+        {
+          "section_no": 2,
+          "energy_cost": 12,
+          "suggest_cp": 5683980,
+          "star_conditions": [
+            "关卡通关",
+            "全员存活",
+            "在 60 秒内通关"
+          ]
+        },
+        {
+          "section_no": 3,
+          "energy_cost": 12,
+          "suggest_cp": 4521488,
+          "star_conditions": [
+            "关卡通关",
+            "全员存活",
+            "在 60 秒内通关"
+          ]
+        },
+        {
+          "section_no": 4,
+          "energy_cost": 12,
+          "suggest_cp": 6396742,
+          "star_conditions": [
+            "关卡通关",
+            "全员存活",
+            "在 60 秒内通关"
+          ]
+        },
+        {
+          "section_no": 5,
+          "energy_cost": 12,
+          "suggest_cp": 4543558,
+          "star_conditions": [
+            "关卡通关",
+            "全员存活",
+            "在 60 秒内通关"
+          ]
+        },
+        {
+          "section_no": 6,
+          "energy_cost": 12,
+          "suggest_cp": 4954776,
+          "star_conditions": [
+            "关卡通关",
+            "全员存活",
+            "完成 2 次追击"
+          ]
+        }
+      ]
+    },
+    {
+      "area_id": 101000042,
+      "part": "part1",
+      "chapter_no": 7,
+      "sub_no": 6,
+      "code": "7-6",
+      "title": "三方混战",
+      "display_name": "第一部 7-6 三方混战",
+      "unlock_lv": 45,
+      "stage_count": 6,
+      "star_chests": [
+        6,
+        12,
+        18
+      ],
+      "stages": [
+        {
+          "section_no": 1,
+          "energy_cost": 12,
+          "suggest_cp": 4870845,
+          "star_conditions": [
+            "关卡通关",
+            "全员存活",
+            "在 60 秒内通关"
+          ]
+        },
+        {
+          "section_no": 2,
+          "energy_cost": 12,
+          "suggest_cp": 6159388,
+          "star_conditions": [
+            "关卡通关",
+            "全员存活",
+            "在 60 秒内通关"
+          ]
+        },
+        {
+          "section_no": 3,
+          "energy_cost": 12,
+          "suggest_cp": 4955642,
+          "star_conditions": [
+            "关卡通关",
+            "全员存活",
+            "在 60 秒内通关"
+          ]
+        },
+        {
+          "section_no": 4,
+          "energy_cost": 12,
+          "suggest_cp": 6657789,
+          "star_conditions": [
+            "关卡通关",
+            "全员存活",
+            "在 60 秒内通关"
+          ]
+        },
+        {
+          "section_no": 5,
+          "energy_cost": 12,
+          "suggest_cp": 4259137,
+          "star_conditions": [
+            "关卡通关",
+            "全员存活",
+            "在 60 秒内通关"
+          ]
+        },
+        {
+          "section_no": 6,
+          "energy_cost": 12,
+          "suggest_cp": 6321851,
+          "star_conditions": [
+            "关卡通关",
+            "全员存活",
+            "完成 2 次追击"
+          ]
+        }
+      ]
+    },
+    {
+      "area_id": 101000043,
+      "part": "part1",
+      "chapter_no": 8,
+      "sub_no": 1,
+      "code": "8-1",
+      "title": "善良的「坏魔女」",
+      "display_name": "第一部 8-1 善良的「坏魔女」",
+      "unlock_lv": 50,
+      "stage_count": 6,
+      "star_chests": [
+        6,
+        12,
+        18
+      ],
+      "stages": [
+        {
+          "section_no": 1,
+          "energy_cost": 12,
+          "suggest_cp": 3503217,
+          "star_conditions": [
+            "关卡通关",
+            "全员存活",
+            "在 120 秒内通关"
+          ]
+        },
+        {
+          "section_no": 2,
+          "energy_cost": 12,
+          "suggest_cp": 6810289,
+          "star_conditions": [
+            "关卡通关",
+            "全员存活",
+            "在 120 秒内通关"
+          ]
+        },
+        {
+          "section_no": 3,
+          "energy_cost": 12,
+          "suggest_cp": 4382578,
+          "star_conditions": [
+            "关卡通关",
+            "全员存活",
+            "在 120 秒内通关"
+          ]
+        },
+        {
+          "section_no": 4,
+          "energy_cost": 12,
+          "suggest_cp": 6571219,
+          "star_conditions": [
+            "关卡通关",
+            "全员存活",
+            "在 120 秒内通关"
+          ]
+        },
+        {
+          "section_no": 5,
+          "energy_cost": 12,
+          "suggest_cp": 5406703,
+          "star_conditions": [
+            "关卡通关",
+            "全员存活",
+            "在 120 秒内通关"
+          ]
+        },
+        {
+          "section_no": 6,
+          "energy_cost": 12,
+          "suggest_cp": 5220471,
+          "star_conditions": [
+            "关卡通关",
+            "全员存活",
+            "完成 2 次追击"
+          ]
+        }
+      ]
+    },
+    {
+      "area_id": 101000044,
+      "part": "part1",
+      "chapter_no": 8,
+      "sub_no": 2,
+      "code": "8-2",
+      "title": "直面第零天灾",
+      "display_name": "第一部 8-2 直面第零天灾",
+      "unlock_lv": 50,
+      "stage_count": 6,
+      "star_chests": [
+        6,
+        12,
+        18
+      ],
+      "stages": [
+        {
+          "section_no": 1,
+          "energy_cost": 12,
+          "suggest_cp": 4759470,
+          "star_conditions": [
+            "关卡通关",
+            "全员存活",
+            "在 120 秒内通关"
+          ]
+        },
+        {
+          "section_no": 2,
+          "energy_cost": 12,
+          "suggest_cp": 7096608,
+          "star_conditions": [
+            "关卡通关",
+            "全员存活",
+            "在 120 秒内通关"
+          ]
+        },
+        {
+          "section_no": 3,
+          "energy_cost": 12,
+          "suggest_cp": 5651954,
+          "star_conditions": [
+            "关卡通关",
+            "全员存活",
+            "在 120 秒内通关"
+          ]
+        },
+        {
+          "section_no": 4,
+          "energy_cost": 12,
+          "suggest_cp": 6142294,
+          "star_conditions": [
+            "关卡通关",
+            "全员存活",
+            "在 120 秒内通关"
+          ]
+        },
+        {
+          "section_no": 5,
+          "energy_cost": 12,
+          "suggest_cp": 4858557,
+          "star_conditions": [
+            "关卡通关",
+            "全员存活",
+            "在 120 秒内通关"
+          ]
+        },
+        {
+          "section_no": 6,
+          "energy_cost": 12,
+          "suggest_cp": 3912111,
+          "star_conditions": [
+            "关卡通关",
+            "全员存活",
+            "完成 2 次追击"
+          ]
+        }
+      ]
+    },
+    {
+      "area_id": 101000045,
+      "part": "part1",
+      "chapter_no": 8,
+      "sub_no": 3,
+      "code": "8-3",
+      "title": "魔女的款待（I）",
+      "display_name": "第一部 8-3 魔女的款待（I）",
+      "unlock_lv": 50,
+      "stage_count": 6,
+      "star_chests": [
+        6,
+        12,
+        18
+      ],
+      "stages": [
+        {
+          "section_no": 1,
+          "energy_cost": 12,
+          "suggest_cp": 4554305,
+          "star_conditions": [
+            "关卡通关",
+            "全员存活",
+            "在 120 秒内通关"
+          ]
+        },
+        {
+          "section_no": 2,
+          "energy_cost": 12,
+          "suggest_cp": 4897042,
+          "star_conditions": [
+            "关卡通关",
+            "全员存活",
+            "在 120 秒内通关"
+          ]
+        },
+        {
+          "section_no": 3,
+          "energy_cost": 12,
+          "suggest_cp": 5348134,
+          "star_conditions": [
+            "关卡通关",
+            "全员存活",
+            "在 120 秒内通关"
+          ]
+        },
+        {
+          "section_no": 4,
+          "energy_cost": 12,
+          "suggest_cp": 6142294,
+          "star_conditions": [
+            "关卡通关",
+            "全员存活",
+            "在 120 秒内通关"
+          ]
+        },
+        {
+          "section_no": 5,
+          "energy_cost": 12,
+          "suggest_cp": 3364916,
+          "star_conditions": [
+            "关卡通关",
+            "全员存活",
+            "在 120 秒内通关"
+          ]
+        },
+        {
+          "section_no": 6,
+          "energy_cost": 12,
+          "suggest_cp": 4761249,
+          "star_conditions": [
+            "关卡通关",
+            "全员存活",
+            "完成 2 次中断"
+          ]
+        }
+      ]
+    },
+    {
+      "area_id": 101000046,
+      "part": "part1",
+      "chapter_no": 8,
+      "sub_no": 4,
+      "code": "8-4",
+      "title": "魔女的款待（II）",
+      "display_name": "第一部 8-4 魔女的款待（II）",
+      "unlock_lv": 50,
+      "stage_count": 6,
+      "star_chests": [
+        6,
+        12,
+        18
+      ],
+      "stages": [
+        {
+          "section_no": 1,
+          "energy_cost": 12,
+          "suggest_cp": 4950283,
+          "star_conditions": [
+            "关卡通关",
+            "全员存活",
+            "在 120 秒内通关"
+          ]
+        },
+        {
+          "section_no": 2,
+          "energy_cost": 12,
+          "suggest_cp": 7390531,
+          "star_conditions": [
+            "关卡通关",
+            "全员存活",
+            "在 120 秒内通关"
+          ]
+        },
+        {
+          "section_no": 3,
+          "energy_cost": 12,
+          "suggest_cp": 5492228,
+          "star_conditions": [
+            "关卡通关",
+            "全员存活",
+            "在 120 秒内通关"
+          ]
+        },
+        {
+          "section_no": 4,
+          "energy_cost": 12,
+          "suggest_cp": 7131470,
+          "star_conditions": [
+            "关卡通关",
+            "全员存活",
+            "在 120 秒内通关"
+          ]
+        },
+        {
+          "section_no": 5,
+          "energy_cost": 12,
+          "suggest_cp": 4677593,
+          "star_conditions": [
+            "关卡通关",
+            "全员存活",
+            "在 120 秒内通关"
+          ]
+        },
+        {
+          "section_no": 6,
+          "energy_cost": 12,
+          "suggest_cp": 6070264,
+          "star_conditions": [
+            "关卡通关",
+            "全员存活",
+            "完成 2 次中断"
+          ]
+        }
+      ]
+    },
+    {
+      "area_id": 101000047,
+      "part": "part1",
+      "chapter_no": 8,
+      "sub_no": 5,
+      "code": "8-5",
+      "title": "最初觉醒的一百人",
+      "display_name": "第一部 8-5 最初觉醒的一百人",
+      "unlock_lv": 50,
+      "stage_count": 6,
+      "star_chests": [
+        6,
+        12,
+        18
+      ],
+      "stages": [
+        {
+          "section_no": 1,
+          "energy_cost": 12,
+          "suggest_cp": 4950283,
+          "star_conditions": [
+            "关卡通关",
+            "全员存活",
+            "在 120 秒内通关"
+          ]
+        },
+        {
+          "section_no": 2,
+          "energy_cost": 12,
+          "suggest_cp": 5683980,
+          "star_conditions": [
+            "关卡通关",
+            "全员存活",
+            "在 120 秒内通关"
+          ]
+        },
+        {
+          "section_no": 3,
+          "energy_cost": 12,
+          "suggest_cp": 4521488,
+          "star_conditions": [
+            "关卡通关",
+            "全员存活",
+            "在 120 秒内通关"
+          ]
+        },
+        {
+          "section_no": 4,
+          "energy_cost": 12,
+          "suggest_cp": 6396742,
+          "star_conditions": [
+            "关卡通关",
+            "全员存活",
+            "在 120 秒内通关"
+          ]
+        },
+        {
+          "section_no": 5,
+          "energy_cost": 12,
+          "suggest_cp": 4543558,
+          "star_conditions": [
+            "关卡通关",
+            "全员存活",
+            "在 120 秒内通关"
+          ]
+        },
+        {
+          "section_no": 6,
+          "energy_cost": 12,
+          "suggest_cp": 4954776,
+          "star_conditions": [
+            "关卡通关",
+            "全员存活",
+            "完成 2 次追击"
+          ]
+        }
+      ]
+    },
+    {
+      "area_id": 101000048,
+      "part": "part1",
+      "chapter_no": 8,
+      "sub_no": 6,
+      "code": "8-6",
+      "title": "黯淡无光",
+      "display_name": "第一部 8-6 黯淡无光",
+      "unlock_lv": 50,
+      "stage_count": 6,
+      "star_chests": [
+        6,
+        12,
+        18
+      ],
+      "stages": [
+        {
+          "section_no": 1,
+          "energy_cost": 12,
+          "suggest_cp": 4870845,
+          "star_conditions": [
+            "关卡通关",
+            "全员存活",
+            "在 120 秒内通关"
+          ]
+        },
+        {
+          "section_no": 2,
+          "energy_cost": 12,
+          "suggest_cp": 6159388,
+          "star_conditions": [
+            "关卡通关",
+            "全员存活",
+            "在 120 秒内通关"
+          ]
+        },
+        {
+          "section_no": 3,
+          "energy_cost": 12,
+          "suggest_cp": 4955642,
+          "star_conditions": [
+            "关卡通关",
+            "全员存活",
+            "在 120 秒内通关"
+          ]
+        },
+        {
+          "section_no": 4,
+          "energy_cost": 12,
+          "suggest_cp": 6657789,
+          "star_conditions": [
+            "关卡通关",
+            "全员存活",
+            "在 120 秒内通关"
+          ]
+        },
+        {
+          "section_no": 5,
+          "energy_cost": 12,
+          "suggest_cp": 4259137,
+          "star_conditions": [
+            "关卡通关",
+            "全员存活",
+            "在 120 秒内通关"
+          ]
+        },
+        {
+          "section_no": 6,
+          "energy_cost": 12,
+          "suggest_cp": 6321851,
+          "star_conditions": [
+            "关卡通关",
+            "全员存活",
+            "完成 2 次追击"
+          ]
+        }
+      ]
+    },
+    {
+      "area_id": 101000049,
+      "part": "part1",
+      "chapter_no": 9,
+      "sub_no": 1,
+      "code": "9-1",
+      "title": "新王即位",
+      "display_name": "第一部 9-1 新王即位",
+      "unlock_lv": 50,
+      "stage_count": 6,
+      "star_chests": [
+        6,
+        12,
+        18
+      ],
+      "stages": [
+        {
+          "section_no": 1,
+          "energy_cost": 15,
+          "suggest_cp": 3503217,
+          "star_conditions": [
+            "关卡通关",
+            "全员存活",
+            "在 120 秒内通关"
+          ]
+        },
+        {
+          "section_no": 2,
+          "energy_cost": 15,
+          "suggest_cp": 6810289,
+          "star_conditions": [
+            "关卡通关",
+            "全员存活",
+            "在 120 秒内通关"
+          ]
+        },
+        {
+          "section_no": 3,
+          "energy_cost": 15,
+          "suggest_cp": 4382578,
+          "star_conditions": [
+            "关卡通关",
+            "全员存活",
+            "在 120 秒内通关"
+          ]
+        },
+        {
+          "section_no": 4,
+          "energy_cost": 15,
+          "suggest_cp": 6571219,
+          "star_conditions": [
+            "关卡通关",
+            "全员存活",
+            "在 120 秒内通关"
+          ]
+        },
+        {
+          "section_no": 5,
+          "energy_cost": 15,
+          "suggest_cp": 5406703,
+          "star_conditions": [
+            "关卡通关",
+            "全员存活",
+            "在 120 秒内通关"
+          ]
+        },
+        {
+          "section_no": 6,
+          "energy_cost": 15,
+          "suggest_cp": 5220471,
+          "star_conditions": [
+            "关卡通关",
+            "全员存活",
+            "完成 2 次追击"
+          ]
+        }
+      ]
+    },
+    {
+      "area_id": 101000050,
+      "part": "part1",
+      "chapter_no": 9,
+      "sub_no": 2,
+      "code": "9-2",
+      "title": "吾即规则",
+      "display_name": "第一部 9-2 吾即规则",
+      "unlock_lv": 50,
+      "stage_count": 6,
+      "star_chests": [
+        6,
+        12,
+        18
+      ],
+      "stages": [
+        {
+          "section_no": 1,
+          "energy_cost": 15,
+          "suggest_cp": 4759470,
+          "star_conditions": [
+            "关卡通关",
+            "全员存活",
+            "在 120 秒内通关"
+          ]
+        },
+        {
+          "section_no": 2,
+          "energy_cost": 15,
+          "suggest_cp": 7096608,
+          "star_conditions": [
+            "关卡通关",
+            "全员存活",
+            "在 120 秒内通关"
+          ]
+        },
+        {
+          "section_no": 3,
+          "energy_cost": 15,
+          "suggest_cp": 5651954,
+          "star_conditions": [
+            "关卡通关",
+            "全员存活",
+            "在 120 秒内通关"
+          ]
+        },
+        {
+          "section_no": 4,
+          "energy_cost": 15,
+          "suggest_cp": 6142294,
+          "star_conditions": [
+            "关卡通关",
+            "全员存活",
+            "在 120 秒内通关"
+          ]
+        },
+        {
+          "section_no": 5,
+          "energy_cost": 15,
+          "suggest_cp": 4858557,
+          "star_conditions": [
+            "关卡通关",
+            "全员存活",
+            "在 120 秒内通关"
+          ]
+        },
+        {
+          "section_no": 6,
+          "energy_cost": 15,
+          "suggest_cp": 3912111,
+          "star_conditions": [
+            "关卡通关",
+            "全员存活",
+            "完成 2 次追击"
+          ]
+        }
+      ]
+    },
+    {
+      "area_id": 101000051,
+      "part": "part1",
+      "chapter_no": 9,
+      "sub_no": 3,
+      "code": "9-3",
+      "title": "埋藏的过去",
+      "display_name": "第一部 9-3 埋藏的过去",
+      "unlock_lv": 50,
+      "stage_count": 6,
+      "star_chests": [
+        6,
+        12,
+        18
+      ],
+      "stages": [
+        {
+          "section_no": 1,
+          "energy_cost": 15,
+          "suggest_cp": 4554305,
+          "star_conditions": [
+            "关卡通关",
+            "全员存活",
+            "在 120 秒内通关"
+          ]
+        },
+        {
+          "section_no": 2,
+          "energy_cost": 15,
+          "suggest_cp": 4897042,
+          "star_conditions": [
+            "关卡通关",
+            "全员存活",
+            "在 120 秒内通关"
+          ]
+        },
+        {
+          "section_no": 3,
+          "energy_cost": 15,
+          "suggest_cp": 5348134,
+          "star_conditions": [
+            "关卡通关",
+            "全员存活",
+            "在 120 秒内通关"
+          ]
+        },
+        {
+          "section_no": 4,
+          "energy_cost": 15,
+          "suggest_cp": 6142294,
+          "star_conditions": [
+            "关卡通关",
+            "全员存活",
+            "在 120 秒内通关"
+          ]
+        },
+        {
+          "section_no": 5,
+          "energy_cost": 15,
+          "suggest_cp": 3364916,
+          "star_conditions": [
+            "关卡通关",
+            "全员存活",
+            "在 120 秒内通关"
+          ]
+        },
+        {
+          "section_no": 6,
+          "energy_cost": 15,
+          "suggest_cp": 4761249,
+          "star_conditions": [
+            "关卡通关",
+            "全员存活",
+            "完成 2 次中断"
+          ]
+        }
+      ]
+    },
+    {
+      "area_id": 101000052,
+      "part": "part1",
+      "chapter_no": 9,
+      "sub_no": 4,
+      "code": "9-4",
+      "title": "礼物",
+      "display_name": "第一部 9-4 礼物",
+      "unlock_lv": 50,
+      "stage_count": 6,
+      "star_chests": [
+        6,
+        12,
+        18
+      ],
+      "stages": [
+        {
+          "section_no": 1,
+          "energy_cost": 15,
+          "suggest_cp": 4950283,
+          "star_conditions": [
+            "关卡通关",
+            "全员存活",
+            "在 120 秒内通关"
+          ]
+        },
+        {
+          "section_no": 2,
+          "energy_cost": 15,
+          "suggest_cp": 7390531,
+          "star_conditions": [
+            "关卡通关",
+            "全员存活",
+            "在 120 秒内通关"
+          ]
+        },
+        {
+          "section_no": 3,
+          "energy_cost": 15,
+          "suggest_cp": 5492228,
+          "star_conditions": [
+            "关卡通关",
+            "全员存活",
+            "在 120 秒内通关"
+          ]
+        },
+        {
+          "section_no": 4,
+          "energy_cost": 15,
+          "suggest_cp": 7131470,
+          "star_conditions": [
+            "关卡通关",
+            "全员存活",
+            "在 120 秒内通关"
+          ]
+        },
+        {
+          "section_no": 5,
+          "energy_cost": 15,
+          "suggest_cp": 4677593,
+          "star_conditions": [
+            "关卡通关",
+            "全员存活",
+            "在 120 秒内通关"
+          ]
+        },
+        {
+          "section_no": 6,
+          "energy_cost": 15,
+          "suggest_cp": 6070264,
+          "star_conditions": [
+            "关卡通关",
+            "全员存活",
+            "完成 2 次中断"
+          ]
+        }
+      ]
+    },
+    {
+      "area_id": 101000053,
+      "part": "part1",
+      "chapter_no": 9,
+      "sub_no": 5,
+      "code": "9-5",
+      "title": "铤而走险",
+      "display_name": "第一部 9-5 铤而走险",
+      "unlock_lv": 50,
+      "stage_count": 6,
+      "star_chests": [
+        6,
+        12,
+        18
+      ],
+      "stages": [
+        {
+          "section_no": 1,
+          "energy_cost": 15,
+          "suggest_cp": 4950283,
+          "star_conditions": [
+            "关卡通关",
+            "全员存活",
+            "在 120 秒内通关"
+          ]
+        },
+        {
+          "section_no": 2,
+          "energy_cost": 15,
+          "suggest_cp": 5683980,
+          "star_conditions": [
+            "关卡通关",
+            "全员存活",
+            "在 120 秒内通关"
+          ]
+        },
+        {
+          "section_no": 3,
+          "energy_cost": 15,
+          "suggest_cp": 4521488,
+          "star_conditions": [
+            "关卡通关",
+            "全员存活",
+            "在 120 秒内通关"
+          ]
+        },
+        {
+          "section_no": 4,
+          "energy_cost": 15,
+          "suggest_cp": 6396742,
+          "star_conditions": [
+            "关卡通关",
+            "全员存活",
+            "在 120 秒内通关"
+          ]
+        },
+        {
+          "section_no": 5,
+          "energy_cost": 15,
+          "suggest_cp": 4543558,
+          "star_conditions": [
+            "关卡通关",
+            "全员存活",
+            "在 120 秒内通关"
+          ]
+        },
+        {
+          "section_no": 6,
+          "energy_cost": 15,
+          "suggest_cp": 4954776,
+          "star_conditions": [
+            "关卡通关",
+            "全员存活",
+            "完成 2 次追击"
+          ]
+        }
+      ]
+    },
+    {
+      "area_id": 101000054,
+      "part": "part1",
+      "chapter_no": 9,
+      "sub_no": 6,
+      "code": "9-6",
+      "title": "不可逆的未来",
+      "display_name": "第一部 9-6 不可逆的未来",
+      "unlock_lv": 50,
+      "stage_count": 6,
+      "star_chests": [
+        6,
+        12,
+        18
+      ],
+      "stages": [
+        {
+          "section_no": 1,
+          "energy_cost": 15,
+          "suggest_cp": 4870845,
+          "star_conditions": [
+            "关卡通关",
+            "全员存活",
+            "在 120 秒内通关"
+          ]
+        },
+        {
+          "section_no": 2,
+          "energy_cost": 15,
+          "suggest_cp": 6159388,
+          "star_conditions": [
+            "关卡通关",
+            "全员存活",
+            "在 120 秒内通关"
+          ]
+        },
+        {
+          "section_no": 3,
+          "energy_cost": 15,
+          "suggest_cp": 4955642,
+          "star_conditions": [
+            "关卡通关",
+            "全员存活",
+            "在 120 秒内通关"
+          ]
+        },
+        {
+          "section_no": 4,
+          "energy_cost": 15,
+          "suggest_cp": 6657789,
+          "star_conditions": [
+            "关卡通关",
+            "全员存活",
+            "在 120 秒内通关"
+          ]
+        },
+        {
+          "section_no": 5,
+          "energy_cost": 15,
+          "suggest_cp": 4259137,
+          "star_conditions": [
+            "关卡通关",
+            "全员存活",
+            "在 120 秒内通关"
+          ]
+        },
+        {
+          "section_no": 6,
+          "energy_cost": 15,
+          "suggest_cp": 6321851,
+          "star_conditions": [
+            "关卡通关",
+            "全员存活",
+            "完成 2 次追击"
+          ]
+        }
+      ]
+    },
+    {
+      "area_id": 101000055,
+      "part": "part1",
+      "chapter_no": 10,
+      "sub_no": 1,
+      "code": "10-1",
+      "title": "平凡校园的波澜",
+      "display_name": "第一部 10-1 平凡校园的波澜",
+      "unlock_lv": 50,
+      "stage_count": 6,
+      "star_chests": [
+        6,
+        12,
+        18
+      ],
+      "stages": [
+        {
+          "section_no": 1,
+          "energy_cost": 15,
+          "suggest_cp": 3503217,
+          "star_conditions": [
+            "关卡通关",
+            "全员存活",
+            "在 120 秒内通关"
+          ]
+        },
+        {
+          "section_no": 2,
+          "energy_cost": 15,
+          "suggest_cp": 6810289,
+          "star_conditions": [
+            "关卡通关",
+            "全员存活",
+            "在 120 秒内通关"
+          ]
+        },
+        {
+          "section_no": 3,
+          "energy_cost": 15,
+          "suggest_cp": 4382578,
+          "star_conditions": [
+            "关卡通关",
+            "全员存活",
+            "在 120 秒内通关"
+          ]
+        },
+        {
+          "section_no": 4,
+          "energy_cost": 15,
+          "suggest_cp": 6571219,
+          "star_conditions": [
+            "关卡通关",
+            "全员存活",
+            "在 120 秒内通关"
+          ]
+        },
+        {
+          "section_no": 5,
+          "energy_cost": 15,
+          "suggest_cp": 5406703,
+          "star_conditions": [
+            "关卡通关",
+            "全员存活",
+            "在 120 秒内通关"
+          ]
+        },
+        {
+          "section_no": 6,
+          "energy_cost": 15,
+          "suggest_cp": 5220471,
+          "star_conditions": [
+            "关卡通关",
+            "全员存活",
+            "完成 3 次追击"
+          ]
+        }
+      ]
+    },
+    {
+      "area_id": 101000056,
+      "part": "part1",
+      "chapter_no": 10,
+      "sub_no": 2,
+      "code": "10-2",
+      "title": "地狱中的虚伪",
+      "display_name": "第一部 10-2 地狱中的虚伪",
+      "unlock_lv": 50,
+      "stage_count": 6,
+      "star_chests": [
+        6,
+        12,
+        18
+      ],
+      "stages": [
+        {
+          "section_no": 1,
+          "energy_cost": 15,
+          "suggest_cp": 4759470,
+          "star_conditions": [
+            "关卡通关",
+            "全员存活",
+            "在 120 秒内通关"
+          ]
+        },
+        {
+          "section_no": 2,
+          "energy_cost": 15,
+          "suggest_cp": 7096608,
+          "star_conditions": [
+            "关卡通关",
+            "全员存活",
+            "在 120 秒内通关"
+          ]
+        },
+        {
+          "section_no": 3,
+          "energy_cost": 15,
+          "suggest_cp": 5651954,
+          "star_conditions": [
+            "关卡通关",
+            "全员存活",
+            "在 120 秒内通关"
+          ]
+        },
+        {
+          "section_no": 4,
+          "energy_cost": 15,
+          "suggest_cp": 6142294,
+          "star_conditions": [
+            "关卡通关",
+            "全员存活",
+            "在 120 秒内通关"
+          ]
+        },
+        {
+          "section_no": 5,
+          "energy_cost": 15,
+          "suggest_cp": 4858557,
+          "star_conditions": [
+            "关卡通关",
+            "全员存活",
+            "在 120 秒内通关"
+          ]
+        },
+        {
+          "section_no": 6,
+          "energy_cost": 15,
+          "suggest_cp": 3912111,
+          "star_conditions": [
+            "关卡通关",
+            "全员存活",
+            "完成 3 次追击"
+          ]
+        }
+      ]
+    },
+    {
+      "area_id": 101000057,
+      "part": "part1",
+      "chapter_no": 10,
+      "sub_no": 3,
+      "code": "10-3",
+      "title": "白马城的终战",
+      "display_name": "第一部 10-3 白马城的终战",
+      "unlock_lv": 50,
+      "stage_count": 6,
+      "star_chests": [
+        6,
+        12,
+        18
+      ],
+      "stages": [
+        {
+          "section_no": 1,
+          "energy_cost": 15,
+          "suggest_cp": 4554305,
+          "star_conditions": [
+            "关卡通关",
+            "全员存活",
+            "在 120 秒内通关"
+          ]
+        },
+        {
+          "section_no": 2,
+          "energy_cost": 15,
+          "suggest_cp": 4897042,
+          "star_conditions": [
+            "关卡通关",
+            "全员存活",
+            "在 120 秒内通关"
+          ]
+        },
+        {
+          "section_no": 3,
+          "energy_cost": 15,
+          "suggest_cp": 5348134,
+          "star_conditions": [
+            "关卡通关",
+            "全员存活",
+            "在 120 秒内通关"
+          ]
+        },
+        {
+          "section_no": 4,
+          "energy_cost": 15,
+          "suggest_cp": 6142294,
+          "star_conditions": [
+            "关卡通关",
+            "全员存活",
+            "在 120 秒内通关"
+          ]
+        },
+        {
+          "section_no": 5,
+          "energy_cost": 15,
+          "suggest_cp": 3364916,
+          "star_conditions": [
+            "关卡通关",
+            "全员存活",
+            "在 120 秒内通关"
+          ]
+        },
+        {
+          "section_no": 6,
+          "energy_cost": 15,
+          "suggest_cp": 4761249,
+          "star_conditions": [
+            "关卡通关",
+            "全员存活",
+            "完成 3 次中断"
+          ]
+        }
+      ]
+    },
+    {
+      "area_id": 101000058,
+      "part": "part1",
+      "chapter_no": 10,
+      "sub_no": 4,
+      "code": "10-4",
+      "title": "北境的希望",
+      "display_name": "第一部 10-4 北境的希望",
+      "unlock_lv": 50,
+      "stage_count": 6,
+      "star_chests": [
+        6,
+        12,
+        18
+      ],
+      "stages": [
+        {
+          "section_no": 1,
+          "energy_cost": 15,
+          "suggest_cp": 4950283,
+          "star_conditions": [
+            "关卡通关",
+            "全员存活",
+            "在 120 秒内通关"
+          ]
+        },
+        {
+          "section_no": 2,
+          "energy_cost": 15,
+          "suggest_cp": 7390531,
+          "star_conditions": [
+            "关卡通关",
+            "全员存活",
+            "在 120 秒内通关"
+          ]
+        },
+        {
+          "section_no": 3,
+          "energy_cost": 15,
+          "suggest_cp": 5492228,
+          "star_conditions": [
+            "关卡通关",
+            "全员存活",
+            "在 120 秒内通关"
+          ]
+        },
+        {
+          "section_no": 4,
+          "energy_cost": 15,
+          "suggest_cp": 7131470,
+          "star_conditions": [
+            "关卡通关",
+            "全员存活",
+            "在 120 秒内通关"
+          ]
+        },
+        {
+          "section_no": 5,
+          "energy_cost": 15,
+          "suggest_cp": 4677593,
+          "star_conditions": [
+            "关卡通关",
+            "全员存活",
+            "在 120 秒内通关"
+          ]
+        },
+        {
+          "section_no": 6,
+          "energy_cost": 15,
+          "suggest_cp": 6070264,
+          "star_conditions": [
+            "关卡通关",
+            "全员存活",
+            "完成 3 次中断"
+          ]
+        }
+      ]
+    },
+    {
+      "area_id": 101000059,
+      "part": "part1",
+      "chapter_no": 10,
+      "sub_no": 5,
+      "code": "10-5",
+      "title": "灰烬的夹缝",
+      "display_name": "第一部 10-5 灰烬的夹缝",
+      "unlock_lv": 50,
+      "stage_count": 6,
+      "star_chests": [
+        6,
+        12,
+        18
+      ],
+      "stages": [
+        {
+          "section_no": 1,
+          "energy_cost": 15,
+          "suggest_cp": 4950283,
+          "star_conditions": [
+            "关卡通关",
+            "全员存活",
+            "在 120 秒内通关"
+          ]
+        },
+        {
+          "section_no": 2,
+          "energy_cost": 15,
+          "suggest_cp": 5683980,
+          "star_conditions": [
+            "关卡通关",
+            "全员存活",
+            "在 120 秒内通关"
+          ]
+        },
+        {
+          "section_no": 3,
+          "energy_cost": 15,
+          "suggest_cp": 4521488,
+          "star_conditions": [
+            "关卡通关",
+            "全员存活",
+            "在 120 秒内通关"
+          ]
+        },
+        {
+          "section_no": 4,
+          "energy_cost": 15,
+          "suggest_cp": 6396742,
+          "star_conditions": [
+            "关卡通关",
+            "全员存活",
+            "在 120 秒内通关"
+          ]
+        },
+        {
+          "section_no": 5,
+          "energy_cost": 15,
+          "suggest_cp": 4543558,
+          "star_conditions": [
+            "关卡通关",
+            "全员存活",
+            "在 120 秒内通关"
+          ]
+        },
+        {
+          "section_no": 6,
+          "energy_cost": 15,
+          "suggest_cp": 4954776,
+          "star_conditions": [
+            "关卡通关",
+            "全员存活",
+            "完成 3 次追击"
+          ]
+        }
+      ]
+    },
+    {
+      "area_id": 101000060,
+      "part": "part1",
+      "chapter_no": 10,
+      "sub_no": 6,
+      "code": "10-6",
+      "title": "归来的故人",
+      "display_name": "第一部 10-6 归来的故人",
+      "unlock_lv": 50,
+      "stage_count": 6,
+      "star_chests": [
+        6,
+        12,
+        18
+      ],
+      "stages": [
+        {
+          "section_no": 1,
+          "energy_cost": 15,
+          "suggest_cp": 4870845,
+          "star_conditions": [
+            "关卡通关",
+            "全员存活",
+            "在 120 秒内通关"
+          ]
+        },
+        {
+          "section_no": 2,
+          "energy_cost": 15,
+          "suggest_cp": 6159388,
+          "star_conditions": [
+            "关卡通关",
+            "全员存活",
+            "在 120 秒内通关"
+          ]
+        },
+        {
+          "section_no": 3,
+          "energy_cost": 15,
+          "suggest_cp": 4955642,
+          "star_conditions": [
+            "关卡通关",
+            "全员存活",
+            "在 120 秒内通关"
+          ]
+        },
+        {
+          "section_no": 4,
+          "energy_cost": 15,
+          "suggest_cp": 6657789,
+          "star_conditions": [
+            "关卡通关",
+            "全员存活",
+            "在 120 秒内通关"
+          ]
+        },
+        {
+          "section_no": 5,
+          "energy_cost": 15,
+          "suggest_cp": 4259137,
+          "star_conditions": [
+            "关卡通关",
+            "全员存活",
+            "在 120 秒内通关"
+          ]
+        },
+        {
+          "section_no": 6,
+          "energy_cost": 15,
+          "suggest_cp": 6321851,
+          "star_conditions": [
+            "关卡通关",
+            "全员存活",
+            "完成 3 次追击"
+          ]
+        }
+      ]
+    },
+    {
+      "area_id": 101000067,
+      "part": "part2",
+      "chapter_no": 1,
+      "sub_no": 1,
+      "code": "1-1",
+      "title": "「通道」",
+      "display_name": "第二部 1-1 「通道」",
+      "unlock_lv": 40,
+      "stage_count": 6,
+      "star_chests": [
+        6,
+        12,
+        18
+      ],
+      "stages": [
+        {
+          "section_no": 1,
+          "energy_cost": 12,
+          "suggest_cp": 1277235,
+          "star_conditions": [
+            "关卡通关",
+            "全员存活",
+            "在 120 秒内通关"
+          ]
+        },
+        {
+          "section_no": 2,
+          "energy_cost": 12,
+          "suggest_cp": 1533835,
+          "star_conditions": [
+            "关卡通关",
+            "全员存活",
+            "在 120 秒内通关"
+          ]
+        },
+        {
+          "section_no": 3,
+          "energy_cost": 12,
+          "suggest_cp": 1396852,
+          "star_conditions": [
+            "关卡通关",
+            "全员存活",
+            "在 120 秒内通关"
+          ]
+        },
+        {
+          "section_no": 4,
+          "energy_cost": 12,
+          "suggest_cp": 1273461,
+          "star_conditions": [
+            "关卡通关",
+            "全员存活",
+            "在 120 秒内通关"
+          ]
+        },
+        {
+          "section_no": 5,
+          "energy_cost": 12,
+          "suggest_cp": 1200912,
+          "star_conditions": [
+            "关卡通关",
+            "全员存活",
+            "在 120 秒内通关"
+          ]
+        },
+        {
+          "section_no": 6,
+          "energy_cost": 12,
+          "suggest_cp": 1848922,
+          "star_conditions": [
+            "关卡通关",
+            "全员存活",
+            "完成 2 次追击"
+          ]
+        }
+      ]
+    },
+    {
+      "area_id": 101000068,
+      "part": "part2",
+      "chapter_no": 1,
+      "sub_no": 2,
+      "code": "1-2",
+      "title": "蠢动的邪恶",
+      "display_name": "第二部 1-2 蠢动的邪恶",
+      "unlock_lv": 41,
+      "stage_count": 6,
+      "star_chests": [
+        6,
+        12,
+        18
+      ],
+      "stages": [
+        {
+          "section_no": 1,
+          "energy_cost": 12,
+          "suggest_cp": 1284176,
+          "star_conditions": [
+            "关卡通关",
+            "全员存活",
+            "在 120 秒内通关"
+          ]
+        },
+        {
+          "section_no": 2,
+          "energy_cost": 12,
+          "suggest_cp": 1604309,
+          "star_conditions": [
+            "关卡通关",
+            "全员存活",
+            "在 120 秒内通关"
+          ]
+        },
+        {
+          "section_no": 3,
+          "energy_cost": 12,
+          "suggest_cp": 1796843,
+          "star_conditions": [
+            "关卡通关",
+            "全员存活",
+            "在 120 秒内通关"
+          ]
+        },
+        {
+          "section_no": 4,
+          "energy_cost": 12,
+          "suggest_cp": 2015515,
+          "star_conditions": [
+            "关卡通关",
+            "全员存活",
+            "在 120 秒内通关"
+          ]
+        },
+        {
+          "section_no": 5,
+          "energy_cost": 12,
+          "suggest_cp": 1890841,
+          "star_conditions": [
+            "关卡通关",
+            "全员存活",
+            "在 120 秒内通关"
+          ]
+        },
+        {
+          "section_no": 6,
+          "energy_cost": 12,
+          "suggest_cp": 2706577,
+          "star_conditions": [
+            "关卡通关",
+            "全员存活",
+            "完成 2 次追击"
+          ]
+        }
+      ]
+    },
+    {
+      "area_id": 101000069,
+      "part": "part2",
+      "chapter_no": 1,
+      "sub_no": 3,
+      "code": "1-3",
+      "title": "久别重逢",
+      "display_name": "第二部 1-3 久别重逢",
+      "unlock_lv": 42,
+      "stage_count": 6,
+      "star_chests": [
+        6,
+        12,
+        18
+      ],
+      "stages": [
+        {
+          "section_no": 1,
+          "energy_cost": 12,
+          "suggest_cp": 1342054,
+          "star_conditions": [
+            "关卡通关",
+            "全员存活",
+            "在 120 秒内通关"
+          ]
+        },
+        {
+          "section_no": 2,
+          "energy_cost": 12,
+          "suggest_cp": 1549795,
+          "star_conditions": [
+            "关卡通关",
+            "全员存活",
+            "在 120 秒内通关"
+          ]
+        },
+        {
+          "section_no": 3,
+          "energy_cost": 12,
+          "suggest_cp": 976910,
+          "star_conditions": [
+            "关卡通关",
+            "全员存活",
+            "在 120 秒内通关"
+          ]
+        },
+        {
+          "section_no": 4,
+          "energy_cost": 12,
+          "suggest_cp": 2015515,
+          "star_conditions": [
+            "关卡通关",
+            "全员存活",
+            "在 120 秒内通关"
+          ]
+        },
+        {
+          "section_no": 5,
+          "energy_cost": 12,
+          "suggest_cp": 1991565,
+          "star_conditions": [
+            "关卡通关",
+            "全员存活",
+            "在 120 秒内通关"
+          ]
+        },
+        {
+          "section_no": 6,
+          "energy_cost": 12,
+          "suggest_cp": 2001711,
+          "star_conditions": [
+            "关卡通关",
+            "全员存活",
+            "完成 2 次中断"
+          ]
+        }
+      ]
+    },
+    {
+      "area_id": 101000070,
+      "part": "part2",
+      "chapter_no": 1,
+      "sub_no": 4,
+      "code": "1-4",
+      "title": "异界支配者",
+      "display_name": "第二部 1-4 异界支配者",
+      "unlock_lv": 43,
+      "stage_count": 6,
+      "star_chests": [
+        6,
+        12,
+        18
+      ],
+      "stages": [
+        {
+          "section_no": 1,
+          "energy_cost": 12,
+          "suggest_cp": 3826858,
+          "star_conditions": [
+            "关卡通关",
+            "全员存活",
+            "在 120 秒内通关"
+          ]
+        },
+        {
+          "section_no": 2,
+          "energy_cost": 12,
+          "suggest_cp": 6104555,
+          "star_conditions": [
+            "关卡通关",
+            "全员存活",
+            "在 120 秒内通关"
+          ]
+        },
+        {
+          "section_no": 3,
+          "energy_cost": 12,
+          "suggest_cp": 3723913,
+          "star_conditions": [
+            "关卡通关",
+            "全员存活",
+            "在 120 秒内通关"
+          ]
+        },
+        {
+          "section_no": 4,
+          "energy_cost": 12,
+          "suggest_cp": 4289820,
+          "star_conditions": [
+            "关卡通关",
+            "全员存活",
+            "在 120 秒内通关"
+          ]
+        },
+        {
+          "section_no": 5,
+          "energy_cost": 12,
+          "suggest_cp": 2762221,
+          "star_conditions": [
+            "关卡通关",
+            "全员存活",
+            "在 120 秒内通关"
+          ]
+        },
+        {
+          "section_no": 6,
+          "energy_cost": 12,
+          "suggest_cp": 5876503,
+          "star_conditions": [
+            "关卡通关",
+            "全员存活",
+            "完成 2 次中断"
+          ]
+        }
+      ]
+    },
+    {
+      "area_id": 101000071,
+      "part": "part2",
+      "chapter_no": 1,
+      "sub_no": 5,
+      "code": "1-5",
+      "title": "坏消息",
+      "display_name": "第二部 1-5 坏消息",
+      "unlock_lv": 44,
+      "stage_count": 6,
+      "star_chests": [
+        6,
+        12,
+        18
+      ],
+      "stages": [
+        {
+          "section_no": 1,
+          "energy_cost": 12,
+          "suggest_cp": 3863080,
+          "star_conditions": [
+            "关卡通关",
+            "全员存活",
+            "在 120 秒内通关"
+          ]
+        },
+        {
+          "section_no": 2,
+          "energy_cost": 12,
+          "suggest_cp": 4976059,
+          "star_conditions": [
+            "关卡通关",
+            "全员存活",
+            "在 120 秒内通关"
+          ]
+        },
+        {
+          "section_no": 3,
+          "energy_cost": 12,
+          "suggest_cp": 3993728,
+          "star_conditions": [
+            "关卡通关",
+            "全员存活",
+            "在 120 秒内通关"
+          ]
+        },
+        {
+          "section_no": 4,
+          "energy_cost": 12,
+          "suggest_cp": 5780995,
+          "star_conditions": [
+            "关卡通关",
+            "全员存活",
+            "在 120 秒内通关"
+          ]
+        },
+        {
+          "section_no": 5,
+          "energy_cost": 12,
+          "suggest_cp": 4005027,
+          "star_conditions": [
+            "关卡通关",
+            "全员存活",
+            "在 120 秒内通关"
+          ]
+        },
+        {
+          "section_no": 6,
+          "energy_cost": 12,
+          "suggest_cp": 5602819,
+          "star_conditions": [
+            "关卡通关",
+            "全员存活",
+            "完成 2 次追击"
+          ]
+        }
+      ]
+    },
+    {
+      "area_id": 101000072,
+      "part": "part2",
+      "chapter_no": 1,
+      "sub_no": 6,
+      "code": "1-6",
+      "title": "责任的重量",
+      "display_name": "第二部 1-6 责任的重量",
+      "unlock_lv": 45,
+      "stage_count": 6,
+      "star_chests": [
+        6,
+        12,
+        18
+      ],
+      "stages": [
+        {
+          "section_no": 1,
+          "energy_cost": 12,
+          "suggest_cp": 3975792,
+          "star_conditions": [
+            "关卡通关",
+            "全员存活",
+            "在 120 秒内通关"
+          ]
+        },
+        {
+          "section_no": 2,
+          "energy_cost": 12,
+          "suggest_cp": 6368521,
+          "star_conditions": [
+            "关卡通关",
+            "全员存活",
+            "在 120 秒内通关"
+          ]
+        },
+        {
+          "section_no": 3,
+          "energy_cost": 12,
+          "suggest_cp": 5078563,
+          "star_conditions": [
+            "关卡通关",
+            "全员存活",
+            "在 120 秒内通关"
+          ]
+        },
+        {
+          "section_no": 4,
+          "energy_cost": 12,
+          "suggest_cp": 6016664,
+          "star_conditions": [
+            "关卡通关",
+            "全员存活",
+            "在 120 秒内通关"
+          ]
+        },
+        {
+          "section_no": 5,
+          "energy_cost": 12,
+          "suggest_cp": 4573450,
+          "star_conditions": [
+            "关卡通关",
+            "全员存活",
+            "在 120 秒内通关"
+          ]
+        },
+        {
+          "section_no": 6,
+          "energy_cost": 12,
+          "suggest_cp": 6130394,
+          "star_conditions": [
+            "关卡通关",
+            "全员存活",
+            "完成 2 次追击"
+          ]
+        }
+      ]
+    },
+    {
+      "area_id": 101000073,
+      "part": "part2",
+      "chapter_no": 2,
+      "sub_no": 1,
+      "code": "2-1",
+      "title": "重逢的代价",
+      "display_name": "第二部 2-1 重逢的代价",
+      "unlock_lv": 45,
+      "stage_count": 6,
+      "star_chests": [
+        6,
+        12,
+        18
+      ],
+      "stages": [
+        {
+          "section_no": 1,
+          "energy_cost": 12,
+          "suggest_cp": 3503217,
+          "star_conditions": [
+            "关卡通关",
+            "全员存活",
+            "在 120 秒内通关"
+          ]
+        },
+        {
+          "section_no": 2,
+          "energy_cost": 12,
+          "suggest_cp": 6810289,
+          "star_conditions": [
+            "关卡通关",
+            "全员存活",
+            "在 120 秒内通关"
+          ]
+        },
+        {
+          "section_no": 3,
+          "energy_cost": 12,
+          "suggest_cp": 4382578,
+          "star_conditions": [
+            "关卡通关",
+            "全员存活",
+            "在 120 秒内通关"
+          ]
+        },
+        {
+          "section_no": 4,
+          "energy_cost": 12,
+          "suggest_cp": 6571219,
+          "star_conditions": [
+            "关卡通关",
+            "全员存活",
+            "在 120 秒内通关"
+          ]
+        },
+        {
+          "section_no": 5,
+          "energy_cost": 12,
+          "suggest_cp": 5406703,
+          "star_conditions": [
+            "关卡通关",
+            "全员存活",
+            "在 120 秒内通关"
+          ]
+        },
+        {
+          "section_no": 6,
+          "energy_cost": 12,
+          "suggest_cp": 5220471,
+          "star_conditions": [
+            "关卡通关",
+            "全员存活",
+            "完成 2 次追击"
+          ]
+        }
+      ]
+    },
+    {
+      "area_id": 101000074,
+      "part": "part2",
+      "chapter_no": 2,
+      "sub_no": 2,
+      "code": "2-2",
+      "title": "冰与火",
+      "display_name": "第二部 2-2 冰与火",
+      "unlock_lv": 46,
+      "stage_count": 6,
+      "star_chests": [
+        6,
+        12,
+        18
+      ],
+      "stages": [
+        {
+          "section_no": 1,
+          "energy_cost": 12,
+          "suggest_cp": 4759470,
+          "star_conditions": [
+            "关卡通关",
+            "全员存活",
+            "在 120 秒内通关"
+          ]
+        },
+        {
+          "section_no": 2,
+          "energy_cost": 12,
+          "suggest_cp": 7096608,
+          "star_conditions": [
+            "关卡通关",
+            "全员存活",
+            "在 120 秒内通关"
+          ]
+        },
+        {
+          "section_no": 3,
+          "energy_cost": 12,
+          "suggest_cp": 5651954,
+          "star_conditions": [
+            "关卡通关",
+            "全员存活",
+            "在 120 秒内通关"
+          ]
+        },
+        {
+          "section_no": 4,
+          "energy_cost": 12,
+          "suggest_cp": 6142294,
+          "star_conditions": [
+            "关卡通关",
+            "全员存活",
+            "在 120 秒内通关"
+          ]
+        },
+        {
+          "section_no": 5,
+          "energy_cost": 12,
+          "suggest_cp": 4858557,
+          "star_conditions": [
+            "关卡通关",
+            "全员存活",
+            "在 120 秒内通关"
+          ]
+        },
+        {
+          "section_no": 6,
+          "energy_cost": 12,
+          "suggest_cp": 3912111,
+          "star_conditions": [
+            "关卡通关",
+            "全员存活",
+            "完成 2 次追击"
+          ]
+        }
+      ]
+    },
+    {
+      "area_id": 101000075,
+      "part": "part2",
+      "chapter_no": 2,
+      "sub_no": 3,
+      "code": "2-3",
+      "title": "食尸鬼镇",
+      "display_name": "第二部 2-3 食尸鬼镇",
+      "unlock_lv": 47,
+      "stage_count": 6,
+      "star_chests": [
+        6,
+        12,
+        18
+      ],
+      "stages": [
+        {
+          "section_no": 1,
+          "energy_cost": 12,
+          "suggest_cp": 4554305,
+          "star_conditions": [
+            "关卡通关",
+            "全员存活",
+            "在 120 秒内通关"
+          ]
+        },
+        {
+          "section_no": 2,
+          "energy_cost": 12,
+          "suggest_cp": 4897042,
+          "star_conditions": [
+            "关卡通关",
+            "全员存活",
+            "在 120 秒内通关"
+          ]
+        },
+        {
+          "section_no": 3,
+          "energy_cost": 12,
+          "suggest_cp": 5348134,
+          "star_conditions": [
+            "关卡通关",
+            "全员存活",
+            "在 120 秒内通关"
+          ]
+        },
+        {
+          "section_no": 4,
+          "energy_cost": 12,
+          "suggest_cp": 6142294,
+          "star_conditions": [
+            "关卡通关",
+            "全员存活",
+            "在 120 秒内通关"
+          ]
+        },
+        {
+          "section_no": 5,
+          "energy_cost": 12,
+          "suggest_cp": 3364916,
+          "star_conditions": [
+            "关卡通关",
+            "全员存活",
+            "在 120 秒内通关"
+          ]
+        },
+        {
+          "section_no": 6,
+          "energy_cost": 12,
+          "suggest_cp": 4761249,
+          "star_conditions": [
+            "关卡通关",
+            "全员存活",
+            "完成 2 次中断"
+          ]
+        }
+      ]
+    },
+    {
+      "area_id": 101000076,
+      "part": "part2",
+      "chapter_no": 2,
+      "sub_no": 4,
+      "code": "2-4",
+      "title": "暴君的怒火",
+      "display_name": "第二部 2-4 暴君的怒火",
+      "unlock_lv": 48,
+      "stage_count": 6,
+      "star_chests": [
+        6,
+        12,
+        18
+      ],
+      "stages": [
+        {
+          "section_no": 1,
+          "energy_cost": 12,
+          "suggest_cp": 4950283,
+          "star_conditions": [
+            "关卡通关",
+            "全员存活",
+            "在 120 秒内通关"
+          ]
+        },
+        {
+          "section_no": 2,
+          "energy_cost": 12,
+          "suggest_cp": 7390531,
+          "star_conditions": [
+            "关卡通关",
+            "全员存活",
+            "在 120 秒内通关"
+          ]
+        },
+        {
+          "section_no": 3,
+          "energy_cost": 12,
+          "suggest_cp": 5492228,
+          "star_conditions": [
+            "关卡通关",
+            "全员存活",
+            "在 120 秒内通关"
+          ]
+        },
+        {
+          "section_no": 4,
+          "energy_cost": 12,
+          "suggest_cp": 7131470,
+          "star_conditions": [
+            "关卡通关",
+            "全员存活",
+            "在 120 秒内通关"
+          ]
+        },
+        {
+          "section_no": 5,
+          "energy_cost": 12,
+          "suggest_cp": 4677593,
+          "star_conditions": [
+            "关卡通关",
+            "全员存活",
+            "在 120 秒内通关"
+          ]
+        },
+        {
+          "section_no": 6,
+          "energy_cost": 12,
+          "suggest_cp": 6070264,
+          "star_conditions": [
+            "关卡通关",
+            "全员存活",
+            "完成 2 次中断"
+          ]
+        }
+      ]
+    },
+    {
+      "area_id": 101000077,
+      "part": "part2",
+      "chapter_no": 2,
+      "sub_no": 5,
+      "code": "2-5",
+      "title": "命悬一线",
+      "display_name": "第二部 2-5 命悬一线",
+      "unlock_lv": 49,
+      "stage_count": 6,
+      "star_chests": [
+        6,
+        12,
+        18
+      ],
+      "stages": [
+        {
+          "section_no": 1,
+          "energy_cost": 12,
+          "suggest_cp": 4950283,
+          "star_conditions": [
+            "关卡通关",
+            "全员存活",
+            "在 120 秒内通关"
+          ]
+        },
+        {
+          "section_no": 2,
+          "energy_cost": 12,
+          "suggest_cp": 5683980,
+          "star_conditions": [
+            "关卡通关",
+            "全员存活",
+            "在 120 秒内通关"
+          ]
+        },
+        {
+          "section_no": 3,
+          "energy_cost": 12,
+          "suggest_cp": 4521488,
+          "star_conditions": [
+            "关卡通关",
+            "全员存活",
+            "在 120 秒内通关"
+          ]
+        },
+        {
+          "section_no": 4,
+          "energy_cost": 12,
+          "suggest_cp": 6396742,
+          "star_conditions": [
+            "关卡通关",
+            "全员存活",
+            "在 120 秒内通关"
+          ]
+        },
+        {
+          "section_no": 5,
+          "energy_cost": 12,
+          "suggest_cp": 4543558,
+          "star_conditions": [
+            "关卡通关",
+            "全员存活",
+            "在 120 秒内通关"
+          ]
+        },
+        {
+          "section_no": 6,
+          "energy_cost": 12,
+          "suggest_cp": 4954776,
+          "star_conditions": [
+            "关卡通关",
+            "全员存活",
+            "完成 2 次追击"
+          ]
+        }
+      ]
+    },
+    {
+      "area_id": 101000078,
+      "part": "part2",
+      "chapter_no": 2,
+      "sub_no": 6,
+      "code": "2-6",
+      "title": "视死如归的牺牲",
+      "display_name": "第二部 2-6 视死如归的牺牲",
+      "unlock_lv": 50,
+      "stage_count": 6,
+      "star_chests": [
+        6,
+        12,
+        18
+      ],
+      "stages": [
+        {
+          "section_no": 1,
+          "energy_cost": 12,
+          "suggest_cp": 4870845,
+          "star_conditions": [
+            "关卡通关",
+            "全员存活",
+            "在 120 秒内通关"
+          ]
+        },
+        {
+          "section_no": 2,
+          "energy_cost": 12,
+          "suggest_cp": 6159388,
+          "star_conditions": [
+            "关卡通关",
+            "全员存活",
+            "在 120 秒内通关"
+          ]
+        },
+        {
+          "section_no": 3,
+          "energy_cost": 12,
+          "suggest_cp": 4955642,
+          "star_conditions": [
+            "关卡通关",
+            "全员存活",
+            "在 120 秒内通关"
+          ]
+        },
+        {
+          "section_no": 4,
+          "energy_cost": 12,
+          "suggest_cp": 6657789,
+          "star_conditions": [
+            "关卡通关",
+            "全员存活",
+            "在 120 秒内通关"
+          ]
+        },
+        {
+          "section_no": 5,
+          "energy_cost": 12,
+          "suggest_cp": 4259137,
+          "star_conditions": [
+            "关卡通关",
+            "全员存活",
+            "在 120 秒内通关"
+          ]
+        },
+        {
+          "section_no": 6,
+          "energy_cost": 12,
+          "suggest_cp": 6321851,
+          "star_conditions": [
+            "关卡通关",
+            "全员存活",
+            "完成 2 次追击"
+          ]
+        }
+      ]
+    },
+    {
+      "area_id": 101000079,
+      "part": "part2",
+      "chapter_no": 3,
+      "sub_no": 1,
+      "code": "3-1",
+      "title": "海因里希的秘密",
+      "display_name": "第二部 3-1 海因里希的秘密",
+      "unlock_lv": 50,
+      "stage_count": 6,
+      "star_chests": [
+        6,
+        12,
+        18
+      ],
+      "stages": [
+        {
+          "section_no": 1,
+          "energy_cost": 15,
+          "suggest_cp": 3503217,
+          "star_conditions": [
+            "关卡通关",
+            "全员存活",
+            "在 120 秒内通关"
+          ]
+        },
+        {
+          "section_no": 2,
+          "energy_cost": 15,
+          "suggest_cp": 6810289,
+          "star_conditions": [
+            "关卡通关",
+            "全员存活",
+            "在 120 秒内通关"
+          ]
+        },
+        {
+          "section_no": 3,
+          "energy_cost": 15,
+          "suggest_cp": 4382578,
+          "star_conditions": [
+            "关卡通关",
+            "全员存活",
+            "在 120 秒内通关"
+          ]
+        },
+        {
+          "section_no": 4,
+          "energy_cost": 15,
+          "suggest_cp": 6571219,
+          "star_conditions": [
+            "关卡通关",
+            "全员存活",
+            "在 120 秒内通关"
+          ]
+        },
+        {
+          "section_no": 5,
+          "energy_cost": 15,
+          "suggest_cp": 5406703,
+          "star_conditions": [
+            "关卡通关",
+            "全员存活",
+            "在 120 秒内通关"
+          ]
+        },
+        {
+          "section_no": 6,
+          "energy_cost": 15,
+          "suggest_cp": 5220471,
+          "star_conditions": [
+            "关卡通关",
+            "全员存活",
+            "完成 2 次追击"
+          ]
+        }
+      ]
+    },
+    {
+      "area_id": 101000080,
+      "part": "part2",
+      "chapter_no": 3,
+      "sub_no": 2,
+      "code": "3-2",
+      "title": "救援",
+      "display_name": "第二部 3-2 救援",
+      "unlock_lv": 50,
+      "stage_count": 6,
+      "star_chests": [
+        6,
+        12,
+        18
+      ],
+      "stages": [
+        {
+          "section_no": 1,
+          "energy_cost": 15,
+          "suggest_cp": 4759470,
+          "star_conditions": [
+            "关卡通关",
+            "全员存活",
+            "在 120 秒内通关"
+          ]
+        },
+        {
+          "section_no": 2,
+          "energy_cost": 15,
+          "suggest_cp": 7096608,
+          "star_conditions": [
+            "关卡通关",
+            "全员存活",
+            "在 120 秒内通关"
+          ]
+        },
+        {
+          "section_no": 3,
+          "energy_cost": 15,
+          "suggest_cp": 5651954,
+          "star_conditions": [
+            "关卡通关",
+            "全员存活",
+            "在 120 秒内通关"
+          ]
+        },
+        {
+          "section_no": 4,
+          "energy_cost": 15,
+          "suggest_cp": 6142294,
+          "star_conditions": [
+            "关卡通关",
+            "全员存活",
+            "在 120 秒内通关"
+          ]
+        },
+        {
+          "section_no": 5,
+          "energy_cost": 15,
+          "suggest_cp": 4858557,
+          "star_conditions": [
+            "关卡通关",
+            "全员存活",
+            "在 120 秒内通关"
+          ]
+        },
+        {
+          "section_no": 6,
+          "energy_cost": 15,
+          "suggest_cp": 3912111,
+          "star_conditions": [
+            "关卡通关",
+            "全员存活",
+            "完成 2 次追击"
+          ]
+        }
+      ]
+    },
+    {
+      "area_id": 101000081,
+      "part": "part2",
+      "chapter_no": 3,
+      "sub_no": 3,
+      "code": "3-3",
+      "title": "狩猎者",
+      "display_name": "第二部 3-3 狩猎者",
+      "unlock_lv": 50,
+      "stage_count": 6,
+      "star_chests": [
+        6,
+        12,
+        18
+      ],
+      "stages": [
+        {
+          "section_no": 1,
+          "energy_cost": 15,
+          "suggest_cp": 4554305,
+          "star_conditions": [
+            "关卡通关",
+            "全员存活",
+            "在 120 秒内通关"
+          ]
+        },
+        {
+          "section_no": 2,
+          "energy_cost": 15,
+          "suggest_cp": 4897042,
+          "star_conditions": [
+            "关卡通关",
+            "全员存活",
+            "在 120 秒内通关"
+          ]
+        },
+        {
+          "section_no": 3,
+          "energy_cost": 15,
+          "suggest_cp": 5348134,
+          "star_conditions": [
+            "关卡通关",
+            "全员存活",
+            "在 120 秒内通关"
+          ]
+        },
+        {
+          "section_no": 4,
+          "energy_cost": 15,
+          "suggest_cp": 6142294,
+          "star_conditions": [
+            "关卡通关",
+            "全员存活",
+            "在 120 秒内通关"
+          ]
+        },
+        {
+          "section_no": 5,
+          "energy_cost": 15,
+          "suggest_cp": 3364916,
+          "star_conditions": [
+            "关卡通关",
+            "全员存活",
+            "在 120 秒内通关"
+          ]
+        },
+        {
+          "section_no": 6,
+          "energy_cost": 15,
+          "suggest_cp": 4761249,
+          "star_conditions": [
+            "关卡通关",
+            "全员存活",
+            "完成 2 次中断"
+          ]
+        }
+      ]
+    },
+    {
+      "area_id": 101000082,
+      "part": "part2",
+      "chapter_no": 3,
+      "sub_no": 4,
+      "code": "3-4",
+      "title": "深渊窥视",
+      "display_name": "第二部 3-4 深渊窥视",
+      "unlock_lv": 50,
+      "stage_count": 6,
+      "star_chests": [
+        6,
+        12,
+        18
+      ],
+      "stages": [
+        {
+          "section_no": 1,
+          "energy_cost": 15,
+          "suggest_cp": 4950283,
+          "star_conditions": [
+            "关卡通关",
+            "全员存活",
+            "在 120 秒内通关"
+          ]
+        },
+        {
+          "section_no": 2,
+          "energy_cost": 15,
+          "suggest_cp": 7390531,
+          "star_conditions": [
+            "关卡通关",
+            "全员存活",
+            "在 120 秒内通关"
+          ]
+        },
+        {
+          "section_no": 3,
+          "energy_cost": 15,
+          "suggest_cp": 5492228,
+          "star_conditions": [
+            "关卡通关",
+            "全员存活",
+            "在 120 秒内通关"
+          ]
+        },
+        {
+          "section_no": 4,
+          "energy_cost": 15,
+          "suggest_cp": 7131470,
+          "star_conditions": [
+            "关卡通关",
+            "全员存活",
+            "在 120 秒内通关"
+          ]
+        },
+        {
+          "section_no": 5,
+          "energy_cost": 15,
+          "suggest_cp": 4677593,
+          "star_conditions": [
+            "关卡通关",
+            "全员存活",
+            "在 120 秒内通关"
+          ]
+        },
+        {
+          "section_no": 6,
+          "energy_cost": 15,
+          "suggest_cp": 6070264,
+          "star_conditions": [
+            "关卡通关",
+            "全员存活",
+            "完成 2 次中断"
+          ]
+        }
+      ]
+    },
+    {
+      "area_id": 101000083,
+      "part": "part2",
+      "chapter_no": 3,
+      "sub_no": 5,
+      "code": "3-5",
+      "title": "反击号角",
+      "display_name": "第二部 3-5 反击号角",
+      "unlock_lv": 50,
+      "stage_count": 6,
+      "star_chests": [
+        6,
+        12,
+        18
+      ],
+      "stages": [
+        {
+          "section_no": 1,
+          "energy_cost": 15,
+          "suggest_cp": 4950283,
+          "star_conditions": [
+            "关卡通关",
+            "全员存活",
+            "在 120 秒内通关"
+          ]
+        },
+        {
+          "section_no": 2,
+          "energy_cost": 15,
+          "suggest_cp": 5683980,
+          "star_conditions": [
+            "关卡通关",
+            "全员存活",
+            "在 120 秒内通关"
+          ]
+        },
+        {
+          "section_no": 3,
+          "energy_cost": 15,
+          "suggest_cp": 4521488,
+          "star_conditions": [
+            "关卡通关",
+            "全员存活",
+            "在 120 秒内通关"
+          ]
+        },
+        {
+          "section_no": 4,
+          "energy_cost": 15,
+          "suggest_cp": 6396742,
+          "star_conditions": [
+            "关卡通关",
+            "全员存活",
+            "在 120 秒内通关"
+          ]
+        },
+        {
+          "section_no": 5,
+          "energy_cost": 15,
+          "suggest_cp": 4543558,
+          "star_conditions": [
+            "关卡通关",
+            "全员存活",
+            "在 120 秒内通关"
+          ]
+        },
+        {
+          "section_no": 6,
+          "energy_cost": 15,
+          "suggest_cp": 4954776,
+          "star_conditions": [
+            "关卡通关",
+            "全员存活",
+            "完成 2 次追击"
+          ]
+        }
+      ]
+    },
+    {
+      "area_id": 101000084,
+      "part": "part2",
+      "chapter_no": 3,
+      "sub_no": 6,
+      "code": "3-6",
+      "title": "惨决戏曲",
+      "display_name": "第二部 3-6 惨决戏曲",
+      "unlock_lv": 50,
+      "stage_count": 6,
+      "star_chests": [
+        6,
+        12,
+        18
+      ],
+      "stages": [
+        {
+          "section_no": 1,
+          "energy_cost": 15,
+          "suggest_cp": 4870845,
+          "star_conditions": [
+            "关卡通关",
+            "全员存活",
+            "在 120 秒内通关"
+          ]
+        },
+        {
+          "section_no": 2,
+          "energy_cost": 15,
+          "suggest_cp": 6159388,
+          "star_conditions": [
+            "关卡通关",
+            "全员存活",
+            "在 120 秒内通关"
+          ]
+        },
+        {
+          "section_no": 3,
+          "energy_cost": 15,
+          "suggest_cp": 4955642,
+          "star_conditions": [
+            "关卡通关",
+            "全员存活",
+            "在 120 秒内通关"
+          ]
+        },
+        {
+          "section_no": 4,
+          "energy_cost": 15,
+          "suggest_cp": 6657789,
+          "star_conditions": [
+            "关卡通关",
+            "全员存活",
+            "在 120 秒内通关"
+          ]
+        },
+        {
+          "section_no": 5,
+          "energy_cost": 15,
+          "suggest_cp": 4259137,
+          "star_conditions": [
+            "关卡通关",
+            "全员存活",
+            "在 120 秒内通关"
+          ]
+        },
+        {
+          "section_no": 6,
+          "energy_cost": 15,
+          "suggest_cp": 6321851,
+          "star_conditions": [
+            "关卡通关",
+            "全员存活",
+            "完成 2 次追击"
+          ]
+        }
+      ]
+    },
+    {
+      "area_id": 101000085,
+      "part": "part2",
+      "chapter_no": 4,
+      "sub_no": 1,
+      "code": "4-1",
+      "title": "异端指控",
+      "display_name": "第二部 4-1 异端指控",
+      "unlock_lv": 50,
+      "stage_count": 6,
+      "star_chests": [
+        6,
+        12,
+        18
+      ],
+      "stages": [
+        {
+          "section_no": 1,
+          "energy_cost": 15,
+          "suggest_cp": 3503217,
+          "star_conditions": [
+            "关卡通关",
+            "全员存活",
+            "在 120 秒内通关"
+          ]
+        },
+        {
+          "section_no": 2,
+          "energy_cost": 15,
+          "suggest_cp": 6810289,
+          "star_conditions": [
+            "关卡通关",
+            "全员存活",
+            "在 120 秒内通关"
+          ]
+        },
+        {
+          "section_no": 3,
+          "energy_cost": 15,
+          "suggest_cp": 4382578,
+          "star_conditions": [
+            "关卡通关",
+            "全员存活",
+            "在 120 秒内通关"
+          ]
+        },
+        {
+          "section_no": 4,
+          "energy_cost": 15,
+          "suggest_cp": 6571219,
+          "star_conditions": [
+            "关卡通关",
+            "全员存活",
+            "在 120 秒内通关"
+          ]
+        },
+        {
+          "section_no": 5,
+          "energy_cost": 15,
+          "suggest_cp": 5406703,
+          "star_conditions": [
+            "关卡通关",
+            "全员存活",
+            "在 120 秒内通关"
+          ]
+        },
+        {
+          "section_no": 6,
+          "energy_cost": 15,
+          "suggest_cp": 5220471,
+          "star_conditions": [
+            "关卡通关",
+            "全员存活",
+            "完成 2 次追击"
+          ]
+        }
+      ]
+    },
+    {
+      "area_id": 101000086,
+      "part": "part2",
+      "chapter_no": 4,
+      "sub_no": 2,
+      "code": "4-2",
+      "title": "圣药",
+      "display_name": "第二部 4-2 圣药",
+      "unlock_lv": 50,
+      "stage_count": 6,
+      "star_chests": [
+        6,
+        12,
+        18
+      ],
+      "stages": [
+        {
+          "section_no": 1,
+          "energy_cost": 15,
+          "suggest_cp": 4759470,
+          "star_conditions": [
+            "关卡通关",
+            "全员存活",
+            "在 120 秒内通关"
+          ]
+        },
+        {
+          "section_no": 2,
+          "energy_cost": 15,
+          "suggest_cp": 7096608,
+          "star_conditions": [
+            "关卡通关",
+            "全员存活",
+            "在 120 秒内通关"
+          ]
+        },
+        {
+          "section_no": 3,
+          "energy_cost": 15,
+          "suggest_cp": 5651954,
+          "star_conditions": [
+            "关卡通关",
+            "全员存活",
+            "在 120 秒内通关"
+          ]
+        },
+        {
+          "section_no": 4,
+          "energy_cost": 15,
+          "suggest_cp": 6142294,
+          "star_conditions": [
+            "关卡通关",
+            "全员存活",
+            "在 120 秒内通关"
+          ]
+        },
+        {
+          "section_no": 5,
+          "energy_cost": 15,
+          "suggest_cp": 4858557,
+          "star_conditions": [
+            "关卡通关",
+            "全员存活",
+            "在 120 秒内通关"
+          ]
+        },
+        {
+          "section_no": 6,
+          "energy_cost": 15,
+          "suggest_cp": 3912111,
+          "star_conditions": [
+            "关卡通关",
+            "全员存活",
+            "完成 2 次追击"
+          ]
+        }
+      ]
+    },
+    {
+      "area_id": 101000087,
+      "part": "part2",
+      "chapter_no": 4,
+      "sub_no": 3,
+      "code": "4-3",
+      "title": "破解的曙光",
+      "display_name": "第二部 4-3 破解的曙光",
+      "unlock_lv": 50,
+      "stage_count": 6,
+      "star_chests": [
+        6,
+        12,
+        18
+      ],
+      "stages": [
+        {
+          "section_no": 1,
+          "energy_cost": 15,
+          "suggest_cp": 4554305,
+          "star_conditions": [
+            "关卡通关",
+            "全员存活",
+            "在 120 秒内通关"
+          ]
+        },
+        {
+          "section_no": 2,
+          "energy_cost": 15,
+          "suggest_cp": 4897042,
+          "star_conditions": [
+            "关卡通关",
+            "全员存活",
+            "在 120 秒内通关"
+          ]
+        },
+        {
+          "section_no": 3,
+          "energy_cost": 15,
+          "suggest_cp": 5348134,
+          "star_conditions": [
+            "关卡通关",
+            "全员存活",
+            "在 120 秒内通关"
+          ]
+        },
+        {
+          "section_no": 4,
+          "energy_cost": 15,
+          "suggest_cp": 6142294,
+          "star_conditions": [
+            "关卡通关",
+            "全员存活",
+            "在 120 秒内通关"
+          ]
+        },
+        {
+          "section_no": 5,
+          "energy_cost": 15,
+          "suggest_cp": 3364916,
+          "star_conditions": [
+            "关卡通关",
+            "全员存活",
+            "在 120 秒内通关"
+          ]
+        },
+        {
+          "section_no": 6,
+          "energy_cost": 15,
+          "suggest_cp": 4761249,
+          "star_conditions": [
+            "关卡通关",
+            "全员存活",
+            "完成 2 次中断"
+          ]
+        }
+      ]
+    },
+    {
+      "area_id": 101000088,
+      "part": "part2",
+      "chapter_no": 4,
+      "sub_no": 4,
+      "code": "4-4",
+      "title": "理性的抉择",
+      "display_name": "第二部 4-4 理性的抉择",
+      "unlock_lv": 50,
+      "stage_count": 6,
+      "star_chests": [
+        6,
+        12,
+        18
+      ],
+      "stages": [
+        {
+          "section_no": 1,
+          "energy_cost": 15,
+          "suggest_cp": 4950283,
+          "star_conditions": [
+            "关卡通关",
+            "全员存活",
+            "在 120 秒内通关"
+          ]
+        },
+        {
+          "section_no": 2,
+          "energy_cost": 15,
+          "suggest_cp": 7390531,
+          "star_conditions": [
+            "关卡通关",
+            "全员存活",
+            "在 120 秒内通关"
+          ]
+        },
+        {
+          "section_no": 3,
+          "energy_cost": 15,
+          "suggest_cp": 5492228,
+          "star_conditions": [
+            "关卡通关",
+            "全员存活",
+            "在 120 秒内通关"
+          ]
+        },
+        {
+          "section_no": 4,
+          "energy_cost": 15,
+          "suggest_cp": 7131470,
+          "star_conditions": [
+            "关卡通关",
+            "全员存活",
+            "在 120 秒内通关"
+          ]
+        },
+        {
+          "section_no": 5,
+          "energy_cost": 15,
+          "suggest_cp": 4677593,
+          "star_conditions": [
+            "关卡通关",
+            "全员存活",
+            "在 120 秒内通关"
+          ]
+        },
+        {
+          "section_no": 6,
+          "energy_cost": 15,
+          "suggest_cp": 6070264,
+          "star_conditions": [
+            "关卡通关",
+            "全员存活",
+            "完成 2 次中断"
+          ]
+        }
+      ]
+    },
+    {
+      "area_id": 101000089,
+      "part": "part2",
+      "chapter_no": 4,
+      "sub_no": 5,
+      "code": "4-5",
+      "title": "无光",
+      "display_name": "第二部 4-5 无光",
+      "unlock_lv": 50,
+      "stage_count": 6,
+      "star_chests": [
+        6,
+        12,
+        18
+      ],
+      "stages": [
+        {
+          "section_no": 1,
+          "energy_cost": 15,
+          "suggest_cp": 4950283,
+          "star_conditions": [
+            "关卡通关",
+            "全员存活",
+            "在 120 秒内通关"
+          ]
+        },
+        {
+          "section_no": 2,
+          "energy_cost": 15,
+          "suggest_cp": 5683980,
+          "star_conditions": [
+            "关卡通关",
+            "全员存活",
+            "在 120 秒内通关"
+          ]
+        },
+        {
+          "section_no": 3,
+          "energy_cost": 15,
+          "suggest_cp": 4521488,
+          "star_conditions": [
+            "关卡通关",
+            "全员存活",
+            "在 120 秒内通关"
+          ]
+        },
+        {
+          "section_no": 4,
+          "energy_cost": 15,
+          "suggest_cp": 6396742,
+          "star_conditions": [
+            "关卡通关",
+            "全员存活",
+            "在 120 秒内通关"
+          ]
+        },
+        {
+          "section_no": 5,
+          "energy_cost": 15,
+          "suggest_cp": 4543558,
+          "star_conditions": [
+            "关卡通关",
+            "全员存活",
+            "在 120 秒内通关"
+          ]
+        },
+        {
+          "section_no": 6,
+          "energy_cost": 15,
+          "suggest_cp": 4954776,
+          "star_conditions": [
+            "关卡通关",
+            "全员存活",
+            "完成 2 次追击"
+          ]
+        }
+      ]
+    },
+    {
+      "area_id": 101000090,
+      "part": "part2",
+      "chapter_no": 4,
+      "sub_no": 6,
+      "code": "4-6",
+      "title": "命定重逢",
+      "display_name": "第二部 4-6 命定重逢",
+      "unlock_lv": 50,
+      "stage_count": 6,
+      "star_chests": [
+        6,
+        12,
+        18
+      ],
+      "stages": [
+        {
+          "section_no": 1,
+          "energy_cost": 15,
+          "suggest_cp": 4870845,
+          "star_conditions": [
+            "关卡通关",
+            "全员存活",
+            "在 120 秒内通关"
+          ]
+        },
+        {
+          "section_no": 2,
+          "energy_cost": 15,
+          "suggest_cp": 6159388,
+          "star_conditions": [
+            "关卡通关",
+            "全员存活",
+            "在 120 秒内通关"
+          ]
+        },
+        {
+          "section_no": 3,
+          "energy_cost": 15,
+          "suggest_cp": 4955642,
+          "star_conditions": [
+            "关卡通关",
+            "全员存活",
+            "在 120 秒内通关"
+          ]
+        },
+        {
+          "section_no": 4,
+          "energy_cost": 15,
+          "suggest_cp": 6657789,
+          "star_conditions": [
+            "关卡通关",
+            "全员存活",
+            "在 120 秒内通关"
+          ]
+        },
+        {
+          "section_no": 5,
+          "energy_cost": 15,
+          "suggest_cp": 4259137,
+          "star_conditions": [
+            "关卡通关",
+            "全员存活",
+            "在 120 秒内通关"
+          ]
+        },
+        {
+          "section_no": 6,
+          "energy_cost": 15,
+          "suggest_cp": 6321851,
+          "star_conditions": [
+            "关卡通关",
+            "全员存活",
+            "完成 2 次追击"
+          ]
+        }
+      ]
+    },
+    {
+      "area_id": 101000091,
+      "part": "part2",
+      "chapter_no": 5,
+      "sub_no": 1,
+      "code": "5-1",
+      "title": "异端指控",
+      "display_name": "第二部 5-1 异端指控",
+      "unlock_lv": 50,
+      "stage_count": 6,
+      "star_chests": [
+        6,
+        12,
+        18
+      ],
+      "stages": [
+        {
+          "section_no": 1,
+          "energy_cost": 15,
+          "suggest_cp": 3503217,
+          "star_conditions": [
+            "关卡通关",
+            "全员存活",
+            "在 120 秒内通关"
+          ]
+        },
+        {
+          "section_no": 2,
+          "energy_cost": 15,
+          "suggest_cp": 6810289,
+          "star_conditions": [
+            "关卡通关",
+            "全员存活",
+            "在 120 秒内通关"
+          ]
+        },
+        {
+          "section_no": 3,
+          "energy_cost": 15,
+          "suggest_cp": 4382578,
+          "star_conditions": [
+            "关卡通关",
+            "全员存活",
+            "在 120 秒内通关"
+          ]
+        },
+        {
+          "section_no": 4,
+          "energy_cost": 15,
+          "suggest_cp": 6571219,
+          "star_conditions": [
+            "关卡通关",
+            "全员存活",
+            "在 120 秒内通关"
+          ]
+        },
+        {
+          "section_no": 5,
+          "energy_cost": 15,
+          "suggest_cp": 5406703,
+          "star_conditions": [
+            "关卡通关",
+            "全员存活",
+            "在 120 秒内通关"
+          ]
+        },
+        {
+          "section_no": 6,
+          "energy_cost": 15,
+          "suggest_cp": 5220471,
+          "star_conditions": [
+            "关卡通关",
+            "全员存活",
+            "完成 2 次追击"
+          ]
+        }
+      ]
+    },
+    {
+      "area_id": 101000092,
+      "part": "part2",
+      "chapter_no": 5,
+      "sub_no": 2,
+      "code": "5-2",
+      "title": "圣药",
+      "display_name": "第二部 5-2 圣药",
+      "unlock_lv": 50,
+      "stage_count": 6,
+      "star_chests": [
+        6,
+        12,
+        18
+      ],
+      "stages": [
+        {
+          "section_no": 1,
+          "energy_cost": 15,
+          "suggest_cp": 4759470,
+          "star_conditions": [
+            "关卡通关",
+            "全员存活",
+            "在 120 秒内通关"
+          ]
+        },
+        {
+          "section_no": 2,
+          "energy_cost": 15,
+          "suggest_cp": 7096608,
+          "star_conditions": [
+            "关卡通关",
+            "全员存活",
+            "在 120 秒内通关"
+          ]
+        },
+        {
+          "section_no": 3,
+          "energy_cost": 15,
+          "suggest_cp": 5651954,
+          "star_conditions": [
+            "关卡通关",
+            "全员存活",
+            "在 120 秒内通关"
+          ]
+        },
+        {
+          "section_no": 4,
+          "energy_cost": 15,
+          "suggest_cp": 6142294,
+          "star_conditions": [
+            "关卡通关",
+            "全员存活",
+            "在 120 秒内通关"
+          ]
+        },
+        {
+          "section_no": 5,
+          "energy_cost": 15,
+          "suggest_cp": 4858557,
+          "star_conditions": [
+            "关卡通关",
+            "全员存活",
+            "在 120 秒内通关"
+          ]
+        },
+        {
+          "section_no": 6,
+          "energy_cost": 15,
+          "suggest_cp": 3912111,
+          "star_conditions": [
+            "关卡通关",
+            "全员存活",
+            "完成 2 次追击"
+          ]
+        }
+      ]
+    },
+    {
+      "area_id": 101000093,
+      "part": "part2",
+      "chapter_no": 5,
+      "sub_no": 3,
+      "code": "5-3",
+      "title": "破解的曙光",
+      "display_name": "第二部 5-3 破解的曙光",
+      "unlock_lv": 50,
+      "stage_count": 6,
+      "star_chests": [
+        6,
+        12,
+        18
+      ],
+      "stages": [
+        {
+          "section_no": 1,
+          "energy_cost": 15,
+          "suggest_cp": 4554305,
+          "star_conditions": [
+            "关卡通关",
+            "全员存活",
+            "在 120 秒内通关"
+          ]
+        },
+        {
+          "section_no": 2,
+          "energy_cost": 15,
+          "suggest_cp": 4897042,
+          "star_conditions": [
+            "关卡通关",
+            "全员存活",
+            "在 120 秒内通关"
+          ]
+        },
+        {
+          "section_no": 3,
+          "energy_cost": 15,
+          "suggest_cp": 5348134,
+          "star_conditions": [
+            "关卡通关",
+            "全员存活",
+            "在 120 秒内通关"
+          ]
+        },
+        {
+          "section_no": 4,
+          "energy_cost": 15,
+          "suggest_cp": 6142294,
+          "star_conditions": [
+            "关卡通关",
+            "全员存活",
+            "在 120 秒内通关"
+          ]
+        },
+        {
+          "section_no": 5,
+          "energy_cost": 15,
+          "suggest_cp": 3364916,
+          "star_conditions": [
+            "关卡通关",
+            "全员存活",
+            "在 120 秒内通关"
+          ]
+        },
+        {
+          "section_no": 6,
+          "energy_cost": 15,
+          "suggest_cp": 4761249,
+          "star_conditions": [
+            "关卡通关",
+            "全员存活",
+            "完成 2 次中断"
+          ]
+        }
+      ]
+    },
+    {
+      "area_id": 101000094,
+      "part": "part2",
+      "chapter_no": 5,
+      "sub_no": 4,
+      "code": "5-4",
+      "title": "理性的抉择",
+      "display_name": "第二部 5-4 理性的抉择",
+      "unlock_lv": 50,
+      "stage_count": 6,
+      "star_chests": [
+        6,
+        12,
+        18
+      ],
+      "stages": [
+        {
+          "section_no": 1,
+          "energy_cost": 15,
+          "suggest_cp": 4950283,
+          "star_conditions": [
+            "关卡通关",
+            "全员存活",
+            "在 120 秒内通关"
+          ]
+        },
+        {
+          "section_no": 2,
+          "energy_cost": 15,
+          "suggest_cp": 7390531,
+          "star_conditions": [
+            "关卡通关",
+            "全员存活",
+            "在 120 秒内通关"
+          ]
+        },
+        {
+          "section_no": 3,
+          "energy_cost": 15,
+          "suggest_cp": 5492228,
+          "star_conditions": [
+            "关卡通关",
+            "全员存活",
+            "在 120 秒内通关"
+          ]
+        },
+        {
+          "section_no": 4,
+          "energy_cost": 15,
+          "suggest_cp": 7131470,
+          "star_conditions": [
+            "关卡通关",
+            "全员存活",
+            "在 120 秒内通关"
+          ]
+        },
+        {
+          "section_no": 5,
+          "energy_cost": 15,
+          "suggest_cp": 4677593,
+          "star_conditions": [
+            "关卡通关",
+            "全员存活",
+            "在 120 秒内通关"
+          ]
+        },
+        {
+          "section_no": 6,
+          "energy_cost": 15,
+          "suggest_cp": 6070264,
+          "star_conditions": [
+            "关卡通关",
+            "全员存活",
+            "完成 2 次中断"
+          ]
+        }
+      ]
+    },
+    {
+      "area_id": 101000095,
+      "part": "part2",
+      "chapter_no": 5,
+      "sub_no": 5,
+      "code": "5-5",
+      "title": "无光",
+      "display_name": "第二部 5-5 无光",
+      "unlock_lv": 50,
+      "stage_count": 6,
+      "star_chests": [
+        6,
+        12,
+        18
+      ],
+      "stages": [
+        {
+          "section_no": 1,
+          "energy_cost": 15,
+          "suggest_cp": 4950283,
+          "star_conditions": [
+            "关卡通关",
+            "全员存活",
+            "在 120 秒内通关"
+          ]
+        },
+        {
+          "section_no": 2,
+          "energy_cost": 15,
+          "suggest_cp": 5683980,
+          "star_conditions": [
+            "关卡通关",
+            "全员存活",
+            "在 120 秒内通关"
+          ]
+        },
+        {
+          "section_no": 3,
+          "energy_cost": 15,
+          "suggest_cp": 4521488,
+          "star_conditions": [
+            "关卡通关",
+            "全员存活",
+            "在 120 秒内通关"
+          ]
+        },
+        {
+          "section_no": 4,
+          "energy_cost": 15,
+          "suggest_cp": 6396742,
+          "star_conditions": [
+            "关卡通关",
+            "全员存活",
+            "在 120 秒内通关"
+          ]
+        },
+        {
+          "section_no": 5,
+          "energy_cost": 15,
+          "suggest_cp": 4543558,
+          "star_conditions": [
+            "关卡通关",
+            "全员存活",
+            "在 120 秒内通关"
+          ]
+        },
+        {
+          "section_no": 6,
+          "energy_cost": 15,
+          "suggest_cp": 4954776,
+          "star_conditions": [
+            "关卡通关",
+            "全员存活",
+            "完成 2 次追击"
+          ]
+        }
+      ]
+    },
+    {
+      "area_id": 101000096,
+      "part": "part2",
+      "chapter_no": 5,
+      "sub_no": 6,
+      "code": "5-6",
+      "title": "命定重逢",
+      "display_name": "第二部 5-6 命定重逢",
+      "unlock_lv": 50,
+      "stage_count": 6,
+      "star_chests": [
+        6,
+        12,
+        18
+      ],
+      "stages": [
+        {
+          "section_no": 1,
+          "energy_cost": 15,
+          "suggest_cp": 4870845,
+          "star_conditions": [
+            "关卡通关",
+            "全员存活",
+            "在 120 秒内通关"
+          ]
+        },
+        {
+          "section_no": 2,
+          "energy_cost": 15,
+          "suggest_cp": 6159388,
+          "star_conditions": [
+            "关卡通关",
+            "全员存活",
+            "在 120 秒内通关"
+          ]
+        },
+        {
+          "section_no": 3,
+          "energy_cost": 15,
+          "suggest_cp": 4955642,
+          "star_conditions": [
+            "关卡通关",
+            "全员存活",
+            "在 120 秒内通关"
+          ]
+        },
+        {
+          "section_no": 4,
+          "energy_cost": 15,
+          "suggest_cp": 6657789,
+          "star_conditions": [
+            "关卡通关",
+            "全员存活",
+            "在 120 秒内通关"
+          ]
+        },
+        {
+          "section_no": 5,
+          "energy_cost": 15,
+          "suggest_cp": 4259137,
+          "star_conditions": [
+            "关卡通关",
+            "全员存活",
+            "在 120 秒内通关"
+          ]
+        },
+        {
+          "section_no": 6,
+          "energy_cost": 15,
+          "suggest_cp": 6321851,
+          "star_conditions": [
+            "关卡通关",
+            "全员存活",
+            "完成 2 次追击"
+          ]
+        }
+      ]
+    }
+  ]
+}

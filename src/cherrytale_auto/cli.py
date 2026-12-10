@@ -65,6 +65,19 @@ def _build_parser() -> argparse.ArgumentParser:
     p_run.add_argument("--no-skip-story", action="store_true", help="禁用自动跳过剧情")
     p_run.add_argument("--allow-replay-3star", action="store_true", help="允许重复攻打已满三星关卡")
     p_run.add_argument("--no-auto-team", action="store_true", help="禁用按三星条件自动检查/调整队伍")
+    p_run.add_argument(
+        "--target-area",
+        default="",
+        help="推进到指定小章节通关后停机（如 2-6 或 '第一部 3-6'；留空为持续推进）",
+    )
+    p_run.add_argument("--no-star-chests", action="store_true", help="禁用自动领取章节右下角星数宝箱")
+    p_run.add_argument("--no-wakeup", action="store_true", help="禁用开始唤醒（不从登录/主页自动点进讨伐）")
+    p_run.add_argument(
+        "--post-action",
+        choices=["none", "return_home", "beep"],
+        default="none",
+        help="任务完成后的收尾动作（none=无，return_home=安全返回主页，beep=提示音）",
+    )
     p_run.add_argument("--save-debug-frames", action="store_true", help="保存每帧调试截图")
     p_run.add_argument("--config", type=Path, default=None, help="自定义规则 JSON 路径")
     return parser
@@ -167,6 +180,10 @@ def _cmd_run(args: argparse.Namespace) -> int:
         auto_skip_story=not args.no_skip_story,
         skip_three_star_stages=not args.allow_replay_3star,
         auto_adjust_team=not args.no_auto_team,
+        target_area_code=args.target_area,
+        enable_wakeup_nav=not args.no_wakeup,
+        claim_star_chests=not args.no_star_chests,
+        post_action=args.post_action,
         save_debug_frames=args.save_debug_frames,
     )
     adapter = Win32WindowAdapter(selected.hwnd, kind=selected.kind)

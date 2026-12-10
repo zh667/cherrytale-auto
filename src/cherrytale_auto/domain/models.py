@@ -75,6 +75,7 @@ class FrameObservation:
     ocr_boxes: tuple[OcrBox, ...] = ()
     star_conditions: tuple[StarConditionItem, ...] = ()
     hero_cards: tuple[HeroCardSlot, ...] = ()
+    claimable_star_chest_px: tuple[int, int] | None = None
 
     @classmethod
     def from_boxes(
@@ -88,6 +89,7 @@ class FrameObservation:
         frame_hash: str = "",
         star_conditions: list[StarConditionItem] | tuple[StarConditionItem, ...] = (),
         hero_cards: list[HeroCardSlot] | tuple[HeroCardSlot, ...] = (),
+        claimable_star_chest_px: tuple[int, int] | None = None,
     ) -> FrameObservation:
         vp = viewport or Rect(0, 0, image_width, image_height)
         return cls(
@@ -99,6 +101,7 @@ class FrameObservation:
             ocr_boxes=tuple(ocr_boxes),
             star_conditions=tuple(star_conditions),
             hero_cards=tuple(hero_cards),
+            claimable_star_chest_px=claimable_star_chest_px,
         )
 
 
@@ -169,6 +172,7 @@ class StopReason(str, Enum):
     NONE = "none"
     USER_STOPPED = "user_stopped"
     MAX_STAGES_REACHED = "max_stages_reached"
+    TARGET_STAGE_REACHED = "target_stage_reached"
     MAX_TICKS_REACHED = "max_ticks_reached"
     STAMINA_EXHAUSTED = "stamina_exhausted"
     DIAMOND_GUARD = "diamond_guard"
@@ -187,6 +191,7 @@ _STOP_REASON_ZH: dict[StopReason, str] = {
     StopReason.NONE: "运行中",
     StopReason.USER_STOPPED: "已手动停止",
     StopReason.MAX_STAGES_REACHED: "已达到本次设定的通关数量上限",
+    StopReason.TARGET_STAGE_REACHED: "已达成设定的目标章节/关卡，安全停机",
     StopReason.MAX_TICKS_REACHED: "已达到最大检测轮数",
     StopReason.STAMINA_EXHAUSTED: "体力不足，按安全策略自动停机（不买钻、不自动喝药）",
     StopReason.DIAMOND_GUARD: "触发钻石/消费硬护栏，已紧急停机防止误花",
@@ -233,16 +238,20 @@ class RunConfig(BaseModel):
     window_title_contains: str = ""
     input_mode: Literal["background", "foreground"] = "background"
     crusade_part: Literal["auto", "part1", "part2"] = "auto"
+    target_area_code: str = ""
     dry_run: bool = False
     max_stages: int = Field(default=0, ge=0, le=9999)
     max_ticks: int = Field(default=0, ge=0, le=100000)
     max_consecutive_defeats: int = Field(default=2, ge=1, le=10)
     max_reconnects: int = Field(default=3, ge=0, le=20)
     stuck_timeout_sec: float = Field(default=45.0, ge=10.0, le=600.0)
+    enable_wakeup_nav: bool = True
     auto_skip_story: bool = True
     auto_skip_battle_anim: bool = True
     skip_three_star_stages: bool = True
     auto_adjust_team: bool = True
+    claim_star_chests: bool = True
+    post_action: Literal["none", "return_home", "beep"] = "none"
     poll_interval_sec: float = Field(default=1.2, ge=0.3, le=10.0)
     click_jitter_px: int = Field(default=4, ge=0, le=20)
     save_debug_frames: bool = False
@@ -256,6 +265,9 @@ class RunStats:
 
     ticks: int = 0
     stages_cleared: int = 0
+    skipped_three_star_stages: int = 0
+    team_swaps: int = 0
+    star_chests_claimed: int = 0
     consecutive_defeats: int = 0
     total_defeats: int = 0
     reconnect_attempts: int = 0

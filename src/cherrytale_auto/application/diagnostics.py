@@ -81,6 +81,8 @@ class ProbeReport:
     guard_verdict: GuardVerdict | None
     saved_paths: dict[str, Path]
     error: str | None = None
+    star_conditions: tuple[tuple[str, bool], ...] = ()
+    viewport_desc: str = ""
 
 
 @dataclass(frozen=True)
@@ -91,6 +93,8 @@ class ReplayReport:
     plan: ActionPlan
     guard_verdict: GuardVerdict
     saved_paths: dict[str, Path]
+    star_conditions: tuple[tuple[str, bool], ...] = ()
+    viewport_desc: str = ""
 
 
 def probe_windows(
@@ -183,6 +187,8 @@ def probe_windows(
             "guard_reason": verdict.reason,
         },
     )
+    vp = obs.viewport
+    vp_desc = f"窗口 {image.width}x{image.height} → 画布 {vp.width}x{vp.height} (+{vp.left},+{vp.top})"
     return ProbeReport(
         candidates=candidates,
         selected=selected,
@@ -194,6 +200,8 @@ def probe_windows(
         guard_verdict=verdict,
         saved_paths=saved,
         error=None if not mostly_black else "截屏内容几乎全黑，请确认窗口未最小化且正常渲染",
+        star_conditions=tuple((c.text, c.achieved) for c in obs.star_conditions),
+        viewport_desc=vp_desc,
     )
 
 
@@ -268,6 +276,8 @@ def replay_image(
             "guard_reason": verdict.reason,
         },
     )
+    vp = obs.viewport
+    vp_desc = f"原图 {image.width}x{image.height} → 画布 {vp.width}x{vp.height} (+{vp.left},+{vp.top})"
     return ReplayReport(
         image_path=image_path,
         ocr_count=len(obs.ocr_boxes),
@@ -275,4 +285,6 @@ def replay_image(
         plan=plan,
         guard_verdict=verdict,
         saved_paths=saved,
+        star_conditions=tuple((c.text, c.achieved) for c in obs.star_conditions),
+        viewport_desc=vp_desc,
     )

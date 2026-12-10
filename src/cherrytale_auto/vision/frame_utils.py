@@ -352,6 +352,58 @@ def extract_hero_cards(
     return tuple(cards)
 
 
+_DEFAULT_STAR_CHEST_SLOTS: tuple[tuple[float, float, float, float], ...] = (
+    (0.278, 0.831, 0.300, 0.802),
+    (0.335, 0.831, 0.356, 0.802),
+    (0.388, 0.831, 0.410, 0.802),
+)
+
+
+def extract_claimable_star_chest(
+    cropped_rgb: np.ndarray,
+    viewport: Rect,
+    ocr_boxes: tuple[OcrBox, ...],
+    chest_slots: tuple[tuple[float, float, float, float], ...] = _DEFAULT_STAR_CHEST_SLOTS,
+) -> tuple[int, int] | None:
+    """Detect a claimable small-chapter Star Chest (`RedDot` active) on `< 讨伐` (`Level_return_Main_new`).
+
+    Decompiled `Step1_Chest..Setp3_Chest` mount `Chest_open_all/RedDot` at `(+24.9, +18.6)` upper-right
+    of the chest body (outside Chest 3's red lid). On locked/claimed chests `red_ratio == 0.000`.
+    """
+    ch, cw, _ = cropped_rgb.shape
+    if cw < 100 or ch < 100:
+        return None
+
+    map_markers = {"每日限量", "最新进度", "讨伐"}
+    if not any(normalize_text(b.text) in map_markers for b in ocr_boxes):
+        return None
+    # Do not check chests if a popup or modal is covering the Crusade map
+    if any(normalize_text(b.text) in {"点击任一空白处关闭", "恭喜获得", "战斗准备", "战斗开始"} for b in ocr_boxes):
+        return None
+
+    rx_rad = max(int(round(0.006 * cw)), 4)
+    ry_rad = max(int(round(0.010 * ch)), 4)
+    for chest_nx, chest_ny, dot_nx, dot_ny in chest_slots:
+        dx = int(round(dot_nx * cw))
+        dy = int(round(dot_ny * ch))
+        patch = cropped_rgb[
+            max(dy - ry_rad, 0) : min(dy + ry_rad + 1, ch),
+            max(dx - rx_rad, 0) : min(dx + rx_rad + 1, cw),
+        ]
+        if patch.size == 0:
+            continue
+        r = patch[:, :, 0]
+        g = patch[:, :, 1]
+        b = patch[:, :, 2]
+        red_ratio = float(np.mean((r > 215) & (g < 65) & (b < 65)))
+        if red_ratio >= 0.18:
+            return (
+                viewport.left + int(round(chest_nx * cw)),
+                viewport.top + int(round(chest_ny * ch)),
+            )
+    return None
+
+
 def compute_frame_hash(image: Image.Image) -> str:
     """Compute a coarse perceptual hash resilient to tiny animation/compression jitter."""
     small = image.convert("L").resize((24, 14), Image.Resampling.BILINEAR)
