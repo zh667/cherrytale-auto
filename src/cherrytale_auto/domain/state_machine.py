@@ -247,6 +247,89 @@ class CrusadeStateMachine:
             return (tx, ty), box
         return None
 
+    def _decide_crusade_part_select(
+        self, observation: FrameObservation, joined: str
+    ) -> ActionPlan | None:
+        """Select Part 1 / Part 2 card on `Level_Main_Select` popup after clicking `讨伐`.
+
+        Excludes `Level_return_Main_new`'s top-left Part switcher dropdown (`norm_x=0.043`) by
+        requiring card titles inside `crusade_part_cards` (`0.18 <= norm_x <= 0.85`) and absence
+        of `crusade_map_phrases` (`最新进度` / `每日限量`).
+        """
+        if not self._rules.part_select_titles:
+            return None
+        if self._has_any_phrase(joined, self._rules.crusade_map_phrases) is not None:
+            return None
+
+        card_roi = self._rules.roi_hints.get("crusade_part_cards", (0.18, 0.12, 0.85, 0.42))
+        part_cards: dict[str, OcrBox] = {}
+        for title in self._rules.part_select_titles:
+            t_norm = normalize_text(title)
+            if not t_norm:
+                continue
+            matches = [
+                b
+                for b in observation.ocr_boxes
+                if self._in_roi(b, card_roi) and normalize_text(b.text) == t_norm
+            ]
+            if matches:
+                part_cards[title] = max(matches, key=lambda b: b.confidence)
+
+        if not part_cards:
+            return None
+
+        has_close_hint = (
+            self._has_any_phrase(joined, self._rules.part_select_close_phrases) is not None
+        )
+        if not has_close_hint and len(part_cards) < 2:
+            return None
+
+        def _is_card_hundred_percent(card_box: OcrBox) -> bool:
+            for b in observation.ocr_boxes:
+                if b.norm_y <= card_box.norm_y or abs(b.norm_x - card_box.norm_x) > 0.16:
+                    continue
+                raw_compact = b.text.replace(" ", "")
+                if "100%" in raw_compact or "%100" in raw_compact:
+                    return True
+            return False
+
+        chosen_title: str | None = None
+        if self._config.crusade_part == "part1" and "第一部" in part_cards:
+            chosen_title = "第一部"
+        elif self._config.crusade_part == "part2" and "第二部" in part_cards:
+            chosen_title = "第二部"
+        else:
+            for title in self._rules.part_select_titles:
+                if title in part_cards and not _is_card_hundred_percent(part_cards[title]):
+                    chosen_title = title
+                    break
+            if chosen_title is None:
+                # Fallback to the latest visible Part card
+                chosen_title = list(part_cards.keys())[-1]
+
+        chosen_box = part_cards[chosen_title]
+        vp = observation.viewport
+        tx = chosen_box.bbox.center[0]
+        # Click center of `StoryCg` inside `Story_BG` (0.18 * canvas height below `Text_Title`)
+        ty = min(
+            chosen_box.bbox.center[1] + int(round(0.18 * vp.height)),
+            vp.top + int(round(0.75 * vp.height)),
+        )
+        mode_note = (
+            "按你指定的部数"
+            if self._config.crusade_part in ("part1", "part2")
+            else "自动按未满 100% 进度优先"
+        )
+        return ActionPlan(
+            kind=ActionKind.CLICK,
+            state=ScreenState.CRUSADE_PART_SELECT,
+            reason=f"检测到讨伐选部界面（{mode_note}），点击「{chosen_title}」卡片进入章节选关",
+            target_px=(tx, ty),
+            target_label=chosen_title,
+            wait_sec=self._rules.timings.post_click_delay_sec,
+            matched_box=chosen_box,
+        )
+
     def _decide_crusade_map(self, observation: FrameObservation) -> ActionPlan:
         """Select the frontier stage on `Level_return_Main_new` (`讨伐` stage list)."""
         vp = observation.viewport
@@ -330,47 +413,50 @@ class CrusadeStateMachine:
         ]
         lock_min_y = min((b.norm_y for b in lock_boxes), default=1.0)
 
-        unlocked_rows = [
+        digit_rows = [
             b
             for b in observation.ocr_boxes
-            if 0.78 <= b.norm_x <= 0.91
+            if 0.78 <= b.norm_x <= 0.87
             and 0.18 <= b.norm_y <= 0.86
             and b.norm_y < (lock_min_y - 0.04)
-            and (
-                _STAGE_DIGIT_RE.match(normalize_text(b.text))
-                or _DROP_LIMIT_RE.match(normalize_text(b.text))
-            )
+            and _STAGE_DIGIT_RE.match(normalize_text(b.text))
         ]
+        drop_rows = [
+            b
+            for b in observation.ocr_boxes
+            if 0.83 <= b.norm_x <= 0.92
+            and 0.18 <= b.norm_y <= 0.86
+            and b.norm_y < (lock_min_y - 0.04)
+            and _DROP_LIMIT_RE.match(normalize_text(b.text))
+        ]
+        unlocked_rows = digit_rows if digit_rows else drop_rows
 
         if unlocked_rows:
             ordered = sorted(unlocked_rows, key=lambda b: b.norm_y, reverse=True)
+            candidates: list[tuple[int, str, OcrBox | None]] = [
+                (b.bbox.center[1], f"讨伐关卡({b.text})", b) for b in ordered
+            ]
             bottom_row = ordered[0]
             boss_slot_norm_y = bottom_row.norm_y + 0.128
-            attempt = self._crusade_map_attempts
-            self._crusade_map_attempts += 1
-
-            # If a Boss row (skull icon instead of digit) sits immediately below the last numbered row,
-            # alternate onto that slot on the second attempt if the first row didn't advance.
-            if attempt % 2 == 1 and boss_slot_norm_y < min(lock_min_y - 0.04, 0.84):
-                ty = vp.top + int(round(boss_slot_norm_y * vp.height))
-                return ActionPlan(
-                    kind=ActionKind.CLICK,
-                    state=ScreenState.CRUSADE_MAP,
-                    reason="尝试点击右侧列表底部 Boss 关卡槽位进入备战",
-                    target_px=(stage_x, ty),
-                    target_label="讨伐前沿Boss关卡",
-                    wait_sec=self._rules.timings.post_click_delay_sec,
+            if boss_slot_norm_y < min(lock_min_y - 0.04, 0.84):
+                candidates.insert(
+                    1,
+                    (
+                        vp.top + int(round(boss_slot_norm_y * vp.height)),
+                        "讨伐前沿Boss关卡",
+                        None,
+                    ),
                 )
-
-            picked = ordered[min(attempt // 2, len(ordered) - 1)]
+            pick_y, pick_label, pick_box = candidates[self._crusade_map_attempts % len(candidates)]
+            self._crusade_map_attempts += 1
             return ActionPlan(
                 kind=ActionKind.CLICK,
                 state=ScreenState.CRUSADE_MAP,
-                reason=f"讨伐选关页选择右侧最新已解锁关卡（标识 '{picked.text}'）进入备战",
-                target_px=(stage_x, picked.bbox.center[1]),
-                target_label=f"讨伐关卡({picked.text})",
+                reason=f"讨伐选关页选择右侧已解锁关卡「{pick_label}」进入备战",
+                target_px=(stage_x, pick_y),
+                target_label=pick_label,
                 wait_sec=self._rules.timings.post_click_delay_sec,
-                matched_box=picked,
+                matched_box=pick_box,
             )
 
         if lock_boxes and lock_min_y <= 0.28 and self._crusade_map_attempts >= 2:
@@ -382,7 +468,7 @@ class CrusadeStateMachine:
             )
 
         # 5. Pure-icon fallback inside right-hand `Section/LevelView` (`norm_x=0.85`, safe stage column)
-        candidate_ys = [y for y in (0.74, 0.58, 0.42, 0.28) if y < (lock_min_y - 0.04)]
+        candidate_ys = [y for y in (0.24, 0.37, 0.50, 0.63, 0.76) if y < (lock_min_y - 0.04)]
         if candidate_ys:
             norm_y = candidate_ys[self._crusade_map_attempts % len(candidate_ys)]
             self._crusade_map_attempts += 1
@@ -946,6 +1032,11 @@ class CrusadeStateMachine:
                     matched_box=box,
                 ),
             )
+
+        # --- Priority 10.5: Crusade Part Selection Popup (`Level_Main_Select`: `第一部` / `第二部`) ---
+        part_plan = self._decide_crusade_part_select(observation, joined)
+        if part_plan is not None:
+            return self._finalize(observation, part_plan)
 
         # --- Priority 11: Crusade Stage Select Screen (`Level_return_Main_new`) ---
         if (

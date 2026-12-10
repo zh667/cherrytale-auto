@@ -52,6 +52,8 @@ class CrusadeRules(BaseModel):
     victory_phrases: list[str] = Field(default_factory=list)
     battle_active_phrases: list[str] = Field(default_factory=list)
     wrong_subpage_headers: list[str] = Field(default_factory=list)
+    part_select_titles: list[str] = Field(default_factory=list)
+    part_select_close_phrases: list[str] = Field(default_factory=list)
     crusade_map_phrases: list[str] = Field(default_factory=list)
     stage_prep_phrases: list[str] = Field(default_factory=list)
     reward_popup_phrases: list[str] = Field(default_factory=list)

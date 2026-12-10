@@ -334,12 +334,19 @@ class CherryTaleAutoApp:
         # Crusade params card
         params = self._make_card(col, "主线讨伐参数")
 
+        self.var_crusade_part = tk.StringVar(value="auto (自动：优先第一部)")
         self.var_max_stages = tk.StringVar(value="0")
         self.var_max_defeats = tk.StringVar(value="2")
         self.var_stuck_timeout = tk.StringVar(value="45")
         self.var_poll_interval = tk.StringVar(value="1.2")
         self.var_save_debug = tk.BooleanVar(value=False)
 
+        self._labeled_combo(
+            params,
+            "讨伐部数选择：",
+            self.var_crusade_part,
+            ["auto (自动：优先第一部)", "part1 (只推第一部)", "part2 (只推第二部)"],
+        )
         self._labeled_entry(params, "最大通关数 (0=持续推进直至停机)：", self.var_max_stages)
         self._labeled_entry(params, "连续战败停止阈值 (次)：", self.var_max_defeats)
         self._labeled_entry(params, "界面静止/卡死超时 (秒)：", self.var_stuck_timeout)
@@ -625,9 +632,14 @@ class CherryTaleAutoApp:
         threading.Thread(target=_job, daemon=True).start()
 
     def _parse_config(self, *, dry_run: bool) -> RunConfig:
+        part_raw = self.var_crusade_part.get().strip().split()[0]
+        crusade_part: Literal["auto", "part1", "part2"] = (
+            part_raw if part_raw in ("auto", "part1", "part2") else "auto"  # type: ignore[assignment]
+        )
         return RunConfig(
             window_target=self.var_target_type.get(),  # type: ignore[arg-type]
             input_mode=self.var_input_mode.get(),  # type: ignore[arg-type]
+            crusade_part=crusade_part,
             dry_run=dry_run,
             max_stages=int(self.var_max_stages.get().strip() or "0"),
             max_consecutive_defeats=int(self.var_max_defeats.get().strip() or "2"),

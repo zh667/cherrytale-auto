@@ -117,6 +117,15 @@
     "试炼",
     "竞技场"
   ],
+  "part_select_titles": [
+    "第一部",
+    "第二部",
+    "第三部"
+  ],
+  "part_select_close_phrases": [
+    "点击任一空白处关闭",
+    "空白处关闭"
+  ],
   "crusade_map_phrases": [
     "最新进度",
     "点击进入关卡",
@@ -158,6 +167,7 @@
     "top_left_header": [0.0, 0.0, 0.26, 0.12],
     "top_currency_bar": [0.26, 0.0, 0.80, 0.10],
     "skip_top_right": [0.65, 0.0, 1.0, 0.30],
+    "crusade_part_cards": [0.18, 0.12, 0.85, 0.42],
     "story_btn_group": [0.58, 0.70, 0.86, 0.88],
     "crusade_stage_list": [0.78, 0.14, 0.92, 0.88],
     "bottom_actions": [0.0, 0.55, 1.0, 1.0],

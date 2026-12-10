@@ -51,6 +51,12 @@ def _build_parser() -> argparse.ArgumentParser:
     p_run.add_argument("--title", default="")
     p_run.add_argument("--hwnd", type=int, default=None)
     p_run.add_argument("--mode", choices=["background", "foreground"], default="background")
+    p_run.add_argument(
+        "--part",
+        choices=["auto", "part1", "part2"],
+        default="auto",
+        help="讨伐部数选择：auto=按未满100%%顺序推(优先第一部)，part1=第一部，part2=第二部",
+    )
     p_run.add_argument("--dry-run", action="store_true", help="只识别与记录计划，不发送鼠标点击")
     p_run.add_argument("--max-stages", type=int, default=0, help="最多通关数（0=不限直到停止条件）")
     p_run.add_argument("--max-ticks", type=int, default=0, help="最多轮询帧数（0=不限）")
@@ -150,6 +156,7 @@ def _cmd_run(args: argparse.Namespace) -> int:
         window_target=args.target,
         window_title_contains=args.title,
         input_mode=args.mode,
+        crusade_part=args.part,
         dry_run=args.dry_run,
         max_stages=args.max_stages,
         max_ticks=args.max_ticks,

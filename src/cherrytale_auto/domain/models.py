@@ -89,6 +89,7 @@ class ScreenState(str, Enum):
     BATTLE_ACTIVE = "battle_active"
     STAGE_PREP = "stage_prep"
     WRONG_SUBPAGE = "wrong_subpage"
+    CRUSADE_PART_SELECT = "crusade_part_select"
     CRUSADE_MAP = "crusade_map"
     CRUSADE_ENTRY = "crusade_entry"
     ADVENTURE_ENTRY = "adventure_entry"
@@ -112,6 +113,7 @@ _SCREEN_STATE_ZH: dict[ScreenState, str] = {
     ScreenState.BATTLE_ACTIVE: "正在战斗中",
     ScreenState.STAGE_PREP: "编队备战页（准备开战）",
     ScreenState.WRONG_SUBPAGE: "其他模式页面（自动返回冒险）",
+    ScreenState.CRUSADE_PART_SELECT: "讨伐选部界面（第一部/第二部）",
     ScreenState.CRUSADE_MAP: "主线讨伐选关页",
     ScreenState.CRUSADE_ENTRY: "冒险页（准备进入讨伐）",
     ScreenState.ADVENTURE_ENTRY: "主界面（准备进入冒险）",
@@ -201,6 +203,7 @@ class RunConfig(BaseModel):
     window_target: Literal["auto", "chrome", "pc_client"] = "auto"
     window_title_contains: str = ""
     input_mode: Literal["background", "foreground"] = "background"
+    crusade_part: Literal["auto", "part1", "part2"] = "auto"
     dry_run: bool = False
     max_stages: int = Field(default=0, ge=0, le=9999)
     max_ticks: int = Field(default=0, ge=0, le=100000)

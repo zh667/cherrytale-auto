@@ -308,6 +308,61 @@ class TestCrusadeStateMachine(unittest.TestCase):
         self.assertEqual(p_fail.state, ScreenState.BATTLE_DEFEAT)
         self.assertEqual(p_fail.target_px, redo_box.bbox.center)
 
+    def test_crusade_part_select_auto_and_explicit_part_and_dropdown_exclusion(self) -> None:
+        # 1. Auto mode picks 第一部 when 第一部 is < 100% (e.g. 4-1 意外的待遇 0%)
+        sm_auto = CrusadeStateMachine(self.rules, RunConfig(crusade_part="auto"))
+        part1 = box("第一部", 350, 122, 60, 24)  # norm_x=0.335, norm_y=0.209
+        part2 = box("第二部", 730, 121, 60, 24)  # norm_x=0.669, norm_y=0.208
+        popup_boxes = [
+            part1,
+            part2,
+            box("4-1意外的待遇", 326, 464, 103, 18),
+            box("0%", 460, 490, 30, 21),
+            box("1-1「通道」", 714, 463, 80, 19),
+            box("%0", 842, 492, 28, 18),
+            box("点击任一空白处关闭", 487, 607, 166, 23),
+        ]
+        p1 = sm_auto.decide(obs(popup_boxes, ts=1.0, h="part_popup_1"))
+        self.assertEqual(p1.state, ScreenState.CRUSADE_PART_SELECT)
+        self.assertEqual(p1.kind, ActionKind.CLICK)
+        self.assertEqual(p1.target_label, "第一部")
+        assert p1.target_px is not None
+        self.assertEqual(p1.target_px[0], part1.bbox.center[0])
+        self.assertGreater(p1.target_px[1], part1.bbox.center[1] + 80)
+
+        # 2. Auto mode advances to 第二部 when 第一部 shows 100%
+        popup_100 = [
+            part1,
+            part2,
+            box("100%", 450, 490, 45, 21),
+            box("0%", 842, 492, 30, 18),
+            box("点击任一空白处关闭", 487, 607, 166, 23),
+        ]
+        p2 = sm_auto.decide(obs(popup_100, ts=2.0, h="part_popup_2"))
+        self.assertEqual(p2.state, ScreenState.CRUSADE_PART_SELECT)
+        self.assertEqual(p2.target_label, "第二部")
+
+        # 3. Explicit part2 config picks 第二部 even when 第一部 is 0%
+        sm_p2 = CrusadeStateMachine(self.rules, RunConfig(crusade_part="part2"))
+        p3 = sm_p2.decide(obs(popup_boxes, ts=3.0, h="part_popup_3"))
+        self.assertEqual(p3.state, ScreenState.CRUSADE_PART_SELECT)
+        self.assertEqual(p3.target_label, "第二部")
+
+        # 4. Left-edge Part switcher dropdown (`norm_x=0.043`) on Level_return_Main_new is NOT mistaken for popup
+        p_map = sm_auto.decide(
+            obs(
+                [
+                    box("第一部", 18, 122, 60, 24),  # left-edge dropdown x=48 -> norm_x=0.042
+                    box("最新进度", 95, 552, 110, 34),
+                    box("每日限量", 965, 110, 90, 28),
+                    box("New", 896, 290, 46, 24),
+                ],
+                ts=4.0,
+                h="map_not_popup",
+            )
+        )
+        self.assertEqual(p_map.state, ScreenState.CRUSADE_MAP)
+
 
 if __name__ == "__main__":
     unittest.main()

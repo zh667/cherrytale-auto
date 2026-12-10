@@ -313,10 +313,15 @@ class CrusadeRunner:
         max_stage_desc = f"最多推 {self._config.max_stages} 关" if self._config.max_stages > 0 else "持续推进直到体力耗尽或章节结束"
         self._emit_log("SUMMARY", "========== 开始主线讨伐任务 ==========")
         self._emit_log("INFO", f"运行模式：{mode_zh}")
+        part_zh = {
+            "auto": "自动选部（优先第一部，100%后推第二部）",
+            "part1": "指定第一部",
+            "part2": "指定第二部",
+        }.get(self._config.crusade_part, self._config.crusade_part)
         self._emit_log(
             "INFO",
             (
-                f"推进规则：{max_stage_desc} | 连续战败 {self._config.max_consecutive_defeats} 次停机 | "
+                f"推进规则：{part_zh} | {max_stage_desc} | 连续战败 {self._config.max_consecutive_defeats} 次停机 | "
                 f"卡死超时 {self._config.stuck_timeout_sec:.0f} 秒 | "
                 f"自动跳剧情={'开' if self._config.auto_skip_story else '关'}"
             ),
