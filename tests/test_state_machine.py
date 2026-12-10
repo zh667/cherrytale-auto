@@ -134,12 +134,12 @@ class TestCrusadeStateMachine(unittest.TestCase):
 
     def test_promo_popup_closes_safely_or_stops_when_no_close_button(self) -> None:
         sm = CrusadeStateMachine(self.rules, RunConfig())
-        p1 = sm.decide(obs([box("特惠礼包", 460, 150), box("关闭", 900, 110)], ts=1.0, h="p1"))
+        p1 = sm.decide(obs([box("推荐礼包", 460, 150), box("关闭", 900, 110)], ts=1.0, h="p1"))
         self.assertEqual(p1.kind, ActionKind.CLICK)
         self.assertTrue(p1.allow_on_promo_dismiss)
         self.assertEqual(p1.target_label, "关闭")
 
-        p2 = sm.decide(obs([box("特惠礼包", 460, 150), box("立即前往", 520, 480)], ts=5.0, h="p2"))
+        p2 = sm.decide(obs([box("推荐礼包", 460, 150), box("立即前往", 520, 480)], ts=5.0, h="p2"))
         self.assertEqual(p2.kind, ActionKind.STOP)
         self.assertEqual(p2.stop_reason, StopReason.DIAMOND_GUARD)
 

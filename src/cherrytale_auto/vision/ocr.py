@@ -33,9 +33,10 @@ class OcrEngine:
         ts = time.time() if timestamp is None else timestamp
         w, h = image.size
         viewport = detect_game_viewport(image)
-        frame_hash = compute_frame_hash(image)
+        cropped = image.crop((viewport.left, viewport.top, viewport.right, viewport.bottom))
+        frame_hash = compute_frame_hash(cropped)
 
-        rgb = np.asarray(image.convert("RGB"), dtype=np.uint8)
+        rgb = np.asarray(cropped.convert("RGB"), dtype=np.uint8)
         engine = self._ensure_engine()
         result, _ = engine(rgb)
 
@@ -51,13 +52,13 @@ class OcrEngine:
                 conf = float(conf_raw)
                 if conf < self._min_confidence or not text.strip():
                     continue
-                xs = [int(round(pt[0])) for pt in polygon]
-                ys = [int(round(pt[1])) for pt in polygon]
+                xs = [int(round(pt[0])) + viewport.left for pt in polygon]
+                ys = [int(round(pt[1])) + viewport.top for pt in polygon]
                 rect = Rect(
-                    left=max(min(xs), 0),
-                    top=max(min(ys), 0),
-                    right=min(max(xs), w),
-                    bottom=min(max(ys), h),
+                    left=max(min(xs), viewport.left),
+                    top=max(min(ys), viewport.top),
+                    right=min(max(xs), viewport.right),
+                    bottom=min(max(ys), viewport.bottom),
                 )
                 cx, cy = rect.center
                 norm_x = (cx - viewport.left) / vp_w

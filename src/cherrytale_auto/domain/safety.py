@@ -132,6 +132,11 @@ class DiamondSafetyGuard:
             for raw in rules.promo_dismiss_phrases
             if normalize_text(raw)
         )
+        self._lobby_markers = tuple(
+            (raw, normalize_text(raw))
+            for raw in rules.lobby_marker_phrases
+            if normalize_text(raw)
+        )
         self._forbidden_click = tuple(
             (raw, normalize_text(raw))
             for raw in rules.forbidden_click_keywords
@@ -147,6 +152,13 @@ class DiamondSafetyGuard:
             if norm in joined:
                 matched.append(raw)
         return tuple(dict.fromkeys(matched))
+
+    def _looks_like_lobby(self, observation: FrameObservation) -> bool:
+        """Main lobby has permanent shortcut icons (e.g. 特惠礼包) that are not modal popups."""
+        if not self._lobby_markers:
+            return False
+        hits = self._find_screen_matches(observation, self._lobby_markers)
+        return len(hits) >= 2
 
     def screen_has_any_spend_keyword(self, observation: FrameObservation) -> tuple[str, ...]:
         """Return any forbidden spend/currency keywords present anywhere on screen."""
@@ -170,13 +182,14 @@ class DiamondSafetyGuard:
                 matched_terms=spend_hits,
             )
 
-        promo_hits = self._find_screen_matches(observation, self._promo_terms)
-        if promo_hits:
-            return ScreenSafetyFinding(
-                blocking_state=ScreenState.PROMO_POPUP,
-                reason=f"检测到促销/礼包弹窗，仅允许安全关闭: {', '.join(promo_hits)}",
-                matched_terms=promo_hits,
-            )
+        if not self._looks_like_lobby(observation):
+            promo_hits = self._find_screen_matches(observation, self._promo_terms)
+            if promo_hits:
+                return ScreenSafetyFinding(
+                    blocking_state=ScreenState.PROMO_POPUP,
+                    reason=f"检测到促销/礼包弹窗，仅允许安全关闭: {', '.join(promo_hits)}",
+                    matched_terms=promo_hits,
+                )
 
         return ScreenSafetyFinding(blocking_state=None, reason="ok")
 

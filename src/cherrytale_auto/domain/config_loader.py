@@ -10,6 +10,7 @@ class SafetyRules(BaseModel):
     stamina_stop_phrases: list[str] = Field(min_length=1)
     hard_spend_stop_phrases: list[str] = Field(min_length=1)
     promo_dismiss_phrases: list[str] = Field(default_factory=list)
+    lobby_marker_phrases: list[str] = Field(default_factory=list)
     forbidden_click_keywords: list[str] = Field(min_length=1)
     click_proximity_radius_norm: float = Field(default=0.085, gt=0.0, le=0.5)
 

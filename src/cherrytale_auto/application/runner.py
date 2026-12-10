@@ -163,10 +163,16 @@ class CrusadeRunner:
         plan = self._machine.decide(observation)
         tick_no = self.stats.ticks
 
+        vp = observation.viewport
+        vp_desc = (
+            f"窗口 {image.width}x{image.height}（已定位游戏画布 {vp.width}x{vp.height}）"
+            if (vp.width != image.width or vp.height != image.height)
+            else f"窗口 {image.width}x{image.height}"
+        )
         self._emit_log(
             "SCAN",
             (
-                f"第 {tick_no} 轮观察 | 窗口 {image.width}x{image.height} | {motion_desc} | "
+                f"第 {tick_no} 轮观察 | {vp_desc} | {motion_desc} | "
                 f"截屏 {cap_ms}ms + 识字 {ocr_ms}ms | 看到：{self._format_ocr_preview(observation)}"
             ),
             tick=tick_no,

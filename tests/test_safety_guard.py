@@ -111,7 +111,7 @@ class TestDiamondSafetyGuard(unittest.TestCase):
     def test_promo_popup_allows_only_explicit_safe_dismiss(self) -> None:
         close_btn = make_box("关闭", 900, 120)
         buy_btn = make_box("购买", 520, 480)
-        obs = make_obs([make_box("特惠礼包", 450, 140), close_btn, buy_btn])
+        obs = make_obs([make_box("推荐礼包", 450, 140), close_btn, buy_btn])
 
         finding = self.guard.inspect_screen(obs)
         self.assertEqual(finding.blocking_state, ScreenState.PROMO_POPUP)
@@ -150,6 +150,41 @@ class TestDiamondSafetyGuard(unittest.TestCase):
             allow_on_promo_dismiss=False,
         )
         self.assertFalse(self.guard.verify_click(obs, bad_plan_2).allowed)
+
+    def test_lobby_shortcut_icons_do_not_false_block_but_remain_unclickable(self) -> None:
+        gift_icon = make_box("特惠礼包", 960, 110)
+        adv_btn = make_box("冒险", 1040, 590)
+        obs = make_obs(
+            [
+                make_box("总战力：93280", 120, 45),
+                make_box("征途任务", 40, 450),
+                make_box("在线奖励", 40, 150),
+                gift_icon,
+                adv_btn,
+            ]
+        )
+        # Main lobby must NOT be mistaken for a blocking promo popup
+        self.assertIsNone(self.guard.inspect_screen(obs).blocking_state)
+        # Clicking 冒险 is allowed
+        adv_plan = ActionPlan(
+            kind=ActionKind.CLICK,
+            state=ScreenState.ADVENTURE_ENTRY,
+            reason="enter adventure",
+            target_px=adv_btn.bbox.center,
+            target_label="冒险",
+            matched_box=adv_btn,
+        )
+        self.assertTrue(self.guard.verify_click(obs, adv_plan).allowed)
+        # Clicking 特惠礼包 icon itself is STILL strictly blocked by Layer 2!
+        gift_plan = ActionPlan(
+            kind=ActionKind.CLICK,
+            state=ScreenState.ADVENTURE_ENTRY,
+            reason="accidental click on gift icon",
+            target_px=gift_icon.bbox.center,
+            target_label="特惠礼包",
+            matched_box=gift_icon,
+        )
+        self.assertFalse(self.guard.verify_click(obs, gift_plan).allowed)
 
     def test_proximity_guard_blocks_click_near_diamond_label(self) -> None:
         diamond_badge = make_box("钻石x50", 500, 400, 100, 36)
