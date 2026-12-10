@@ -1,0 +1,32 @@
+# Python
+__pycache__/
+*.py[cod]
+*$py.class
+*.egg-info/
+dist/
+build/
+.venv/
+venv/
+.pytest_cache/
+.ruff_cache/
+.mypy_cache/
+
+# Local runtime artifacts, screenshots & user profiles (NEVER commit game assets!)
+local_captures/
+logs/
+debug_runs/
+*.png
+*.jpg
+*.jpeg
+*.bmp
+*.webp
+
+# Local user config overrides
+config.local.json
+*.local.json
+
+# OS / IDE
+.DS_Store
+Thumbs.db
+.vscode/
+.idea/

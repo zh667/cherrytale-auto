@@ -1,0 +1,106 @@
+{
+  "schema_version": 1,
+  "game": "Cherry Tale (zh-CN)",
+  "mode": "crusade_main_stage",
+  "safety": {
+    "stamina_stop_phrases": [
+      "体力不足",
+      "购买体力",
+      "体力回复",
+      "确定要以钻石购买体力",
+      "尚有体力药水还没使用"
+    ],
+    "hard_spend_stop_phrases": [
+      "确认消费钻石",
+      "确认消费平台币",
+      "购买讨伐次数",
+      "确认购买",
+      "立即购买",
+      "单次购买",
+      "月卡购买",
+      "CP购买",
+      "购买礼包",
+      "是否花费",
+      "前往储值",
+      "以钻石购买"
+    ],
+    "promo_dismiss_phrases": [
+      "特惠礼包",
+      "推荐礼包",
+      "新手礼包",
+      "首储礼包",
+      "限时福利开放",
+      "月卡礼包",
+      "专属礼包"
+    ],
+    "forbidden_click_keywords": [
+      "购买",
+      "储值",
+      "充值",
+      "钻石",
+      "平台币",
+      "花费",
+      "月卡",
+      "礼包",
+      "订阅",
+      "商城",
+      "ECP",
+      "E币"
+    ],
+    "click_proximity_radius_norm": 0.085
+  },
+  "disconnect_phrases": [
+    "目前网路不稳断线了",
+    "重新连线",
+    "重新登入游戏",
+    "网路异常",
+    "重新连接网路",
+    "资源下载逾时"
+  ],
+  "chapter_end_phrases": [
+    "无下一关",
+    "此章节尚未解锁"
+  ],
+  "defeat_phrases": [
+    "失败了",
+    "战斗失败",
+    "挑战失败",
+    "重新挑战"
+  ],
+  "victory_phrases": [
+    "胜利",
+    "下一关",
+    "自动进入下一关",
+    "章节完成"
+  ],
+  "battle_active_phrases": [
+    "自动战斗中无法操作",
+    "准备自动战斗",
+    "已开启，跳过战斗演出",
+    "跳过战斗演出"
+  ],
+  "buttons": {
+    "next_stage": ["下一关"],
+    "start_battle": ["开始战斗", "挑战关卡", "出战", "挑战"],
+    "enter_crusade": ["讨伐", "返回讨伐"],
+    "enter_adventure": ["冒险"],
+    "skip_story": ["跳过剧情", "跳过教学", "跳过动画", "秒跳过", "跳过"],
+    "skip_battle_anim": ["跳过该场次战斗", "跳过战斗演出"],
+    "retry_battle": ["重新挑战"],
+    "continue_or_leave": ["点击离开", "点选关闭", "继续", "点击任意处继续"],
+    "safe_dismiss": ["取消", "关闭", "点选关闭", "返回"],
+    "confirm_non_spend": ["确认", "确定"]
+  },
+  "roi_hints": {
+    "skip_top_right": [0.65, 0.0, 1.0, 0.30],
+    "bottom_actions": [0.0, 0.55, 1.0, 1.0],
+    "center_modal": [0.15, 0.15, 0.85, 0.85]
+  },
+  "timings": {
+    "poll_interval_sec": 1.2,
+    "post_click_delay_sec": 1.0,
+    "battle_wait_sec": 2.0,
+    "reconnect_wait_sec": 4.0,
+    "click_jitter_px": 4
+  }
+}
