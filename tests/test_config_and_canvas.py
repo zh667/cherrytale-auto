@@ -18,6 +18,7 @@ from cherrytale_auto.domain import (
     load_crusade_rules,
 )
 from cherrytale_auto.vision import (
+    OcrEngine,
     compute_frame_hash,
     detect_game_viewport,
     is_mostly_black,
@@ -41,9 +42,38 @@ class _FakeOcr:
 class TestConfigAndVisionUtils(unittest.TestCase):
     def test_load_default_crusade_rules(self) -> None:
         rules = load_crusade_rules()
-        self.assertEqual(rules.schema_version, 1)
+        self.assertEqual(rules.schema_version, 2)
         self.assertIn("体力不足", rules.safety.stamina_stop_phrases)
         self.assertIn("确认消费钻石", rules.safety.hard_spend_stop_phrases)
+        self.assertIn("战斗开始", rules.buttons.start_battle)
+        self.assertNotIn("挑战关卡", rules.buttons.start_battle)
+        self.assertNotIn("挑战", rules.buttons.start_battle)
+
+    def test_rgb_webgl_canvas_detection_with_isoluminant_pastel_top_bar(self) -> None:
+        # Regression test for tick_0012 (挑战关卡): pastel pink wallpaper (250, 200, 232) and
+        # light gray-blue game top bar (210, 219, 224) share nearly identical grayscale luminance,
+        # which previously defeated grayscale edge detection.
+        img = Image.new("RGB", (1920, 1032), (250, 200, 232))
+        draw = ImageDraw.Draw(img)
+        # Simulated Chrome/EROLABS full-width top bars
+        draw.rectangle([0, 0, 1920, 120], fill=(242, 244, 248))
+        draw.rectangle([0, 120, 1920, 196], fill=(24, 28, 36))
+        # Centered 1136x640 Unity WebGL canvas at (388, 272, 1524, 912) — symmetric center=(960, _)
+        # Note: (392 + 1528)/2 = 960
+        draw.rectangle([392, 272, 1527, 911], fill=(210, 219, 224))
+        vp = detect_game_viewport(img)
+        self.assertAlmostEqual(vp.left, 392, delta=2)
+        self.assertAlmostEqual(vp.top, 272, delta=2)
+        self.assertAlmostEqual(vp.width, 1136, delta=4)
+        self.assertAlmostEqual(vp.height, 640, delta=4)
+
+        # Also verify OcrEngine caches confirmed 1136x640 viewport across dark transition frames
+        engine = OcrEngine()
+        resolved_1 = engine._resolve_viewport(img)
+        self.assertAlmostEqual(resolved_1.width, 1136, delta=4)
+        fade_black = Image.new("RGB", (1920, 1032), (5, 5, 5))
+        resolved_2 = engine._resolve_viewport(fade_black)
+        self.assertEqual(resolved_2, resolved_1)
 
     def test_black_detection_and_frame_hash(self) -> None:
         black = Image.new("RGB", (640, 360), (0, 0, 0))

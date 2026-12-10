@@ -88,6 +88,8 @@ class ScreenState(str, Enum):
     STORY_SKIP = "story_skip"
     BATTLE_ACTIVE = "battle_active"
     STAGE_PREP = "stage_prep"
+    WRONG_SUBPAGE = "wrong_subpage"
+    CRUSADE_MAP = "crusade_map"
     CRUSADE_ENTRY = "crusade_entry"
     ADVENTURE_ENTRY = "adventure_entry"
     REWARD_OR_CONTINUE = "reward_or_continue"
@@ -108,10 +110,12 @@ _SCREEN_STATE_ZH: dict[ScreenState, str] = {
     ScreenState.BATTLE_VICTORY: "战斗胜利结算",
     ScreenState.STORY_SKIP: "剧情对话（可跳过）",
     ScreenState.BATTLE_ACTIVE: "正在战斗中",
-    ScreenState.STAGE_PREP: "备战/选关界面",
+    ScreenState.STAGE_PREP: "编队备战页（准备开战）",
+    ScreenState.WRONG_SUBPAGE: "其他模式页面（自动返回冒险）",
+    ScreenState.CRUSADE_MAP: "主线讨伐选关页",
     ScreenState.CRUSADE_ENTRY: "冒险页（准备进入讨伐）",
     ScreenState.ADVENTURE_ENTRY: "主界面（准备进入冒险）",
-    ScreenState.REWARD_OR_CONTINUE: "结算/提示弹窗",
+    ScreenState.REWARD_OR_CONTINUE: "奖励/提示弹窗",
     ScreenState.UNKNOWN: "过渡或加载中",
 }
 

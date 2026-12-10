@@ -216,6 +216,61 @@ class TestDiamondSafetyGuard(unittest.TestCase):
         verdict = self.guard.verify_click(obs, plan)
         self.assertFalse(verdict.allowed)
 
+    def test_use_energy_potion_modal_stops_as_stamina_exhausted(self) -> None:
+        # Decompiled `Global_MainUI_UseEnergy` shows `使用道具` + `使用` + `关闭`
+        use_btn = make_box("使用", 780, 320, 90, 38)
+        obs = make_obs(
+            [
+                make_box("使用道具", 510, 120, 140, 40),
+                use_btn,
+                make_box("关闭", 520, 520, 100, 40),
+            ]
+        )
+        finding = self.guard.inspect_screen(obs)
+        self.assertEqual(finding.blocking_state, ScreenState.STAMINA_EXHAUSTED)
+        plan = ActionPlan(
+            kind=ActionKind.CLICK,
+            state=ScreenState.STAGE_PREP,
+            reason="try use",
+            target_px=use_btn.bbox.center,
+            target_label="使用",
+            matched_box=use_btn,
+        )
+        self.assertFalse(self.guard.verify_click(obs, plan).allowed)
+
+    def test_top_currency_plus_bar_is_hard_blocked(self) -> None:
+        # `Global_NoneStackUI_All` currency/stamina "+" buttons sit in x=0.26..0.80, y<=0.10
+        obs = make_obs([make_box("25834", 460, 18, 80, 26), make_box("讨伐", 240, 340)])
+        plan = ActionPlan(
+            kind=ActionKind.CLICK,
+            state=ScreenState.CRUSADE_ENTRY,
+            reason="accidental click on top diamond plus bar",
+            target_px=(520, 28),
+            target_label="讨伐",
+        )
+        verdict = self.guard.verify_click(obs, plan)
+        self.assertFalse(verdict.allowed)
+        self.assertIn("top_currency_bar", verdict.matched_terms)
+
+    def test_benign_free_diamond_reward_text_does_not_false_block_reward_confirm(self) -> None:
+        ok_btn = make_box("确定", 510, 520, 120, 44)
+        obs = make_obs(
+            [
+                make_box("恭喜获得", 490, 140, 150, 40),
+                make_box("完成星等挑战获得免费钻石", 380, 280, 340, 36),
+                ok_btn,
+            ]
+        )
+        plan = ActionPlan(
+            kind=ActionKind.CLICK,
+            state=ScreenState.REWARD_OR_CONTINUE,
+            reason="claim stage clear reward",
+            target_px=ok_btn.bbox.center,
+            target_label="确定",
+            matched_box=ok_btn,
+        )
+        self.assertTrue(self.guard.verify_click(obs, plan).allowed)
+
 
 if __name__ == "__main__":
     unittest.main()

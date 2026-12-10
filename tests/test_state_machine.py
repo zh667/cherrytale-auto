@@ -165,6 +165,149 @@ class TestCrusadeStateMachine(unittest.TestCase):
         p2 = sm.decide(obs([box("自动战斗中无法操作", 480, 560)], ts=60.0, h="b1"))
         self.assertEqual(p2.kind, ActionKind.WAIT)
 
+    def test_adventure_map_clicks_crusade_not_challenge_mode_and_ignores_back_header(self) -> None:
+        # Regression test for Live Run #2: Adventure map has `< 冒险`, `讨伐`, `挑战关卡`, `素材关卡`, `辉煌航迹`
+        sm = CrusadeStateMachine(self.rules, RunConfig())
+        p = sm.decide(
+            obs(
+                [
+                    box("冒险", 45, 16, 70, 32),  # top-left `< 冒险` back button
+                    box("挑战关卡", 520, 210, 110, 34),
+                    box("讨伐", 210, 320, 90, 34),
+                    box("素材关卡", 510, 500, 110, 34),
+                    box("辉煌航迹", 790, 410, 110, 34),
+                ],
+                ts=1.0,
+                h="adv_map",
+            )
+        )
+        self.assertEqual(p.state, ScreenState.CRUSADE_ENTRY)
+        self.assertEqual(p.kind, ActionKind.CLICK)
+        self.assertEqual(p.target_label, "讨伐")
+
+    def test_wrong_subpage_challenge_mode_clicks_top_left_back_to_recover(self) -> None:
+        # Regression test for Live Run #2 tick_0012 (`< 挑战关卡`)
+        sm = CrusadeStateMachine(self.rules, RunConfig())
+        back_header = box("挑战关卡", 42, 16, 110, 32)
+        p = sm.decide(
+            obs(
+                [
+                    back_header,
+                    box("战术教学", 210, 180, 110, 30),
+                    box("通关奖励", 780, 110, 110, 30),
+                ],
+                ts=2.0,
+                h="wrong_challenge",
+            )
+        )
+        self.assertEqual(p.state, ScreenState.WRONG_SUBPAGE)
+        self.assertEqual(p.kind, ActionKind.CLICK)
+        self.assertEqual(p.target_px, back_header.bbox.center)
+
+    def test_decompiled_crusade_map_ignores_storybox_new_and_picks_stage_list_new(self) -> None:
+        sm = CrusadeStateMachine(self.rules, RunConfig())
+        # `< 讨伐` at top-left, StoryBox `New` at x=850 (norm_x=0.748), stage row `New` at x=919 (norm_x=0.809)
+        p = sm.decide(
+            obs(
+                [
+                    box("讨伐", 42, 16, 70, 32),
+                    box("启程献礼", 90, 205, 90, 32),
+                    box("最新进度", 95, 552, 110, 34),
+                    box("每日限量", 965, 110, 90, 28),
+                    box("通关奖励", 1045, 110, 90, 28),
+                    box("New", 827, 391, 46, 24),  # StoryBox New (norm_x = 850/1136 = 0.748) -> IGNORE!
+                    box("解锁", 755, 478, 80, 32),
+                    box("New", 896, 290, 46, 24),  # Stage row New (norm_x = 919/1136 = 0.809) -> PICK!
+                ],
+                ts=5.0,
+                h="crusade_map_1",
+            )
+        )
+        self.assertEqual(p.state, ScreenState.CRUSADE_MAP)
+        self.assertEqual(p.kind, ActionKind.CLICK)
+        assert p.target_px is not None
+        # Target X is stage column 0.85 * 1136 = 966, Y is slightly below stage New badge (~302 + 27 = 329)
+        self.assertAlmostEqual(p.target_px[0], 966, delta=5)
+        self.assertAlmostEqual(p.target_px[1], 329, delta=8)
+        self.assertTrue(sm.guard.verify_click(obs([box("解锁", 755, 478, 80, 32)], ts=5.0, h="c"), p).allowed)
+
+    def test_decompiled_crusade_map_clicks_latest_progress_then_frontier_stage(self) -> None:
+        sm = CrusadeStateMachine(self.rules, RunConfig())
+        latest_box = box("最新进度", 95, 552, 110, 34)
+        map_boxes = [
+            box("讨伐", 42, 16, 70, 32),
+            latest_box,
+            box("每日限量", 965, 110, 90, 28),
+            box("1", 916, 180, 24, 24),
+            box("2", 916, 265, 24, 24),
+            box("Lv.45", 904, 355, 50, 22),
+        ]
+        # Visit tick 1 (no New badge): clicks `最新进度` first
+        p1 = sm.decide(obs(map_boxes, ts=1.0, h="cm_a"))
+        self.assertEqual(p1.state, ScreenState.CRUSADE_MAP)
+        self.assertEqual(p1.target_label, "最新进度")
+        self.assertEqual(p1.target_px, latest_box.bbox.center)
+
+        # Visit tick 2: picks highest unlocked stage ("2" at y~277) above `Lv.45` lock (y~366)
+        p2 = sm.decide(obs(map_boxes, ts=2.5, h="cm_b"))
+        self.assertEqual(p2.state, ScreenState.CRUSADE_MAP)
+        assert p2.target_px is not None
+        self.assertAlmostEqual(p2.target_px[0], 966, delta=5)
+        self.assertAlmostEqual(p2.target_px[1], 277, delta=5)
+
+    def test_decompiled_team_prep_story_icon_skip_and_sprite_battle_results(self) -> None:
+        sm = CrusadeStateMachine(self.rules, RunConfig())
+
+        # 1. Fight_team_Anime uses `战斗开始` (not just `开始战斗`)
+        start_box = box("战斗开始", 913, 550, 94, 48)
+        p_prep = sm.decide(obs([box("队伍总战斗力", 110, 25), start_box], ts=1.0, h="prep"))
+        self.assertEqual(p_prep.state, ScreenState.STAGE_PREP)
+        self.assertEqual(p_prep.target_label, "战斗开始")
+
+        # 2. Story_PerfromUI icon-only skip anchored from `OFF` in bottom-right BtnGroup
+        off_box = box("OFF", 787, 498, 51, 27)  # center=(812, 511), norm=(0.715, 0.798)
+        p_story = sm.decide(obs([box("樱境少女", 120, 495), off_box], ts=3.0, h="story_ui"))
+        self.assertEqual(p_story.state, ScreenState.STORY_SKIP)
+        self.assertEqual(p_story.kind, ActionKind.CLICK)
+        assert p_story.target_px is not None
+        # 812 + 0.206 * 1136 = 1046, y = 511
+        self.assertAlmostEqual(p_story.target_px[0], 1046, delta=4)
+        self.assertEqual(p_story.target_px[1], off_box.bbox.center[1])
+
+        # 3. Story skip confirmation dialog (`取消` | `观看剧情` | `确认`)
+        confirm_box = box("确认", 680, 380, 106, 32)
+        p_confirm = sm.decide(
+            obs([box("取消", 340, 380), box("观看剧情", 510, 380), confirm_box], ts=4.5, h="story_dlg")
+        )
+        self.assertEqual(p_confirm.state, ScreenState.STORY_SKIP)
+        self.assertEqual(p_confirm.target_px, confirm_box.bbox.center)
+
+        # 4. Battle_Main detected via HUD `Stage 1` or `Auto`
+        p_bat = sm.decide(obs([box("Stage 1", 120, 24, 90, 28), box("Auto", 48, 535, 64, 30)], ts=7.0, h="bat"))
+        self.assertEqual(p_bat.state, ScreenState.BATTLE_ACTIVE)
+        self.assertEqual(p_bat.kind, ActionKind.WAIT)
+
+        # 5. BattleResult_Main detected via `获得经验` / `获得道具` + `下一关` (even without `"胜利"` text!)
+        next_box = box("下一关", 920, 560, 111, 31)
+        p_vic = sm.decide(
+            obs([box("获得经验", 180, 210), box("获得道具", 680, 280), next_box], ts=20.0, h="vic")
+        )
+        self.assertEqual(p_vic.state, ScreenState.BATTLE_VICTORY)
+        self.assertEqual(p_vic.target_px, next_box.bbox.center)
+        self.assertEqual(sm.stats.stages_cleared, 1)
+
+        # 6. BattleFail_Main detected via `STATS` + `Redo` + `EXIT` (without `"失败"` text!)
+        redo_box = box("Redo", 420, 575, 66, 40)
+        p_fail = sm.decide(
+            obs(
+                [box("STATS", 340, 575, 66, 40), redo_box, box("EXIT", 500, 575, 66, 40)],
+                ts=35.0,
+                h="fail",
+            )
+        )
+        self.assertEqual(p_fail.state, ScreenState.BATTLE_DEFEAT)
+        self.assertEqual(p_fail.target_px, redo_box.bbox.center)
+
 
 if __name__ == "__main__":
     unittest.main()

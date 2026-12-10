@@ -18,11 +18,16 @@ class SafetyRules(BaseModel):
 class ButtonRules(BaseModel):
     next_stage: list[str] = Field(min_length=1)
     start_battle: list[str] = Field(min_length=1)
+    one_touch_team: list[str] = Field(default_factory=list)
+    latest_progress: list[str] = Field(default_factory=list)
+    enter_stage_hint: list[str] = Field(default_factory=list)
     enter_crusade: list[str] = Field(min_length=1)
     enter_adventure: list[str] = Field(min_length=1)
     skip_story: list[str] = Field(min_length=1)
+    story_watch_marker: list[str] = Field(default_factory=list)
     skip_battle_anim: list[str] = Field(default_factory=list)
     retry_battle: list[str] = Field(default_factory=list)
+    battle_exit: list[str] = Field(default_factory=list)
     continue_or_leave: list[str] = Field(default_factory=list)
     safe_dismiss: list[str] = Field(min_length=1)
     confirm_non_spend: list[str] = Field(min_length=1)
@@ -37,7 +42,7 @@ class TimingRules(BaseModel):
 
 
 class CrusadeRules(BaseModel):
-    schema_version: int = 1
+    schema_version: int = 2
     game: str
     mode: str
     safety: SafetyRules
@@ -46,6 +51,10 @@ class CrusadeRules(BaseModel):
     defeat_phrases: list[str] = Field(default_factory=list)
     victory_phrases: list[str] = Field(default_factory=list)
     battle_active_phrases: list[str] = Field(default_factory=list)
+    wrong_subpage_headers: list[str] = Field(default_factory=list)
+    crusade_map_phrases: list[str] = Field(default_factory=list)
+    stage_prep_phrases: list[str] = Field(default_factory=list)
+    reward_popup_phrases: list[str] = Field(default_factory=list)
     buttons: ButtonRules
     roi_hints: dict[str, tuple[float, float, float, float]] = Field(default_factory=dict)
     timings: TimingRules = Field(default_factory=TimingRules)

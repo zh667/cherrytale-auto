@@ -7,15 +7,24 @@ import numpy as np
 from PIL import Image
 
 from cherrytale_auto.domain.models import FrameObservation, OcrBox, Rect
-from cherrytale_auto.vision.frame_utils import compute_frame_hash, detect_game_viewport
+from cherrytale_auto.vision.frame_utils import (
+    compute_frame_hash,
+    detect_game_viewport,
+    is_embedded_subviewport,
+)
 
 
 class OcrEngine:
-    """Lazy RapidOCR wrapper returning pure `FrameObservation` instances."""
+    """Lazy RapidOCR wrapper returning pure `FrameObservation` instances.
+
+    Caches confirmed embedded WebGL canvas bounds per `(window_width, window_height)` so fade-to-black
+    or low-contrast transition frames never drop back to OCRing outer browser chrome.
+    """
 
     def __init__(self, *, min_confidence: float = 0.55) -> None:
         self._min_confidence = min_confidence
         self._engine: Any = None
+        self._cached_viewports: dict[tuple[int, int], Rect] = {}
 
     def _ensure_engine(self) -> Any:
         if self._engine is None:
@@ -23,6 +32,17 @@ class OcrEngine:
 
             self._engine = RapidOCR()
         return self._engine
+
+    def _resolve_viewport(self, image: Image.Image) -> Rect:
+        w, h = image.size
+        detected = detect_game_viewport(image)
+        if is_embedded_subviewport(detected, w, h):
+            self._cached_viewports[(w, h)] = detected
+            return detected
+        cached = self._cached_viewports.get((w, h))
+        if cached is not None:
+            return cached
+        return detected
 
     def observe(
         self,
@@ -32,7 +52,7 @@ class OcrEngine:
     ) -> FrameObservation:
         ts = time.time() if timestamp is None else timestamp
         w, h = image.size
-        viewport = detect_game_viewport(image)
+        viewport = self._resolve_viewport(image)
         cropped = image.crop((viewport.left, viewport.top, viewport.right, viewport.bottom))
         frame_hash = compute_frame_hash(cropped)
 

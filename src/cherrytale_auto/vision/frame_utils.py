@@ -18,24 +18,38 @@ def is_mostly_black(image: Image.Image, threshold: int = 12) -> tuple[bool, floa
     return non_black < 0.02, non_black
 
 
-def _detect_embedded_webgl_canvas(gray: np.ndarray) -> Rect | None:
+def is_embedded_subviewport(rect: Rect, image_width: int, image_height: int) -> bool:
+    """Return True if `rect` is a centered ~16:9 embedded game canvas smaller than the window."""
+    if rect.width <= 0 or rect.height <= 0:
+        return False
+    if rect.width >= image_width - 40 or rect.height >= image_height - 80:
+        return False
+    aspect = rect.width / max(rect.height, 1)
+    if abs(aspect - (1136.0 / 640.0)) > 0.05:
+        return False
+    mid_x = (rect.left + rect.right) / 2.0
+    max_center_err = max(20.0, image_width * 0.025)
+    return abs(mid_x - (image_width / 2.0)) <= max_center_err
+
+
+def _detect_embedded_webgl_canvas(rgb: np.ndarray) -> Rect | None:
     """Detect a horizontally-centered 16:9 (1136x640) Unity WebGL canvas inside a browser frame.
 
-    Distinguishes the true embedded canvas rectangle from full-width Chrome/EROLABS header bars by
-    requiring (1) tight horizontal symmetry around window center, and (2) strong horizontal edge
-    inside [lx, rx] that does NOT span the full window width outside [lx, rx].
+    Uses per-pixel max-channel RGB gradient (`max(|dR|, |dG|, |dB|)`) rather than grayscale so
+    pastel/light game headers with similar luminance to the webpage wallpaper still produce sharp
+    (>99%) 4-sided rectangle edges, while rejecting full-width Chrome/EROLABS header bars.
     """
-    h, w = gray.shape
+    h, w, _ = rgb.shape
     if w < 1200 or h < 700:
         return None
 
     y_browser_skip = int(h * 0.14)
-    gf = gray.astype(np.float32)
-    gx = np.abs(np.diff(gf, axis=1))
-    gy = np.abs(np.diff(gf, axis=0))
+    rf = rgb.astype(np.float32)
+    gx = np.abs(np.diff(rf, axis=1)).max(axis=2)
+    gy = np.abs(np.diff(rf, axis=0)).max(axis=2)
 
-    col_hits = (gx[y_browser_skip:, :] > 15.0).sum(axis=0)
-    min_v_hits = int((h - y_browser_skip) * 0.38)
+    col_hits = (gx[y_browser_skip:, :] > 12.0).sum(axis=0)
+    min_v_hits = int((h - y_browser_skip) * 0.36)
     left_cands = [int(x) for x in np.where(col_hits[: int(w * 0.45)] >= min_v_hits)[0]]
     right_cands = [
         int(x + int(w * 0.55))
@@ -44,8 +58,8 @@ def _detect_embedded_webgl_canvas(gray: np.ndarray) -> Rect | None:
     if not left_cands or not right_cands:
         return None
 
-    left_peaks = sorted(left_cands, key=lambda x: int(col_hits[x]), reverse=True)[:10]
-    right_peaks = sorted(right_cands, key=lambda x: int(col_hits[x]), reverse=True)[:10]
+    left_peaks = sorted(left_cands, key=lambda x: int(col_hits[x]), reverse=True)[:12]
+    right_peaks = sorted(right_cands, key=lambda x: int(col_hits[x]), reverse=True)[:12]
 
     best_rect: Rect | None = None
     best_score = 0.0
@@ -69,10 +83,9 @@ def _detect_embedded_webgl_canvas(gray: np.ndarray) -> Rect | None:
                 continue
 
             # Reject full-width browser/navbar horizontal lines: canvas top edge is strong inside
-            # [lx, rx] and weak outside [lx, rx]. Check all qualifying top rows (not just argmax,
-            # since inner search-bar borders like y=182 may score high on top alone but lack a
-            # matching bottom border at ty + exp_h).
-            in_row = (gy[y_browser_skip:max_ty, lx:rx] > 14.0).mean(axis=1)
+            # [lx, rx] and weak outside [lx, rx]. Check all qualifying top rows so inner UI bars
+            # without a matching 16:9 bottom edge cannot shadow the true canvas top border.
+            in_row = (gy[y_browser_skip:max_ty, lx:rx] > 12.0).mean(axis=1)
             out_cols = np.concatenate(
                 [
                     gy[y_browser_skip:max_ty, 10 : max(lx - 10, 11)],
@@ -80,12 +93,11 @@ def _detect_embedded_webgl_canvas(gray: np.ndarray) -> Rect | None:
                 ],
                 axis=1,
             )
-            out_row = (out_cols > 14.0).mean(axis=1) if out_cols.size else np.zeros_like(in_row)
-            valid_top_rels = np.where((in_row >= 0.45) & (out_row <= 0.35))[0]
+            out_row = (out_cols > 12.0).mean(axis=1) if out_cols.size else np.zeros_like(in_row)
+            valid_top_rels = np.where((in_row >= 0.42) & (out_row <= 0.38))[0]
             if valid_top_rels.size == 0:
                 continue
 
-            # Rank candidate top rows by contrast and test top 12 for a matching 4-sided rectangle
             ranked_rels = sorted(
                 (int(r) for r in valid_top_rels),
                 key=lambda r: float(in_row[r] - 1.2 * out_row[r]),
@@ -96,22 +108,23 @@ def _detect_embedded_webgl_canvas(gray: np.ndarray) -> Rect | None:
                 ty = y_browser_skip + top_rel
                 by = min(ty + exp_h, h)
 
-                v_left = float((gx[ty:by, lx] > 14.0).mean())
-                v_right = float((gx[ty:by, rx] > 14.0).mean())
+                v_left = float((gx[ty:by, max(lx - 1, 0) : min(lx + 2, w - 1)] > 12.0).max(axis=1).mean())
+                v_right = float((gx[ty:by, max(rx - 1, 0) : min(rx + 2, w - 1)] > 12.0).max(axis=1).mean())
                 if v_left < 0.45 or v_right < 0.45:
                     continue
 
                 b_lo = max(by - 12, ty + 100)
                 b_hi = min(by + 12, h - 2)
                 bot_edge_ratio = (
-                    float((gy[b_lo:b_hi, lx:rx] > 14.0).mean(axis=1).max())
+                    float((gy[b_lo:b_hi, lx:rx] > 12.0).mean(axis=1).max())
                     if b_hi > b_lo
                     else 0.0
                 )
                 if bot_edge_ratio < 0.30:
                     continue
 
-                score = float(in_row[top_rel]) + bot_edge_ratio + v_left + v_right
+                # Add interior-vs-margin RGB contrast bonus so the exact outer border wins ties
+                score = float(in_row[top_rel]) + bot_edge_ratio + v_left + v_right - float(out_row[top_rel])
                 if score > best_score:
                     best_score = score
                     best_rect = Rect(lx, ty, rx, by)
@@ -130,11 +143,12 @@ def detect_game_viewport(image: Image.Image) -> Rect:
         return Rect(0, 0, w, h)
 
     arr = np.asarray(image.convert("RGB"), dtype=np.uint8)
-    gray = cv2.cvtColor(arr, cv2.COLOR_RGB2GRAY)
 
-    embedded = _detect_embedded_webgl_canvas(gray)
+    embedded = _detect_embedded_webgl_canvas(arr)
     if embedded is not None:
         return embedded
+
+    gray = cv2.cvtColor(arr, cv2.COLOR_RGB2GRAY)
 
     # Trim dark near-uniform letterbox margins only if clearly larger than 4% of dimension.
     row_std = gray.std(axis=1)

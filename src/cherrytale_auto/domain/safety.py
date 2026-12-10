@@ -85,6 +85,24 @@ _TRAD_TO_SIMP = str.maketrans(
         "麼": "么",
         "嗎": "吗",
         "給": "给",
+        "獻": "献",
+        "經": "经",
+        "驗": "验",
+        "獲": "获",
+        "處": "处",
+        "觀": "观",
+        "劇": "剧",
+        "組": "组",
+        "鍵": "键",
+        "擊": "击",
+        "陣": "阵",
+        "條": "条",
+        "種": "种",
+        "類": "类",
+        "煉": "炼",
+        "術": "术",
+        "輝": "辉",
+        "跡": "迹",
     }
 )
 
@@ -116,6 +134,10 @@ class DiamondSafetyGuard:
 
     _SAFE_DISMISS_EXACT = frozenset({"取消", "关闭", "点选关闭", "返回", "x", "×"})
     _CONFIRM_LABELS = frozenset({"确认", "确定", "ok", "yes"})
+    # Top-center currency & stamina "+" bar in Global_NoneStackUI_All (1136x640 canvas)
+    _TOP_CURRENCY_BAR_ROI = (0.26, 0.0, 0.80, 0.10)
+    # Benign passive reward phrases that contain "钻石" without representing a spend action
+    _BENIGN_DIAMOND_SUBSTRINGS = ("免费钻石",)
 
     def __init__(self, rules: SafetyRules) -> None:
         self._rules = rules
@@ -162,7 +184,24 @@ class DiamondSafetyGuard:
 
     def screen_has_any_spend_keyword(self, observation: FrameObservation) -> tuple[str, ...]:
         """Return any forbidden spend/currency keywords present anywhere on screen."""
-        return self._find_screen_matches(observation, self._forbidden_click)
+        sanitized_parts: list[str] = []
+        for b in observation.ocr_boxes:
+            norm = normalize_text(b.text)
+            for benign in self._BENIGN_DIAMOND_SUBSTRINGS:
+                norm = norm.replace(benign, "")
+            if norm:
+                sanitized_parts.append(norm)
+        joined = " ".join(sanitized_parts)
+        matched: list[str] = []
+        for raw, norm in self._forbidden_click:
+            if norm and norm in joined:
+                matched.append(raw)
+        return tuple(dict.fromkeys(matched))
+
+    def _is_use_energy_potion_modal(self, observation: FrameObservation) -> bool:
+        """Detect decompiled `Global_MainUI_UseEnergy` stamina-item popup (`使用道具` + `使用` + `关闭`)."""
+        norms = {normalize_text(b.text) for b in observation.ocr_boxes if b.text}
+        return "使用道具" in norms and "使用" in norms and "关闭" in norms
 
     def inspect_screen(self, observation: FrameObservation) -> ScreenSafetyFinding:
         """Layer 1: classify hard-stop stamina/spend modals or promo popups."""
@@ -172,6 +211,13 @@ class DiamondSafetyGuard:
                 blocking_state=ScreenState.STAMINA_EXHAUSTED,
                 reason=f"检测到体力不足/买体界面，按安全策略立即停机: {', '.join(stamina_hits)}",
                 matched_terms=stamina_hits,
+            )
+
+        if self._is_use_energy_potion_modal(observation):
+            return ScreenSafetyFinding(
+                blocking_state=ScreenState.STAMINA_EXHAUSTED,
+                reason="检测到体力药水补充弹窗（使用道具），按不自动喝药/不买体策略立即安全停机",
+                matched_terms=("使用道具",),
             )
 
         spend_hits = self._find_screen_matches(observation, self._spend_terms)
@@ -210,6 +256,19 @@ class DiamondSafetyGuard:
 
         if plan.target_px is None:
             return GuardVerdict(allowed=False, reason="点击动作缺少目标坐标，拒绝执行")
+
+        # 0. Hard block top-center currency & stamina "+" bar (`Global_NoneStackUI_All`)
+        vp = observation.viewport
+        tx, ty = plan.target_px
+        tx_norm = (tx - vp.left) / max(vp.width, 1)
+        ty_norm = (ty - vp.top) / max(vp.height, 1)
+        cx1, cy1, cx2, cy2 = self._TOP_CURRENCY_BAR_ROI
+        if cx1 <= tx_norm <= cx2 and cy1 <= ty_norm <= cy2:
+            return GuardVerdict(
+                allowed=False,
+                reason="点击坐标位于顶部钻石/金币/体力加号栏禁区，已硬拦截",
+                matched_terms=("top_currency_bar",),
+            )
 
         # 1. Re-run Layer 1 screen check (defends against stale or synthetic plans)
         finding = self.inspect_screen(observation)
