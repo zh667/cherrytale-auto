@@ -1,0 +1,157 @@
+from __future__ import annotations
+
+import tempfile
+import unittest
+from pathlib import Path
+from typing import Literal
+
+from PIL import Image
+
+from cherrytale_auto.adapters.storage import RunStorage
+from cherrytale_auto.application.runner import CrusadeRunner
+from cherrytale_auto.domain import (
+    FrameObservation,
+    OcrBox,
+    Rect,
+    RunConfig,
+    StopReason,
+    load_crusade_rules,
+)
+
+
+def _box(text: str, x: int, y: int, w: int = 120, h: int = 40) -> OcrBox:
+    r = Rect(x, y, x + w, y + h)
+    cx, cy = r.center
+    return OcrBox(text, 0.96, r, cx / 1136, cy / 640, (r.left / 1136, r.top / 640, r.right / 1136, r.bottom / 640))
+
+
+class _FakeWindow:
+    def __init__(self) -> None:
+        self.clicks: list[tuple[int, int, str]] = []
+        self._img = Image.new("RGB", (1136, 640), (50, 60, 80))
+
+    def is_valid(self) -> bool:
+        return True
+
+    def is_minimized(self) -> bool:
+        return False
+
+    def capture(self) -> Image.Image:
+        return self._img
+
+    def click(
+        self,
+        client_x: int,
+        client_y: int,
+        *,
+        mode: Literal["background", "foreground"] = "background",
+        jitter_px: int = 4,
+    ) -> tuple[int, int]:
+        self.clicks.append((client_x, client_y, mode))
+        return client_x, client_y
+
+
+class _SequenceOcr:
+    def __init__(self, frames: list[list[OcrBox]]) -> None:
+        self._frames = frames
+        self._idx = 0
+
+    def observe(self, image: Image.Image, *, timestamp: float | None = None) -> FrameObservation:
+        boxes = self._frames[min(self._idx, len(self._frames) - 1)]
+        h = f"frame_{self._idx}"
+        self._idx += 1
+        return FrameObservation.from_boxes(
+            timestamp=timestamp or float(self._idx),
+            image_width=image.width,
+            image_height=image.height,
+            ocr_boxes=boxes,
+            frame_hash=h,
+        )
+
+
+class TestRunnerIntegration(unittest.TestCase):
+    def setUp(self) -> None:
+        self.rules = load_crusade_rules()
+
+    def test_dry_run_never_clicks(self) -> None:
+        win = _FakeWindow()
+        ocr = _SequenceOcr(
+            [
+                [_box("开始战斗", 860, 540)],
+                [_box("胜利", 500, 120), _box("下一关", 860, 540)],
+                [_box("体力不足", 450, 260)],
+            ]
+        )
+        cfg = RunConfig(dry_run=True, poll_interval_sec=0.3)
+        runner = CrusadeRunner(
+            window=win,
+            ocr=ocr,
+            rules=self.rules,
+            config=cfg,
+            clock=lambda: 100.0,
+        )
+        stats = runner.run()
+        self.assertEqual(len(win.clicks), 0)
+        self.assertEqual(stats.clicks_dry_run, 2)
+        self.assertEqual(stats.stop_reason, StopReason.STAMINA_EXHAUSTED)
+
+    def test_live_run_clicks_and_stops_on_stamina(self) -> None:
+        win = _FakeWindow()
+        ocr = _SequenceOcr(
+            [
+                [_box("开始战斗", 860, 540)],
+                [_box("跳过", 1000, 40)],
+                [_box("胜利", 500, 120), _box("下一关", 860, 540)],
+                [_box("购买体力", 450, 260), _box("确认", 600, 420)],
+            ]
+        )
+        cfg = RunConfig(dry_run=False, poll_interval_sec=0.3)
+        with tempfile.TemporaryDirectory() as tmp:
+            storage = RunStorage(root_dir=Path(tmp))
+            t = [0.0]
+
+            def fake_clock() -> float:
+                t[0] += 1.0
+                return t[0]
+
+            runner = CrusadeRunner(
+                window=win,
+                ocr=ocr,
+                rules=self.rules,
+                config=cfg,
+                storage=storage,
+                clock=fake_clock,
+            )
+            # Speed up sleep in test
+            runner._sleep_interruptible = lambda _sec: False  # type: ignore[method-assign]
+            stats = runner.run()
+
+            self.assertEqual(len(win.clicks), 3)
+            self.assertEqual(stats.stages_cleared, 1)
+            self.assertEqual(stats.stop_reason, StopReason.STAMINA_EXHAUSTED)
+
+    def test_layer2_guard_blocks_click_near_diamond_and_saves_capture(self) -> None:
+        win = _FakeWindow()
+        # '开始战斗' overlaps right next to '钻石' badge -> Layer 2 must intercept!
+        ocr = _SequenceOcr([[_box("开始战斗", 860, 540), _box("钻石x100", 870, 545)]])
+        cfg = RunConfig(dry_run=False, poll_interval_sec=0.3)
+        with tempfile.TemporaryDirectory() as tmp:
+            storage = RunStorage(root_dir=Path(tmp))
+            runner = CrusadeRunner(
+                window=win,
+                ocr=ocr,
+                rules=self.rules,
+                config=cfg,
+                storage=storage,
+                clock=lambda: 10.0,
+            )
+            stats = runner.run()
+            self.assertEqual(len(win.clicks), 0)
+            self.assertEqual(stats.safety_blocks, 1)
+            self.assertEqual(stats.stop_reason, StopReason.DIAMOND_GUARD)
+            saved_files = list(storage.captures_dir.glob("*safety_block*"))
+            self.assertGreaterEqual(len(saved_files), 2)
+
+
+if __name__ == "__main__":
+    unittest.main()

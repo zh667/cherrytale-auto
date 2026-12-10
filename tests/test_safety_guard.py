@@ -1,0 +1,186 @@
+from __future__ import annotations
+
+import unittest
+
+from pydantic import ValidationError
+
+from cherrytale_auto.domain import (
+    ActionKind,
+    ActionPlan,
+    DiamondSafetyGuard,
+    FrameObservation,
+    OcrBox,
+    Rect,
+    RunConfig,
+    ScreenState,
+    load_crusade_rules,
+    normalize_text,
+)
+
+
+def make_box(
+    text: str,
+    x: int,
+    y: int,
+    w: int = 120,
+    h: int = 40,
+    *,
+    img_w: int = 1136,
+    img_h: int = 640,
+    conf: float = 0.96,
+) -> OcrBox:
+    rect = Rect(x, y, x + w, y + h)
+    cx, cy = rect.center
+    return OcrBox(
+        text=text,
+        confidence=conf,
+        bbox=rect,
+        norm_x=cx / img_w,
+        norm_y=cy / img_h,
+        norm_rect=(rect.left / img_w, rect.top / img_h, rect.right / img_w, rect.bottom / img_h),
+    )
+
+
+def make_obs(boxes: list[OcrBox], *, ts: float = 100.0, frame_hash: str = "h1") -> FrameObservation:
+    return FrameObservation.from_boxes(
+        timestamp=ts,
+        image_width=1136,
+        image_height=640,
+        ocr_boxes=boxes,
+        frame_hash=frame_hash,
+    )
+
+
+class TestDiamondSafetyGuard(unittest.TestCase):
+    def setUp(self) -> None:
+        self.rules = load_crusade_rules()
+        self.guard = DiamondSafetyGuard(self.rules.safety)
+
+    def test_trad_to_simp_normalization(self) -> None:
+        self.assertEqual(normalize_text("確認消費鑽石嗎？"), "确认消费钻石吗")
+        self.assertEqual(normalize_text("  體力不足！ "), "体力不足")
+        self.assertEqual(normalize_text("【下一關】"), "下一关")
+
+    def test_run_config_locks_safety_invariants(self) -> None:
+        with self.assertRaises(ValidationError):
+            RunConfig(diamond_guard_enabled=False)  # type: ignore[arg-type]
+        with self.assertRaises(ValidationError):
+            RunConfig(stamina_policy="buy_with_diamond")  # type: ignore[arg-type]
+
+    def test_stamina_exhausted_blocks_all_clicks_simp_and_trad(self) -> None:
+        for text in ("体力不足", "體力不足", "购买体力", "尚有體力藥水還沒使用，確定要以鑽石購買體力嗎？"):
+            confirm_box = make_box("确认", 600, 420)
+            obs = make_obs([make_box(text, 350, 220, 420, 50), confirm_box])
+            finding = self.guard.inspect_screen(obs)
+            self.assertEqual(finding.blocking_state, ScreenState.STAMINA_EXHAUSTED, msg=text)
+
+            plan = ActionPlan(
+                kind=ActionKind.CLICK,
+                state=ScreenState.STAGE_PREP,
+                reason="test",
+                target_px=confirm_box.bbox.center,
+                target_label="确认",
+                matched_box=confirm_box,
+            )
+            verdict = self.guard.verify_click(obs, plan)
+            self.assertFalse(verdict.allowed, msg=f"Should block click on {text}")
+
+    def test_hard_spend_modals_block_all_clicks(self) -> None:
+        for modal in (
+            "确认消费钻石吗?",
+            "確認消費平台幣嗎?",
+            "是否花费100钻石购买讨伐次数",
+            "立即购买",
+            "前往储值",
+        ):
+            btn = make_box("确认", 520, 400)
+            obs = make_obs([make_box(modal, 320, 200, 450, 50), btn])
+            finding = self.guard.inspect_screen(obs)
+            self.assertEqual(finding.blocking_state, ScreenState.SPEND_MODAL_BLOCKED, msg=modal)
+
+            plan = ActionPlan(
+                kind=ActionKind.CLICK,
+                state=ScreenState.SPEND_MODAL_BLOCKED,
+                reason="attempt confirm",
+                target_px=btn.bbox.center,
+                target_label="确认",
+                matched_box=btn,
+            )
+            self.assertFalse(self.guard.verify_click(obs, plan).allowed)
+
+    def test_promo_popup_allows_only_explicit_safe_dismiss(self) -> None:
+        close_btn = make_box("关闭", 900, 120)
+        buy_btn = make_box("购买", 520, 480)
+        obs = make_obs([make_box("特惠礼包", 450, 140), close_btn, buy_btn])
+
+        finding = self.guard.inspect_screen(obs)
+        self.assertEqual(finding.blocking_state, ScreenState.PROMO_POPUP)
+
+        # Allowed when explicitly marked allow_on_promo_dismiss and safe button
+        allow_plan = ActionPlan(
+            kind=ActionKind.CLICK,
+            state=ScreenState.PROMO_POPUP,
+            reason="close promo",
+            target_px=close_btn.bbox.center,
+            target_label="关闭",
+            matched_box=close_btn,
+            allow_on_promo_dismiss=True,
+        )
+        self.assertTrue(self.guard.verify_click(obs, allow_plan).allowed)
+
+        # Blocked if clicking buy button or without allow_on_promo_dismiss
+        bad_plan_1 = ActionPlan(
+            kind=ActionKind.CLICK,
+            state=ScreenState.PROMO_POPUP,
+            reason="click buy",
+            target_px=buy_btn.bbox.center,
+            target_label="购买",
+            matched_box=buy_btn,
+            allow_on_promo_dismiss=True,
+        )
+        self.assertFalse(self.guard.verify_click(obs, bad_plan_1).allowed)
+
+        bad_plan_2 = ActionPlan(
+            kind=ActionKind.CLICK,
+            state=ScreenState.STAGE_PREP,
+            reason="forgot flag",
+            target_px=close_btn.bbox.center,
+            target_label="关闭",
+            matched_box=close_btn,
+            allow_on_promo_dismiss=False,
+        )
+        self.assertFalse(self.guard.verify_click(obs, bad_plan_2).allowed)
+
+    def test_proximity_guard_blocks_click_near_diamond_label(self) -> None:
+        diamond_badge = make_box("钻石x50", 500, 400, 100, 36)
+        unlabeled_target = (540, 420)
+        obs = make_obs([diamond_badge, make_box("讨伐", 100, 100)])
+        plan = ActionPlan(
+            kind=ActionKind.CLICK,
+            state=ScreenState.STAGE_PREP,
+            reason="click near diamond",
+            target_px=unlabeled_target,
+            target_label="开始",
+        )
+        verdict = self.guard.verify_click(obs, plan)
+        self.assertFalse(verdict.allowed)
+        self.assertIn("钻石", verdict.matched_terms)
+
+    def test_generic_confirm_blocked_when_screen_has_any_currency_keyword(self) -> None:
+        confirm = make_box("确认", 600, 460)
+        # Note: '钻石' is far from '确认', yet generic '确认' must still be blocked!
+        obs = make_obs([make_box("消费100钻石解锁", 100, 100, 220, 40), confirm])
+        plan = ActionPlan(
+            kind=ActionKind.CLICK,
+            state=ScreenState.STORY_SKIP,
+            reason="click confirm",
+            target_px=confirm.bbox.center,
+            target_label="确认",
+            matched_box=confirm,
+        )
+        verdict = self.guard.verify_click(obs, plan)
+        self.assertFalse(verdict.allowed)
+
+
+if __name__ == "__main__":
+    unittest.main()

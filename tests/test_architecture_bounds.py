@@ -1,0 +1,94 @@
+from __future__ import annotations
+
+import ast
+import unittest
+from pathlib import Path
+
+SRC_ROOT = Path(__file__).resolve().parents[1] / "src" / "cherrytale_auto"
+
+FORBIDDEN_BY_LAYER: dict[str, set[str]] = {
+    "domain": {
+        "cherrytale_auto.vision",
+        "cherrytale_auto.adapters",
+        "cherrytale_auto.application",
+        "cherrytale_auto.ui",
+        "win32gui",
+        "win32ui",
+        "win32api",
+        "win32con",
+        "win32process",
+        "cv2",
+        "rapidocr_onnxruntime",
+        "tkinter",
+        "PIL",
+    },
+    "vision": {
+        "cherrytale_auto.adapters",
+        "cherrytale_auto.application",
+        "cherrytale_auto.ui",
+        "win32gui",
+        "win32ui",
+        "win32api",
+        "win32con",
+        "win32process",
+        "tkinter",
+    },
+    "adapters": {
+        "cherrytale_auto.vision",
+        "cherrytale_auto.application",
+        "cherrytale_auto.ui",
+        "tkinter",
+        "cv2",
+        "rapidocr_onnxruntime",
+    },
+    "application": {
+        "cherrytale_auto.ui",
+        "tkinter",
+    },
+    "ui": {
+        "cherrytale_auto.adapters",
+        "cherrytale_auto.vision",
+        "win32gui",
+        "win32ui",
+        "win32api",
+        "win32con",
+        "win32process",
+        "cv2",
+        "rapidocr_onnxruntime",
+    },
+}
+
+
+def _imported_modules(py_file: Path) -> set[str]:
+    tree = ast.parse(py_file.read_text(encoding="utf-8"), filename=str(py_file))
+    found: set[str] = set()
+    for node in ast.walk(tree):
+        if isinstance(node, ast.Import):
+            for alias in node.names:
+                found.add(alias.name)
+        elif isinstance(node, ast.ImportFrom) and node.module:
+            found.add(node.module)
+    return found
+
+
+class TestArchitectureBounds(unittest.TestCase):
+    def test_layer_import_boundaries(self) -> None:
+        checked_files = 0
+        for layer, forbidden in FORBIDDEN_BY_LAYER.items():
+            layer_dir = SRC_ROOT / layer
+            py_files = sorted(layer_dir.glob("*.py"))
+            self.assertGreater(len(py_files), 0, msg=f"No Python files found in {layer_dir}")
+            for py_file in py_files:
+                checked_files += 1
+                imports = _imported_modules(py_file)
+                for imp in imports:
+                    for bad in forbidden:
+                        self.assertFalse(
+                            imp == bad or imp.startswith(bad + "."),
+                            msg=f"Architecture violation: {py_file.name} in '{layer}' imports '{imp}'",
+                        )
+        self.assertGreaterEqual(checked_files, 10)
+
+
+if __name__ == "__main__":
+    unittest.main()
