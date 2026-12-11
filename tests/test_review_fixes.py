@@ -231,6 +231,8 @@ class RewardsNavigationTest(unittest.TestCase):
         )
         report = ExecutionReport()
         m = RewardsStateMachine(cfg, DiamondSafetyGuard(RULES.safety), "banquet_idle", report)
+        for _ in range(2):  # OCR may miss a label on one frame: it looks twice more first
+            self.assertEqual(m.decide(_obs(*LOBBY)).kind, ActionKind.WAIT)
         self.assertIsNone(m.decide(_obs(*LOBBY)))
         md = report.to_detailed_markdown()
         self.assertIn("没找到「锻炼」入口", md)

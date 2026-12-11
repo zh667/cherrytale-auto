@@ -30,6 +30,7 @@ class _SubStep:
     sub_tab_idx: int = 0
     wait_ticks: int = 0
     tab_claims: int = 0
+    entry_misses: int = 0
     # Something was written to the report for this step (claim, "nothing to claim", skip...).
     reported: bool = False
     # Click awaiting confirmation: (label, norm_x, norm_y, action_zh, reward_zh).
@@ -47,7 +48,14 @@ _LOBBY_ICON_FALLBACK: dict[str, tuple[float, float]] = {
     "信箱": (0.970, 0.045),  # envelope, top-right icon row
     "好友": (0.924, 0.045),  # two chicks with a heart, top-right icon row
     "公会": (0.657, 0.975),  # bottom bar between 合成 and 图鉴
+    # Labelled icons whose text OCR misses on some frames (measured 2026-12-11).
+    "竞技": (0.950, 0.631),
+    "冒险": (0.939, 0.966),
+    "任务": (0.511, 0.977),
 }
+# Supply ship (搜集物资) on the 辉煌航迹 map, bottom-left; shows a lock while not unlocked.
+_GRANDLINE_SHIP = (0.085, 0.895)
+_LEVEL_LOCK_RE = re.compile(r"(\d+)\s*级开放")
 
 # `任务` page tabs (left column), top to bottom.
 _MISSION_TABS = ("每日", "每周", "征途指引", "主线", "公会")
@@ -322,6 +330,15 @@ class RewardsStateMachine:
                     )
 
         if step.route_idx == 0:
+            # OCR misses labels on single frames: look again before giving up.
+            step.entry_misses += 1
+            if step.entry_misses < 3:
+                return ActionPlan(
+                    kind=ActionKind.WAIT,
+                    state=state_enum,
+                    reason=f"【{step.title}】这一帧没认出「{step.route[0]}」入口，再看一次",
+                    wait_sec=0.8,
+                )
             self._record(
                 step,
                 status="partial",
@@ -379,11 +396,14 @@ class RewardsStateMachine:
     def _decide_banquet(
         self, step: _SubStep, obs: FrameObservation, joined: str, state_enum: ScreenState
     ) -> ActionPlan | None:
-        in_banquet = any(
+        on_page = find_box(obs, ("宴席",), roi=(0.0, 0.0, 0.15, 0.09), exact=True) is not None
+        in_banquet = on_page or any(
             k in joined for k in ("开动", "免费开动", "已完成当前宴席", "下次宴席", "下次开动", "非宴席时间", "一键邀请")
         )
         if not in_banquet:
             return self._navigate_into_route(step, obs, state_enum)
+        if step.claimed:
+            return None  # meal eaten (reward popup already dismissed)
 
         if any(k in joined for k in ("已完成当前宴席", "非宴席时间", "下次宴席开启时间", "下次开动")):
             if not step.claimed:
@@ -434,6 +454,7 @@ class RewardsStateMachine:
                 allow_banquet_invite=step.invited_banquet,
                 wait_sec=1.4,
             )
+        self._record(step, status="completed", action="检查宴席：本时段已吃过或未到开饭时间（页面没有「免费开动」）")
         return None
 
     def _decide_training(
@@ -466,74 +487,83 @@ class RewardsStateMachine:
     def _decide_grandline_supply(
         self, step: _SubStep, obs: FrameObservation, joined: str, state_enum: ScreenState
     ) -> ActionPlan | None:
-        if "通关任一属性试炼" in joined:
-            self._record(
-                step,
-                status="partial",
-                skip_reason="辉煌航迹搜集物资：需先通关任一属性试炼 1 关后开启，已跳过",
-            )
-            return None
-        in_gl = any(k in joined for k in ("辉煌航迹", "搜集物资", "初始试炼", "属性试炼", "火山试炼"))
-        if not in_gl:
+        on_map = find_box(obs, ("辉煌航迹",), roi=(0.0, 0.0, 0.18, 0.09), exact=True) is not None
+        if not on_map and "搜集物资" not in joined:
             return self._navigate_into_route(step, obs, state_enum)
-
+        self._resolve_pending(step, obs)
+        if step.claimed:
+            return None
+        # Locked ship: tapping it shows e.g. `通关初始试炼第42关之后解锁` (live 2026-12-11).
+        lock = next((b for b in obs.ocr_boxes if "解锁" in b.text), None)
+        if lock is not None:
+            self._record(step, status="skipped", skip_reason=f"{step.title}：尚未解锁（游戏提示：{lock.text}）")
+            return None
         claim_btn = find_box(obs, ("一键领取", "领取"), roi=(0.20, 0.45, 0.80, 0.92), exact=True)
-        if claim_btn is not None and step.sub_tab_idx >= 1 and not step.claimed:
-            step.claimed = True
-            self._record(
+        if claim_btn is not None and step.sub_tab_idx >= 1 and not self._is_dead(step, claim_btn):
+            return self._click(
                 step,
-                status="completed",
-                action="已领取辉煌航迹船舱「搜集物资」挂机产出",
-                reward="辉煌航迹搜集物资奖励",
+                claim_btn,
+                state_enum,
+                "【辉煌航迹】点击领取船舱累积挂机物资",
+                confirm=("已领取辉煌航迹船舱「搜集物资」挂机产出", "辉煌航迹搜集物资奖励"),
             )
-            return ActionPlan(
-                kind=ActionKind.CLICK,
-                state=state_enum,
-                reason="【辉煌航迹】点击领取船舱累积挂机物资",
-                target_px=claim_btn.bbox.center,
-                target_label=claim_btn.text,
-                matched_box=claim_btn,
-                wait_sec=1.2,
-            )
-
-        supply_btn = find_box(obs, ("搜集物资",))
-        if supply_btn is not None and step.sub_tab_idx == 0:
+        if step.sub_tab_idx == 0:
             step.sub_tab_idx = 1
+            supply_btn = find_box(obs, ("搜集物资",))
+            if supply_btn is not None:
+                return self._click(step, supply_btn, state_enum, "【辉煌航迹】打开「搜集物资」船舱面板")
             return ActionPlan(
                 kind=ActionKind.CLICK,
                 state=state_enum,
-                reason="【辉煌航迹】点击打开「搜集物资」船舱挂机面板",
-                target_px=supply_btn.bbox.center,
-                target_label=supply_btn.text,
-                matched_box=supply_btn,
-                wait_sec=1.2,
+                reason="【辉煌航迹】点击左下角搜集物资船",
+                target_px=obs.viewport.to_px(*_GRANDLINE_SHIP),
+                target_label="搜集物资船",
+                wait_sec=0.6,  # the lock hint is a short toast
             )
+        if step.sub_tab_idx < 3:
+            step.sub_tab_idx += 1
+            return ActionPlan(kind=ActionKind.WAIT, state=state_enum, reason="【辉煌航迹】等待船舱面板", wait_sec=0.8)
+        self._record(step, status="partial", skip_reason=f"{step.title}：打开船舱后没找到领取按钮，未领取")
         return None
 
     def _decide_top_pvp_orb(
         self, step: _SubStep, obs: FrameObservation, joined: str, state_enum: ScreenState
     ) -> ActionPlan | None:
-        in_top = any(k in joined for k in ("荣耀之巅", "勇者", "统领", "传说", "宝珠"))
-        if not in_top:
+        title = next(
+            (t for t in ("竞技", "荣耀之巅") if find_box(obs, (t,), roi=(0.0, 0.0, 0.18, 0.09), exact=True)),
+            None,
+        )
+        if title is None:
             return self._navigate_into_route(step, obs, state_enum)
-        claim_btn = find_box(obs, ("一键领取", "领取奖励", "领取"), roi=(0.05, 0.25, 0.95, 0.92))
-        if claim_btn is not None and not step.claimed:
-            step.claimed = True
-            self._record(
+        if title == "竞技":
+            entry = find_box(obs, ("荣耀之巅",), roi=(0.15, 0.10, 1.0, 0.95), exact=True)
+            if entry is None:
+                self._record(step, status="partial", skip_reason=f"{step.title}：竞技页上没找到「荣耀之巅」")
+                return None
+            lock = next(
+                (b for b in obs.ocr_boxes if _LEVEL_LOCK_RE.search(b.text) and abs(b.norm_y - entry.norm_y) < 0.12),
+                None,
+            )
+            if lock is not None:
+                self._record(step, status="skipped", skip_reason=f"{step.title}：荣耀之巅{lock.text}，账号未到等级")
+                return None
+            if step.sub_tab_idx == 0:
+                step.sub_tab_idx = 1
+                return self._click(step, entry, state_enum, "【荣耀之巅】进入荣耀之巅", wait_sec=1.5)
+            return ActionPlan(kind=ActionKind.WAIT, state=state_enum, reason="【荣耀之巅】等待页面", wait_sec=1.0)
+        self._resolve_pending(step, obs)
+        if step.claimed:
+            return None
+        claim_btn = find_box(obs, ("一键领取", "领取奖励", "领取"), roi=(0.05, 0.25, 0.95, 0.92), exact=True)
+        if claim_btn is not None and not self._is_dead(step, claim_btn):
+            return self._click(
                 step,
-                status="completed",
-                action="已领取荣耀之巅每小时挂机宝珠宝箱",
-                reward="荣耀斗士宝珠",
+                claim_btn,
+                state_enum,
+                "【荣耀之巅】点击领取挂机累积宝珠宝箱（不消耗挑战次数）",
+                confirm=("已领取荣耀之巅挂机宝珠宝箱", "荣耀斗士宝珠"),
             )
-            return ActionPlan(
-                kind=ActionKind.CLICK,
-                state=state_enum,
-                reason="【荣耀之巅】点击领取挂机累积宝珠宝箱（不消耗挑战次数）",
-                target_px=claim_btn.bbox.center,
-                target_label=claim_btn.text,
-                matched_box=claim_btn,
-                wait_sec=1.2,
-            )
+        self._record(step, status="completed", action="检查荣耀之巅：当前没有可领的挂机宝珠")
         return None
 
     def _decide_missions(

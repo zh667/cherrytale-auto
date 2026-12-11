@@ -5,7 +5,12 @@ from __future__ import annotations
 import unittest
 
 from cherrytale_auto.domain import ActionKind, ActionPlan, DiamondSafetyGuard, ScreenState, load_crusade_rules
-from cherrytale_auto.domain.daily_models import AwardsClaimConfig, DailyRoutineConfig, ExecutionReport
+from cherrytale_auto.domain.daily_models import (
+    AwardsClaimConfig,
+    BanquetIdleConfig,
+    DailyRoutineConfig,
+    ExecutionReport,
+)
 from cherrytale_auto.domain.models import RunConfig
 from cherrytale_auto.domain.navigation import navigate_back_to_lobby
 from cherrytale_auto.domain.rewards_machine import RewardsStateMachine
@@ -251,6 +256,87 @@ class NavigationAndGuardTest(unittest.TestCase):
         self.assertEqual(plan.target_label, "返回主页")
         self.assertAlmostEqual(_norm(plan)[0], 0.977, delta=0.005)
         self.assertAlmostEqual(_norm(plan)[1], 0.045, delta=0.005)
+
+
+BANQUET_EAT = (
+    _box("宴席", 0.06, 0.03),
+    _box("新手返利", 0.08, 0.15),
+    _box("宴席", 0.06, 0.61),
+    _box("可获得体力120", 0.77, 0.60),
+    _box("免费开动", 0.77, 0.68),
+)
+BANQUET_EATEN = (
+    _box("宴席", 0.06, 0.03),
+    _box("新手返利", 0.08, 0.15),
+    _box("06:10:00~13:59", 0.37, 0.23),
+    _box("宴席", 0.06, 0.61),
+)
+ADVENTURE = (
+    _box("冒险", 0.062, 0.034),
+    _box("挑战关卡", 0.565, 0.305),
+    _box("讨伐", 0.220, 0.555),
+    _box("辉煌航迹", 0.805, 0.678),
+    _box("素材关卡", 0.456, 0.883),
+)
+GRANDLINE = (
+    _box("辉煌航迹", 0.085, 0.033),
+    _box("排行榜", 0.061, 0.219),
+    _box("初始试炼", 0.543, 0.633),
+    _box("未完成关卡重置", 0.912, 0.878),
+)
+ARENA_HUB = (
+    _box("竞技", 0.061, 0.033),
+    _box("失控炼成阵", 0.480, 0.219),
+    _box("竞技场", 0.512, 0.394),
+    _box("天命对决", 0.481, 0.569),
+    _box("荣耀之巅", 0.512, 0.742),
+    _box("30级开放", 0.757, 0.836),
+)
+
+
+def _idle(**flags: bool) -> tuple[RewardsStateMachine, ExecutionReport]:
+    off = {"eat_banquet": False, "claim_training_dummy": False, "claim_grandline_supply": False, "claim_top_pvp_orb": False}
+    cfg = RunConfig(daily=DailyRoutineConfig(banquet_idle=BanquetIdleConfig(**{**off, **flags})))
+    report = ExecutionReport()
+    return RewardsStateMachine(cfg, DiamondSafetyGuard(RULES.safety), "banquet_idle", report), report
+
+
+class BanquetIdleLiveTest(unittest.TestCase):
+    def test_banquet_finishes_right_after_eating(self) -> None:
+        m, report = _idle(eat_banquet=True)
+        self.assertEqual(m.decide(_obs(*BANQUET_EAT)).target_label, "免费开动")
+        self.assertIsNone(m.decide(_obs(*BANQUET_EATEN)))
+        self.assertTrue(m.is_finished)
+
+    def test_banquet_already_eaten_is_reported(self) -> None:
+        m, report = _idle(eat_banquet=True)
+        self.assertIsNone(m.decide(_obs(*BANQUET_EATEN)))
+        self.assertIn("本时段已吃过", report.to_detailed_markdown())
+
+    def test_adventure_page_label_is_not_mistaken_for_grandline(self) -> None:
+        m, _ = _idle(claim_grandline_supply=True)
+        m.decide(_obs(*LIVE_LOBBY))  # 冒险
+        self.assertEqual(m.decide(_obs(*ADVENTURE)).target_label, "辉煌航迹")
+
+    def test_locked_supply_ship_is_reported(self) -> None:
+        m, report = _idle(claim_grandline_supply=True)
+        plan = m.decide(_obs(*GRANDLINE))
+        self.assertEqual(plan.target_label, "搜集物资船")
+        hint = GRANDLINE + (_box("通关初始试炼第42关之后解锁", 0.501, 0.408, w=300),)
+        self.assertIsNone(m.decide(_obs(*hint)))
+        self.assertIn("第42关之后解锁", report.to_detailed_markdown())
+
+    def test_top_pvp_level_lock(self) -> None:
+        m, report = _idle(claim_top_pvp_orb=True)
+        self.assertIsNone(m.decide(_obs(*ARENA_HUB)))
+        self.assertIn("30级开放", report.to_detailed_markdown())
+
+    def test_arena_icon_fallback_when_label_missed(self) -> None:
+        m, _ = _idle(claim_top_pvp_orb=True)
+        lobby = tuple(b for b in LIVE_LOBBY if b.text != "竞技")
+        plan = m.decide(_obs(*lobby))
+        self.assertEqual(plan.target_label, "竞技")
+        self.assertAlmostEqual(_norm(plan)[1], 0.631, delta=0.01)
 
 
 if __name__ == "__main__":
