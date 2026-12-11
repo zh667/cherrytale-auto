@@ -261,6 +261,7 @@ class CrusadeRunner:
                 StopReason.STAMINA_EXHAUSTED,
                 StopReason.STUCK_TIMEOUT,
                 StopReason.DEFEAT_LIMIT,
+                StopReason.WEBGL_CRASH,
             ):
                 ann = render_debug_overlay(image, observation, plan, guard_blocked=guard_blocked)
                 saved = self._storage.save_capture(

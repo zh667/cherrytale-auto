@@ -751,25 +751,67 @@ class TestCrusadeStateMachine(unittest.TestCase):
     def test_baas_congratulations_popup_blank_dismiss_marquee_filter_map_memory_and_debounce(self) -> None:
         sm = CrusadeStateMachine(self.rules, RunConfig(target_area_code="1-4, 1-5"))
 
-        # 1a. `Congratulations` + `x50` + bottom-edge `请点击任一处` -> clicks clamped inside canvas
+        # 1a. `达成成就` + `请点击任一处` at bottom border (`y = 625`, `norm_y = 0.976` outside Unity's
+        # `Img_Click_toClose` collider `[0.09..0.91]`): must click INSIDE the collider at `(0.50, 0.88)` = `(568, 563)`!
         tap_box = box("请点击任一处", 500, 625, 136, 15)
         p_congrats = sm.decide(
-            obs([box("Congratulations", 360, 12, 410, 56), box("x50", 540, 355, 56, 26), tap_box], ts=1.0, h="cg1")
+            obs(
+                [
+                    box("达成成就", 520, 175, 96, 26),
+                    box("通关第一部4-5-6", 480, 315, 170, 24),
+                    box("(成就奖励已送至信箱)", 465, 405, 205, 22),
+                    tap_box,
+                ],
+                ts=1.0,
+                h="cg1",
+            )
         )
         self.assertEqual(p_congrats.state, ScreenState.REWARD_OR_CONTINUE)
         self.assertEqual(p_congrats.kind, ActionKind.CLICK)
-        assert p_congrats.target_px is not None
-        self.assertLessEqual(p_congrats.target_px[1], 640 - 18)
+        self.assertEqual(p_congrats.target_label, "空白处关闭弹层")
+        self.assertEqual(p_congrats.target_px, (568, int(round(0.88 * 640))))
 
         # 1b. Blinking frame where `请点击任一处` faded out and OCR saw partial `"naratulations"` + `"x50"`
-        # -> BAAS `deal_with_pop_ups` safe blank dismiss `(568, 563)`!
+        # -> alternates to second safe backdrop anchor `(0.06, 0.50)`!
         p_blink = sm.decide(
             obs([box("naratulations", 390, 14, 360, 52), box("x50", 540, 355, 56, 26)], ts=3.0, h="cg2")
         )
         self.assertEqual(p_blink.state, ScreenState.REWARD_OR_CONTINUE)
         self.assertEqual(p_blink.kind, ActionKind.CLICK)
-        self.assertEqual(p_blink.target_label, "空白处继续")
-        self.assertEqual(p_blink.target_px, (568, int(round(0.88 * 640))))
+        self.assertEqual(p_blink.target_label, "空白处关闭弹层")
+        self.assertEqual(p_blink.target_px, (int(round(0.06 * 1136)), 320))
+
+        # 1c. Chapter-milestone SSR reward preview (`完成主线章节` + `SSR英雄免费纳入囊中`, no `请点击任一处` text)
+        p_milestone = sm.decide(
+            obs(
+                [
+                    box("SSR 虎克", 440, 145, 95, 28),
+                    box("完成主线章节", 590, 142, 145, 28),
+                    box("SSR英雄免费纳入囊中", 580, 180, 210, 32),
+                    box("通关3-6-6当下获得", 520, 310, 165, 22),
+                ],
+                ts=4.2,
+                h="cg3",
+            )
+        )
+        self.assertEqual(p_milestone.state, ScreenState.REWARD_OR_CONTINUE)
+        self.assertEqual(p_milestone.kind, ActionKind.CLICK)
+        self.assertEqual(p_milestone.target_label, "空白处关闭弹层")
+        self.assertEqual(p_milestone.target_px, (int(round(0.05 * 1136)), 320))
+
+        # 1d. Browser native WebGL `Out of memory` JS alert stops immediately with `StopReason.WEBGL_CRASH`
+        sm_oom = CrusadeStateMachine(self.rules, RunConfig())
+        oom_obs = FrameObservation.from_boxes(
+            timestamp=1.0,
+            image_width=1136,
+            image_height=640,
+            frame_hash="oom1",
+            ocr_boxes=[box("完成主线章节", 590, 142, 145, 28)],
+            browser_alert_text="patch-ct-labs.ecchi.xxx Out of memory. try allocating more memory to your WebGL build",
+        )
+        p_oom = sm_oom.decide(oom_obs)
+        self.assertEqual(p_oom.kind, ActionKind.STOP)
+        self.assertEqual(p_oom.stop_reason, StopReason.WEBGL_CRASH)
 
         # 2. World-broadcast marquee (`SR32将限定SSR-仙度瑞拉星等提升至6星`) on `< 关卡` must NOT trigger reward popup!
         ready_box = box("战斗准备", 965, 502, 92, 32)

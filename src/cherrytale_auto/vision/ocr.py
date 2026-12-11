@@ -127,6 +127,7 @@ class OcrEngine:
         hero_cards = extract_hero_cards(rgb, viewport, box_tuple)
         claimable_chest = extract_claimable_star_chest(rgb, viewport, box_tuple)
         story_skip_px = extract_story_skip_button(rgb, viewport, box_tuple)
+        browser_alert = self._detect_browser_webgl_alert(image, viewport, engine)
 
         return FrameObservation(
             timestamp=ts,
@@ -139,4 +140,35 @@ class OcrEngine:
             hero_cards=hero_cards,
             claimable_star_chest_px=claimable_chest,
             story_skip_icon_px=story_skip_px,
+            browser_alert_text=browser_alert,
         )
+
+    @staticmethod
+    def _detect_browser_webgl_alert(image: Image.Image, viewport: Rect, engine: Any) -> str:
+        """Fast (<0.1ms) check for Chrome native JS `alert()` (`Out of memory`) above embedded WebGL canvas."""
+        w, h = image.size
+        if viewport.top < 140 or w < 900 or h < 600:
+            return ""
+        px0, px1 = int(0.42 * w), int(0.58 * w)
+        py0, py1 = max(0, viewport.top - 140), max(0, viewport.top - 80)
+        if px1 <= px0 or py1 <= py0:
+            return ""
+        probe = np.asarray(image.crop((px0, py0, px1, py1)).convert("RGB"), dtype=np.uint8)
+        white_ratio = float(
+            np.mean((probe[:, :, 0] > 235) & (probe[:, :, 1] > 235) & (probe[:, :, 2] > 235))
+        )
+        if white_ratio < 0.45:
+            return ""
+        ay0, ay1 = max(0, viewport.top - 220), min(h, viewport.top + 10)
+        alert_crop = np.asarray(
+            image.crop((int(0.35 * w), ay0, int(0.65 * w), ay1)).convert("RGB"),
+            dtype=np.uint8,
+        )
+        res, _ = engine(alert_crop)
+        if not res:
+            return ""
+        alert_str = " ".join(str(item[1]) for item in res if len(item) >= 2)
+        low = alert_str.lower()
+        if "out of memory" in low or "webgl" in low or "内存" in low:
+            return alert_str.strip()
+        return ""

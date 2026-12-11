@@ -93,6 +93,7 @@ class CrusadeStateMachine:
         self._last_progress_ts: float | None = None
         self._last_click_sig: tuple[ScreenState, str, str] | None = None
         self._last_click_ts: float = -999.0
+        self._tap_anywhere_cursor: int = 0
         self._victory_counted_for_screen: bool = False
         self._defeat_counted_for_screen: bool = False
 
@@ -1615,6 +1616,22 @@ class CrusadeStateMachine:
                 ),
             )
 
+        # --- Priority 0: Browser Native WebGL Crash / Out-of-Memory Alert ---
+        if observation.browser_alert_text:
+            return self._finalize(
+                observation,
+                ActionPlan(
+                    kind=ActionKind.STOP,
+                    state=ScreenState.DISCONNECT_MODAL,
+                    reason=(
+                        "检测到浏览器弹出 Unity WebGL 内存溢出错误（Out of memory）："
+                        "网页版连续战斗后单标签页内存触顶，请点网页弹窗「确定」并按 F5 刷新页面后再继续"
+                        "（若需长时间挂机，也可直接打开本地 PC 客户端 E:\\game\\CherryTale 绑定挂机）"
+                    ),
+                    stop_reason=StopReason.WEBGL_CRASH,
+                ),
+            )
+
         # --- Priority 1: Hard Safety Inspection (Stamina / Spend / Promo) ---
         safety = self._guard.inspect_screen(observation)
         if safety.blocking_state == ScreenState.STAMINA_EXHAUSTED:
@@ -1955,30 +1972,32 @@ class CrusadeStateMachine:
         )
         if reward_hit is not None and not self._guard.screen_has_any_spend_keyword(observation):
             vp = observation.viewport
-            ack = self._find_button(
+            # 6a. Framed dialog confirmation buttons (`确认` / `确定` / `OK` / `点击离开` / `继续`)
+            framed_ack = self._find_button(
                 observation,
-                self._rules.buttons.confirm_non_spend + self._rules.buttons.continue_or_leave,
-                exact=False,
+                self._rules.buttons.confirm_non_spend + ["点击离开", "继续"],
+                exact=True,
             )
-            if ack is not None:
-                box, _ = ack
-                safe_cy = min(max(box.bbox.center[1], vp.top + 14), vp.bottom - 18)
+            if framed_ack is not None:
+                box, _ = framed_ack
                 return self._finalize(
                     observation,
                     ActionPlan(
                         kind=ActionKind.CLICK,
                         state=ScreenState.REWARD_OR_CONTINUE,
-                        reason=f"检测到奖励/首通庆祝弹窗（{reward_hit}），点击 '{box.text}' 继续推进",
-                        target_px=(box.bbox.center[0], safe_cy),
+                        reason=f"检测到奖励/升级弹窗（{reward_hit}），点击 '{box.text}' 继续推进",
+                        target_px=box.bbox.center,
                         target_label=box.text,
                         wait_sec=self._rules.timings.post_click_delay_sec,
                         matched_box=box,
                     ),
                 )
 
-            # BAAS `deal_with_pop_ups` blank-dismiss fallback: on `Global_CongratulationGet_Frame`
-            # (`Congratulations` + `x50`), the bottom `请点击任一处` prompt pulses/blinks on and off;
-            # if we are on a pure overlay (no page back-header or primary stage buttons), tap safe blank `(0.50, 0.88)`!
+            # 6b. Tap-anywhere celebration / achievement / milestone overlays (`Global_CongratulationGet_Frame`,
+            # `达成成就`, `完成主线章节 SSR英雄免费纳入囊中`):
+            # IMPORTANT live-verified geometry: `请点击任一处` sits at `norm_y ≈ 0.97` BELOW the clickable
+            # `Img_Click_toClose` collider (`[0.09..0.91]`), whereas `(0.50, 0.88)` (`y=835`) is BOTH inside
+            # the `达成成就` collider AND in the outer `ClickAnyClose` backdrop below centered milestone cards!
             has_primary_page_chrome = any(
                 self._has_top_left_header_word(observation, h)
                 for h in ("讨伐", "关卡", "组队", "冒险")
@@ -1987,18 +2006,28 @@ class CrusadeStateMachine:
                 for k in ("战斗开始", "战斗准备", "每日限量", "最新进度", "获得经验")
             )
             if not has_primary_page_chrome:
-                blank_px = (
-                    vp.left + int(round(0.50 * vp.width)),
-                    vp.top + int(round(0.88 * vp.height)),
+                is_wide_milestone_card = (
+                    "完成主线章节" in non_marquee_joined or "免费纳入囊中" in non_marquee_joined
+                )
+                backdrop_anchors = (
+                    ((0.05, 0.50), (0.50, 0.92))
+                    if is_wide_milestone_card
+                    else ((0.50, 0.88), (0.06, 0.50))
+                )
+                nx, ny = backdrop_anchors[self._tap_anywhere_cursor % len(backdrop_anchors)]
+                self._tap_anywhere_cursor += 1
+                tap_px = (
+                    vp.left + int(round(nx * vp.width)),
+                    vp.top + int(round(ny * vp.height)),
                 )
                 return self._finalize(
                     observation,
                     ActionPlan(
                         kind=ActionKind.CLICK,
                         state=ScreenState.REWARD_OR_CONTINUE,
-                        reason=f"检测到全屏奖励/庆祝弹层（{reward_hit}），点击底部安全空白处关闭并继续",
-                        target_px=blank_px,
-                        target_label="空白处继续",
+                        reason=f"检测到全屏奖励/成就弹层（{reward_hit}），点击热区内安全空白处关闭并继续",
+                        target_px=tap_px,
+                        target_label="空白处关闭弹层",
                         wait_sec=self._rules.timings.post_click_delay_sec,
                     ),
                 )

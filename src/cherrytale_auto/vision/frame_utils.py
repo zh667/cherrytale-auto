@@ -171,10 +171,11 @@ def detect_game_viewport(image: Image.Image) -> Rect:
     left = int(active_cols[0])
     right = int(active_cols[-1]) + 1
 
-    # Keep full rect if margins are small to avoid clipping subtle edge UI.
-    if left < int(w * 0.04) and (w - right) < int(w * 0.04):
+    # Keep full span unless genuine two-sided letterbox/pillarbox bars exist on BOTH sides;
+    # prevents one-sided dimmed modal backdrops (top=0, dark bottom) from mis-cropping 16:9 PC clients.
+    if left < int(w * 0.04) or (w - right) < int(w * 0.04):
         left, right = 0, w
-    if top < int(h * 0.04) and (h - bottom) < int(h * 0.04):
+    if top < int(h * 0.04) or (h - bottom) < int(h * 0.04):
         top, bottom = 0, h
 
     return Rect(left, top, right, bottom)

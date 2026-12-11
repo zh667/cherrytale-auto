@@ -86,6 +86,7 @@
 | `BATTLE_ACTIVE` | `Battle_Main` + `BattleHeroBtn_Root` | 左上 `Stage 1..9`、左下 `Auto`、或 `追击技能`/`中断技能`/`敌方吟唱中`/`自动战斗中无法操作` | 保持等待（战斗专属超时 ≥180s），可选点 `跳过该场次战斗` |
 | `BATTLE_VICTORY` | `BattleResult_Main` | `获得经验` / `获得道具` / `下一关` / `自动进入下一关` | 通关计数 +1，优先点 `下一关`；小章末尾无 `下一关` 时点 `EXIT` 回选关页续推新章 |
 | `BATTLE_DEFEAT` | `BattleFail_Main` | `失败了` / `召唤更多角色` 或底栏 `Redo`+`EXIT`（无胜利文本） | 连续战败计数 +1；未达上限点 `Redo` 重试，达上限立即 `DEFEAT_LIMIT` 停机 |
-| `REWARD_OR_CONTINUE` | `Global_CongratulationGet_Frame`, `Global_VipUP_Frame` | `Congratulations` (`congrat`/`ulations`) / `恭喜获得` / `新获得` / `提升至` / `请点击任一处`（过滤全服跑马灯且整屏无消费禁词） | 优先点击 `请点击任一处` / `确定`（底部安全内缩），若呼吸闪烁帧底部文字隐去则按 BAAS 范式点击底部空白 `(0.50, 0.88)` 秒关 |
+| `REWARD_OR_CONTINUE` | `Global_CongratulationGet_Frame`, `Global_VipUP_Frame`, 达成成就 / 章节里程碑弹层 | `Congratulations` (`congrat`/`ulations`) / `达成成就` / `完成主线章节` / `免费纳入囊中` / `恭喜获得` / `提升至` / `请点击任一处`（过滤全服跑马灯且整屏无消费禁词） | 有框按钮（`确定`/`确认`/`继续`）点按钮中心；无框任意点击弹层一律点击 `Img_Click_toClose` 热区内兼遮罩背景锚点 `(0.50, 0.88)` / `(0.06, 0.50)`（规避底缘 `norm_y≈0.97` 文字落在 `[0.09..0.91]` 热区外不生效的问题） |
+| `DISCONNECT_MODAL` (`WEBGL_CRASH`) | 浏览器原生 `alert()`（位于 `1136×640` 画布上方 EROLABS 黑栏区） | `Out of memory` / `WebGL build` 白色原生弹窗检测（`< 0.1ms` 采样触发局部 OCR） | **立即安全停机**并提示点击浏览器「确定」+ `F5` 刷新（或切换绑定本地 PC 客户端规避浏览器单标签页内存上限） |
 | `STAMINA_EXHAUSTED` | `Global_MainUI_UseEnergy`, `Global_TextDialog` | `体力不足` / `购买体力` / `尚有体力药水还没使用` 或 `使用道具`+`使用`+`关闭` | **立即安全停机**（不花钻石、不自动喝药） |
 | `SPEND_MODAL_BLOCKED` | `Global_TextDialog` (`Btn_diamond`), 礼包/商城页 | `确认消费钻石` / `购买10个` / `以钻石购买` / `是否花费` / 顶部货币加号栏禁区 | **双层硬拦截并立即停机**，保存标注现场截图至 `local_captures/` |

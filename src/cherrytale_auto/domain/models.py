@@ -77,6 +77,7 @@ class FrameObservation:
     hero_cards: tuple[HeroCardSlot, ...] = ()
     claimable_star_chest_px: tuple[int, int] | None = None
     story_skip_icon_px: tuple[int, int] | None = None
+    browser_alert_text: str = ""
 
     @classmethod
     def from_boxes(
@@ -92,6 +93,7 @@ class FrameObservation:
         hero_cards: list[HeroCardSlot] | tuple[HeroCardSlot, ...] = (),
         claimable_star_chest_px: tuple[int, int] | None = None,
         story_skip_icon_px: tuple[int, int] | None = None,
+        browser_alert_text: str = "",
     ) -> FrameObservation:
         vp = viewport or Rect(0, 0, image_width, image_height)
         return cls(
@@ -105,6 +107,7 @@ class FrameObservation:
             hero_cards=tuple(hero_cards),
             claimable_star_chest_px=claimable_star_chest_px,
             story_skip_icon_px=story_skip_icon_px,
+            browser_alert_text=browser_alert_text,
         )
 
 
@@ -183,6 +186,7 @@ class StopReason(str, Enum):
     CHAPTER_END = "chapter_end"
     RECONNECT_LIMIT = "reconnect_limit"
     STUCK_TIMEOUT = "stuck_timeout"
+    WEBGL_CRASH = "webgl_crash"
     WINDOW_LOST = "window_lost"
 
     @property
@@ -202,6 +206,7 @@ _STOP_REASON_ZH: dict[StopReason, str] = {
     StopReason.CHAPTER_END: "已推到当前章节终点，无后续关卡",
     StopReason.RECONNECT_LIMIT: "网络断线重连次数超限，已安全停机",
     StopReason.STUCK_TIMEOUT: "画面长时间静止或无响应，已自动防卡死停机",
+    StopReason.WEBGL_CRASH: "网页版 Unity WebGL 内存溢出弹窗（请按 F5 刷新网页或改用本地客户端）",
     StopReason.WINDOW_LOST: "目标游戏窗口已关闭、失效或被最小化",
 }
 
