@@ -388,54 +388,80 @@ class TaskQueueViewMixin:
             "讨伐部数：",
             self.var_crusade_part,
             ["auto (自动：优先第一部)", "part1 (只推第一部)", "part2 (只推第二部)"],
-            width=21,
+            width=22,
+        )
+        make_labeled_combo(
+            host,
+            "推图起点：",
+            self.var_sweep_mode,
+            ["normal (推进当前/最新主线)", "sweep (从头查漏补星 1-1起)"],
+            width=22,
+        )
+        make_labeled_combo(
+            host,
+            "过关策略：",
+            self.var_clear_strategy,
+            ["three_star (三星优先)", "push_only (推图优先：过关就行)"],
+            width=22,
+        )
+        make_labeled_combo(
+            host,
+            "未满三星：",
+            self.var_incomplete_action,
+            ["pause (直接暂停，推荐)", "skip_next (本轮跳过找下一关)"],
+            width=22,
+        )
+        make_labeled_combo(
+            host,
+            "推图阵容：",
+            self.var_team_build_mode,
+            ["auto_power (一键组队：战力优先)", "player_custom (玩家自选固定阵容)"],
+            width=22,
         )
 
+        entry_kw: dict[str, Any] = {
+            "bg": BG_INPUT,
+            "fg": FG_MAIN,
+            "insertbackground": FG_MAIN,
+            "relief": "flat",
+            "highlightthickness": 1,
+            "highlightbackground": BORDER,
+            "font": (FONT_FAMILY, 9),
+        }
         t_row = tk.Frame(host, bg=BG_PANEL)
-        t_row.pack(fill="x", padx=12, pady=4)
-        tk.Label(
-            t_row,
-            text="目标章节/区间：",
-            bg=BG_PANEL,
-            fg=FG_SUB,
-            font=(FONT_FAMILY, 9),
-        ).pack(side="left")
-        make_flat_button(
-            t_row, "从列表选", lambda: self.switch_tab("catalog"), padx=8, pady=2
-        ).pack(side="right", padx=(4, 0))
-        tk.Entry(
-            t_row,
-            textvariable=self.var_target_area,
-            width=13,
-            bg=BG_INPUT,
-            fg=FG_MAIN,
-            insertbackground=FG_MAIN,
-            relief="flat",
-            highlightthickness=1,
-            highlightbackground=BORDER,
-            font=(FONT_FAMILY, 9),
-        ).pack(side="right")
-        tk.Label(
-            host,
-            text="支持留空全推、单章 (3-6) 或 BAAS 式列表/区间 (1-2..3-6, 4-5)",
-            bg=BG_PANEL,
-            fg=FG_MUTED,
-            font=(FONT_FAMILY, 8),
-            anchor="w",
-        ).pack(fill="x", padx=12, pady=(0, 2))
+        t_row.pack(fill="x", padx=12, pady=3)
+        tk.Label(t_row, text="目标章节/区间：", bg=BG_PANEL, fg=FG_SUB, font=(FONT_FAMILY, 9)).pack(
+            side="left"
+        )
+        make_flat_button(t_row, "从列表选", lambda: self.switch_tab("catalog"), padx=8, pady=2).pack(
+            side="right", padx=(4, 0)
+        )
+        tk.Entry(t_row, textvariable=self.var_target_area, width=13, **entry_kw).pack(side="right")
 
-        make_labeled_entry(host, "最多通关数 (0=不限)：", self.var_max_stages)
-        make_labeled_entry(host, "连续战败停止 (次)：", self.var_max_defeats)
+        num_row = tk.Frame(host, bg=BG_PANEL)
+        num_row.pack(fill="x", padx=12, pady=3)
+        tk.Label(num_row, text="最多通关(0=不限):", bg=BG_PANEL, fg=FG_SUB, font=(FONT_FAMILY, 9)).pack(
+            side="left"
+        )
+        tk.Entry(num_row, textvariable=self.var_max_stages, width=5, **entry_kw).pack(
+            side="left", padx=(4, 12)
+        )
+        tk.Label(num_row, text="连败停机:", bg=BG_PANEL, fg=FG_SUB, font=(FONT_FAMILY, 9)).pack(
+            side="left"
+        )
+        tk.Entry(num_row, textvariable=self.var_max_defeats, width=4, **entry_kw).pack(
+            side="left", padx=(4, 0)
+        )
 
-        tk.Frame(host, bg=BORDER, height=1).pack(fill="x", padx=12, pady=8)
+        tk.Frame(host, bg=BORDER, height=1).pack(fill="x", padx=12, pady=6)
         for text, var in (
+            ("按三星条件自动检查/补齐队伍特定属性", self.var_auto_adjust_team),
             ("跳过已满三星关卡（不重复刷）", self.var_skip_three_star),
-            ("按三星条件自动检查/补齐队伍属性", self.var_auto_adjust_team),
             ("自动跳过主线对话剧情", self.var_skip_story),
             ("自动点击跳过战斗演出", self.var_skip_battle_anim),
         ):
             ttk.Checkbutton(host, text=text, variable=var, style="Dark.TCheckbutton").pack(
-                anchor="w", padx=12, pady=2
+                anchor="w", padx=12, pady=1
             )
 
     def _populate_advanced_gear(self, host: tk.Frame) -> None:

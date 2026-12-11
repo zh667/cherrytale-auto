@@ -64,8 +64,8 @@ class CherryTaleAutoApp(TaskQueueViewMixin):
     def __init__(self, root: tk.Tk, *, auto_poll: bool = True) -> None:
         self.root = root
         self.root.title(f"CherryTale Auto v{__version__} — 讨伐推图助手")
-        self.root.geometry("1220x760")
-        self.root.minsize(1060, 680)
+        self.root.geometry("1220x800")
+        self.root.minsize(1060, 720)
         self.root.configure(bg=BG_ROOT)
 
         self._events: queue.Queue[tuple[str, Any]] = queue.Queue()
@@ -107,6 +107,10 @@ class CherryTaleAutoApp(TaskQueueViewMixin):
         self.var_click_jitter = tk.StringVar(value="4")
 
         self.var_crusade_part = tk.StringVar(value="auto (自动：优先第一部)")
+        self.var_sweep_mode = tk.StringVar(value="normal (推进当前/最新主线)")
+        self.var_clear_strategy = tk.StringVar(value="three_star (三星优先)")
+        self.var_incomplete_action = tk.StringVar(value="pause (直接暂停，推荐)")
+        self.var_team_build_mode = tk.StringVar(value="auto_power (一键组队：战力优先)")
         self.var_target_area = tk.StringVar(value="")
         self.var_max_stages = tk.StringVar(value="0")
         self.var_max_defeats = tk.StringVar(value="2")
@@ -385,12 +389,29 @@ class CherryTaleAutoApp(TaskQueueViewMixin):
         crusade_part: Literal["auto", "part1", "part2"] = (
             part_raw if part_raw in ("auto", "part1", "part2") else "auto"  # type: ignore[assignment]
         )
+        sweep_from_start = self.var_sweep_mode.get().strip().startswith("sweep")
+        strat_raw = self.var_clear_strategy.get().strip().split()[0]
+        clear_strategy: Literal["three_star", "push_only"] = (
+            "push_only" if strat_raw == "push_only" else "three_star"
+        )
+        inc_raw = self.var_incomplete_action.get().strip().split()[0]
+        incomplete_action: Literal["pause", "skip_next"] = (
+            "skip_next" if inc_raw == "skip_next" else "pause"
+        )
+        team_raw = self.var_team_build_mode.get().strip().split()[0]
+        team_build_mode: Literal["auto_power", "player_custom"] = (
+            "player_custom" if team_raw == "player_custom" else "auto_power"
+        )
         post_code = POST_ACTION_LABELS.get(self.var_post_action.get(), "none")
         return RunConfig(
             window_target=self.var_target_type.get(),  # type: ignore[arg-type]
             input_mode=self.var_input_mode.get(),  # type: ignore[arg-type]
             crusade_part=crusade_part,
             target_area_code=self.var_target_area.get().strip(),
+            sweep_from_start=sweep_from_start,
+            clear_strategy=clear_strategy,
+            incomplete_three_star_action=incomplete_action,
+            team_build_mode=team_build_mode,
             enable_wakeup_nav=bool(self.var_enable_wakeup.get()),
             claim_star_chests=bool(self.var_claim_chests.get()),
             post_action=post_code,  # type: ignore[arg-type]

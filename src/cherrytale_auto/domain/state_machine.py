@@ -25,15 +25,19 @@ _HERO_LV_RE = re.compile(r"^l?v(\d+)$")
 _STAGE_DIGIT_RE = re.compile(r"^[1-9]$")
 _DROP_LIMIT_RE = re.compile(r"^\d+/\d+$")
 
-# Decompiled `Fight_team_Anime/Fight_team/Select_battleelement` X positions in 1136x640 canvas
+# Live-verified `Fight_team_Anime` 7-circle element bar (`y_norm = 0.177`, 48px pitch, 7th = ALL at 0.958)
 _ELEMENT_FILTER_NORM_X: dict[str, float] = {
     "火": 0.706,
-    "土": 0.754,
-    "风": 0.803,
-    "水": 0.851,
-    "光": 0.900,
-    "暗": 0.947,
+    "土": 0.748,
+    "风": 0.790,
+    "水": 0.833,
+    "光": 0.875,
+    "暗": 0.917,
 }
+_ELEMENT_ALL_NORM_X = 0.958
+_SUB_CHAPTER_CIRCLE_X0 = 0.175
+_SUB_CHAPTER_CIRCLE_PITCH = 0.0528
+_SUB_CHAPTER_CIRCLE_Y = 0.950
 
 _ELEMENT_PATTERNS: tuple[tuple[tuple[str, ...], str], ...] = (
     (("火系", "火属性"), "火"),
@@ -95,6 +99,7 @@ class CrusadeStateMachine:
         self._last_click_ts: float = -999.0
         self._tap_anywhere_cursor: int = 0
         self._victory_counted_for_screen: bool = False
+        self._victory_star_rechecked: bool = False
         self._defeat_counted_for_screen: bool = False
 
         # Part & Crusade map navigation state
@@ -108,12 +113,20 @@ class CrusadeStateMachine:
         self._advance_to_next_area: bool = False
         self._area_tab_cursor: int = 1  # 0..5 for bottom small-chapter circles 1..6
         self._claimed_chests_on_visit: set[tuple[int, int]] = set()
+        self._sweep_rewind_done: bool = not config.sweep_from_start
+        self._sweep_rewind_steps: int = 0
+        self._pending_select_first_sub_area: bool = False
+        self._chapter_list_scrolled_down: bool = False
+        self._last_requested_sub_no: int = 0
 
         # Stage detail (`< 关卡`) 3-star skip, target tracking & condition tracking
         self._last_skipped_3star_title: str = ""
         self._stage_detail_next_clicks: int = 0
         self._active_stage_area: CrusadeAreaInfo | None = None
         self._active_stage_no: int = 0
+        self._active_stage_title: str = ""
+        self._attempted_incomplete_stages: set[tuple[str, int]] = set()
+        self._attempted_incomplete_titles: set[str] = set()
 
         # Team prep (`Role0_team`) requirement & auto-swap state
         self._pending_req_elements: list[str] = []
@@ -129,6 +142,7 @@ class CrusadeStateMachine:
         self._filter_option_clicked: bool = False
         self._toggled_element_icon: str = ""
         self._pre_deploy_power: str = ""
+        self._one_touch_clicked_for_stage: bool = False
         self._undeploy_slot_cursor: int = 0
 
         self._stage_prep_same_hash: str = ""
@@ -265,6 +279,44 @@ class CrusadeStateMachine:
         self._filter_option_clicked = False
         self._toggled_element_icon = ""
         self._pre_deploy_power = ""
+        self._one_touch_clicked_for_stage = False
+
+    def _record_attempted_incomplete_stage(self) -> None:
+        if self._active_stage_area is not None and self._active_stage_no > 0:
+            self._attempted_incomplete_stages.add(
+                (self._area_key(self._active_stage_area), self._active_stage_no)
+            )
+        if self._active_stage_title:
+            self._attempted_incomplete_titles.add(self._active_stage_title)
+
+    def _should_skip_stage_stars(
+        self,
+        stars: tuple[StarConditionItem, ...],
+        area: CrusadeAreaInfo | None,
+        stage_no: int,
+        stage_title: str,
+    ) -> tuple[bool, str]:
+        """Decide whether a stage in `< 关卡` / `< 组队` should be skipped without spending stamina."""
+        if (
+            area is not None
+            and stage_no > 0
+            and (self._area_key(area), stage_no) in self._attempted_incomplete_stages
+        ) or (stage_title and stage_title in self._attempted_incomplete_titles):
+            return True, "本轮已尝试过该关但未满三星（按设定不重打，跳往下一关）"
+
+        if len(stars) < 3:
+            return False, ""
+
+        earned_count = sum(1 for c in stars if c.achieved)
+        if self._config.clear_strategy == "push_only" and not self._config.sweep_from_start:
+            if stars[0].achieved or earned_count >= 1:
+                return True, f"已通关（当前 {earned_count}/3 星，按「推图优先」不重复攻打）"
+            return False, ""
+
+        if (self._config.skip_three_star_stages or self._config.sweep_from_start) and earned_count == 3:
+            return True, "已满 3/3 星，跳过不重复打"
+
+        return False, ""
 
     def _detect_wrong_subpage_header(self, observation: FrameObservation) -> tuple[OcrBox, str] | None:
         """Check if top-left `ReturnBtn_Root` shows a non-Crusade mode (e.g. `< 挑战关卡`)."""
@@ -504,17 +556,28 @@ class CrusadeStateMachine:
         """Return True if any hero in the filtered right-hand list is already deployed on the team."""
         if any(c.is_deployed for c in observation.hero_cards):
             return True
-        field_names = {
+        field_heroes = {
+            h.name
+            for b in observation.ocr_boxes
+            if 0.04 <= b.norm_x <= 0.66
+            and 0.10 <= b.norm_y <= 0.78
+            for h in (self._catalog.lookup_hero(b.text),)
+            if h is not None
+        }
+        field_norms = {
             normalize_text(b.text)
             for b in observation.ocr_boxes
             if 0.04 <= b.norm_x <= 0.66
-            and 0.10 <= b.norm_y <= 0.74
+            and 0.10 <= b.norm_y <= 0.78
             and len(normalize_text(b.text)) >= 2
             and not _HERO_LV_RE.match(normalize_text(b.text))
         }
         for card in observation.hero_cards:
+            card_hero = self._catalog.lookup_hero(card.label)
+            if card_hero is not None and card_hero.name in field_heroes:
+                return True
             c_norm = normalize_text(card.label)
-            if len(c_norm) >= 2 and not c_norm.startswith("战力") and c_norm in field_names:
+            if len(c_norm) >= 2 and not c_norm.startswith("战力") and c_norm in field_norms:
                 return True
         return False
 
@@ -523,19 +586,19 @@ class CrusadeStateMachine:
     ) -> str | None:
         """Zero-click check against decompiled 300-hero attribute index using field HUD names."""
         if self._pending_req_hero_names:
-            # When a specific named hero is required (`队伍中有 彼得潘`), verify exact hero name
-            field_norms = {
-                normalize_text(b.text)
-                for b in observation.ocr_boxes
-                if 0.04 <= b.norm_x <= 0.66 and 0.10 <= b.norm_y <= 0.74
-            }
-            for h_name in self._pending_req_hero_names:
-                if normalize_text(h_name) in field_norms:
-                    return h_name
+            wanted = {normalize_text(n) for n in self._pending_req_hero_names}
+            for b in observation.ocr_boxes:
+                if not (0.04 <= b.norm_x <= 0.66 and 0.10 <= b.norm_y <= 0.78):
+                    continue
+                hero = self._catalog.lookup_hero(b.text)
+                if hero is not None and normalize_text(hero.name) in wanted:
+                    return hero.name
+                if normalize_text(b.text) in wanted:
+                    return b.text
             return None
 
         for b in observation.ocr_boxes:
-            if not (0.04 <= b.norm_x <= 0.66 and 0.10 <= b.norm_y <= 0.74):
+            if not (0.04 <= b.norm_x <= 0.66 and 0.10 <= b.norm_y <= 0.78):
                 continue
             hero = self._catalog.lookup_hero(b.text)
             if hero is None:
@@ -552,20 +615,40 @@ class CrusadeStateMachine:
         if self._pending_req_hero_names:
             wanted = {normalize_text(n) for n in self._pending_req_hero_names}
             for c in observation.hero_cards:
-                if normalize_text(c.label) in wanted:
+                hero = self._catalog.lookup_hero(c.label)
+                if (hero is not None and normalize_text(hero.name) in wanted) or (
+                    normalize_text(c.label) in wanted
+                ):
                     return c
+        for c in observation.hero_cards:
+            if not c.is_deployed:
+                return c
         return observation.hero_cards[0]
 
     def _decide_stage_prep(
         self, observation: FrameObservation, start_box: OcrBox, start_label: str
     ) -> ActionPlan:
-        """Handle `Role0_team` + `Fight_team_Anime`: 3-star guard, requirement check/swap, and start."""
-        # 1. If `Role0_team` shows all 3 stars already lit (e.g. entered via `下一关`), skip stage!
-        if (
-            self._config.skip_three_star_stages
-            and len(observation.star_conditions) == 3
-            and all(c.achieved for c in observation.star_conditions)
-        ):
+        """Handle `Role0_team` + `Fight_team_Anime`: 3-star guard, one-touch/custom team, requirement swap, and start."""
+        # 0. If `从头查漏补星` was requested while standing inside `< 组队`, back out to `< 讨伐` to rewind to 1-1 first
+        if self._config.sweep_from_start and not self._sweep_rewind_done:
+            back_px = self._top_left_back_px(observation)
+            return ActionPlan(
+                kind=ActionKind.CLICK,
+                state=ScreenState.STAGE_PREP,
+                reason="从头查漏补星模式：先从编队页返回讨伐地图以便回退至第 1 章 1-1",
+                target_px=back_px,
+                target_label="返回(回退1-1)",
+                wait_sec=self._rules.timings.post_click_delay_sec,
+            )
+
+        # 1. If `Role0_team` shows stage already satisfies skip rule (e.g. 3/3 stars or push_only already cleared), back out!
+        should_skip, skip_why = self._should_skip_stage_stars(
+            observation.star_conditions,
+            self._active_stage_area,
+            self._active_stage_no,
+            self._active_stage_title,
+        )
+        if should_skip:
             self.stats.skipped_three_star_stages += 1
             self._pending_req_elements.clear()
             self._pending_req_filters.clear()
@@ -576,9 +659,9 @@ class CrusadeStateMachine:
             return ActionPlan(
                 kind=ActionKind.CLICK,
                 state=ScreenState.STAGE_PREP,
-                reason="检测到当前备战关卡已满 3 星，不重复耗体攻打，点击左上角返回选关",
+                reason=f"检测到当前备战关卡{skip_why}，点击左上角返回选关",
                 target_px=back_px,
-                target_label="返回(已满三星)",
+                target_label="返回(跳过本关)",
                 wait_sec=self._rules.timings.post_click_delay_sec,
             )
 
@@ -594,6 +677,33 @@ class CrusadeStateMachine:
             self._pending_req_filters = filts
             self._pending_req_hero_names = h_names
             self._pending_max_team_size = max_sz
+
+        # 2.5 Base team strategy: `一键组队（战力优先）` vs `玩家自选阵容`
+        if (
+            self._config.team_build_mode == "auto_power"
+            and not self._one_touch_clicked_for_stage
+            and self._rules.buttons.one_touch_team
+        ):
+            auto_team = self._find_button(
+                observation,
+                self._rules.buttons.one_touch_team,
+                exact=True,
+                roi_key="bottom_actions",
+            )
+            if auto_team is not None:
+                t_box, t_label = auto_team
+                self._one_touch_clicked_for_stage = True
+                self._toggled_element_icon = ""
+                return ActionPlan(
+                    kind=ActionKind.CLICK,
+                    state=ScreenState.STAGE_PREP,
+                    reason=f"推图阵容策略为「一键组队（战力优先）」，先点击「{t_label}」上阵最高战力主力",
+                    target_px=t_box.bbox.center,
+                    target_label=t_label,
+                    wait_sec=self._rules.timings.post_click_delay_sec,
+                    matched_box=t_box,
+                )
+            self._one_touch_clicked_for_stage = True
 
         # 3. Auto-check & swap team for unmet element/type/people-limit star conditions
         if self._config.auto_adjust_team:
@@ -648,8 +758,8 @@ class CrusadeStateMachine:
                         exact=False,
                     )
                     if sort_anchor is not None and 0.65 <= sort_anchor[0].norm_x <= 0.99:
-                        return sort_anchor[0].bbox.center[1] + int(round(0.067 * vp.height))
-                    return vp.top + int(round(0.323 * vp.height))
+                        return sort_anchor[0].bbox.center[1] + int(round(0.056 * vp.height))
+                    return vp.top + int(round(0.177 * vp.height))
 
                 def _mark_current_req_done() -> None:
                     if req_kind == "elem":
@@ -666,13 +776,13 @@ class CrusadeStateMachine:
                         if self._toggled_element_icon and self._toggled_element_icon != req_target:
                             prev_elem = self._toggled_element_icon
                             self._toggled_element_icon = ""
-                            prev_x = vp.left + int(round(_ELEMENT_FILTER_NORM_X[prev_elem] * vp.width))
+                            all_x = vp.left + int(round(_ELEMENT_ALL_NORM_X * vp.width))
                             return ActionPlan(
                                 kind=ActionKind.CLICK,
                                 state=ScreenState.STAGE_PREP,
-                                reason=f"取消上一项「{prev_elem}」属性筛选，准备核对下一项三星条件",
-                                target_px=(prev_x, bar_y),
-                                target_label=f"取消筛选({prev_elem}系)",
+                                reason=f"重置上一项「{prev_elem}」属性筛选至全属性，准备核对下一项三星条件",
+                                target_px=(all_x, bar_y),
+                                target_label="重置全属性筛选",
                                 wait_sec=0.7,
                             )
                         bar_x = vp.left + int(round(_ELEMENT_FILTER_NORM_X[req_target] * vp.width))
@@ -924,10 +1034,29 @@ class CrusadeStateMachine:
         )
         self._active_stage_area = matched_area
         self._active_stage_no = matched_stage_no
+        self._active_stage_title = stage_title
         if matched_area is not None and 1 <= matched_area.sub_no <= 6:
             self._area_tab_cursor = matched_area.sub_no
 
-        # 0. Check if we already passed a user-configured target small-chapter
+        # 0a. If `从头查漏补星` has not rewound to `1-1` yet, back out to `< 讨伐` unless already on `1-1`
+        if self._config.sweep_from_start and not self._sweep_rewind_done:
+            if matched_area is not None and matched_area.code == "1-1":
+                self._sweep_rewind_done = True
+            else:
+                back_px = self._top_left_back_px(observation)
+                return ActionPlan(
+                    kind=ActionKind.CLICK,
+                    state=ScreenState.STAGE_DETAIL,
+                    reason=(
+                        f"从头查漏补星模式：当前在「{stage_title or '非1-1关卡'}」，"
+                        "先点击左上角返回讨伐地图回退至第 1 章 1-1"
+                    ),
+                    target_px=back_px,
+                    target_label="返回(回退1-1)",
+                    wait_sec=self._rules.timings.post_click_delay_sec,
+                )
+
+        # 0b. Check if we already passed a user-configured target small-chapter
         if self._target_area is not None and matched_area is not None:
             cur_idx = self._catalog.area_order_index(matched_area)
             tgt_idx = self._catalog.area_order_index(self._target_area)
@@ -962,10 +1091,14 @@ class CrusadeStateMachine:
                 wait_sec=self._rules.timings.post_click_delay_sec,
             )
 
-        # 2. Already 3/3 stars -> skip via right `>` (`NextArea_btn`) or back out at end of area
+        # 2. Skip stage via right `>` (`NextArea_btn`) if already 3/3 stars, or >=1 star in `push_only`,
+        # or already attempted once in `incomplete_three_star_action == "skip_next"`
         stars = observation.star_conditions
         earned_count = sum(1 for c in stars if c.achieved)
-        if self._config.skip_three_star_stages and len(stars) == 3 and earned_count == 3:
+        should_skip, skip_why = self._should_skip_stage_stars(
+            stars, matched_area, matched_stage_no, stage_title
+        )
+        if should_skip:
             max_area_stages = matched_area.stage_count if matched_area is not None else 6
             at_area_end = (
                 self._stage_detail_next_clicks >= max_area_stages
@@ -977,7 +1110,7 @@ class CrusadeStateMachine:
                     return ActionPlan(
                         kind=ActionKind.STOP,
                         state=ScreenState.STAGE_DETAIL,
-                        reason=f"设定目标章节「{matched_area.display_name}」已全部满 3 星，目标队列完成并安全停机",
+                        reason=f"设定目标章节「{matched_area.display_name}」已全部处理完毕，目标队列完成并安全停机",
                         stop_reason=StopReason.TARGET_STAGE_REACHED,
                     )
 
@@ -989,7 +1122,7 @@ class CrusadeStateMachine:
                 return ActionPlan(
                     kind=ActionKind.CLICK,
                     state=ScreenState.STAGE_DETAIL,
-                    reason="当前小章关卡均已满 3 星，点击左上角返回选关页切换下一小章",
+                    reason="当前小章关卡均已检查完毕，点击左上角返回选关页切换下一小章",
                     target_px=back_px,
                     target_label="返回(切换小章)",
                     wait_sec=self._rules.timings.post_click_delay_sec,
@@ -1005,10 +1138,7 @@ class CrusadeStateMachine:
             return ActionPlan(
                 kind=ActionKind.CLICK,
                 state=ScreenState.STAGE_DETAIL,
-                reason=(
-                    f"关卡「{stage_title or '当前关'}」已满 3/3 星，跳过不重复打，"
-                    "点击右侧「>」检查下一关"
-                ),
+                reason=f"关卡「{stage_title or '当前关'}」{skip_why}，点击右侧「>」检查下一关",
                 target_px=next_arrow_px,
                 target_label="下一关箭头(>)",
                 wait_sec=self._rules.timings.post_click_delay_sec,
@@ -1190,11 +1320,108 @@ class CrusadeStateMachine:
                 return found
         return None
 
+    def _sub_chapter_circle_px(self, vp, sub_no_1based: int) -> tuple[int, int]:
+        idx = max(0, min(sub_no_1based - 1, 5))
+        nx = _SUB_CHAPTER_CIRCLE_X0 + idx * _SUB_CHAPTER_CIRCLE_PITCH
+        return (
+            vp.left + int(round(nx * vp.width)),
+            vp.top + int(round(_SUB_CHAPTER_CIRCLE_Y * vp.height)),
+        )
+
     def _decide_crusade_map(self, observation: FrameObservation, joined: str) -> ActionPlan:
         """Select an unlocked `< 3`-star or frontier stage on `Level_return_Main_new` (`< 讨伐`)."""
         vp = observation.viewport
         stage_x = vp.left + int(round(0.85 * vp.width))
         current_part = self._detect_current_part_on_map(observation)
+        map_area = self._detect_crusade_map_area(observation, current_part)
+
+        # -1. `从头查漏补星` (`sweep_from_start`): rewind left chapter column + sub-chapter circle to `1-1` first!
+        if self._config.sweep_from_start and not self._sweep_rewind_done:
+            if map_area is not None:
+                if map_area.chapter_no == 1 and map_area.sub_no == 1:
+                    self._sweep_rewind_done = True
+                    self._area_tab_cursor = 1
+                    self._last_requested_sub_no = 0
+                elif map_area.chapter_no == 1 and map_area.sub_no > 1:
+                    self._sweep_rewind_steps += 1
+                    self._area_tab_cursor = 1
+                    return ActionPlan(
+                        kind=ActionKind.CLICK,
+                        state=ScreenState.CRUSADE_MAP,
+                        reason=f"从头查漏补星：当前在 {map_area.code}，点击底部第 1 小章圆标回到 1-1 起点",
+                        target_px=self._sub_chapter_circle_px(vp, 1),
+                        target_label="小章(1)",
+                        wait_sec=self._rules.timings.post_click_delay_sec,
+                    )
+                else:
+                    self._sweep_rewind_steps += 1
+                    sel_ny = observation.selected_chapter_norm_y
+                    steps_up = map_area.chapter_no - 1
+                    if sel_ny is not None and (sel_ny - steps_up * 0.095) >= 0.275:
+                        est_ny = sel_ny - steps_up * 0.095
+                        return ActionPlan(
+                            kind=ActionKind.CLICK,
+                            state=ScreenState.CRUSADE_MAP,
+                            reason=f"从头查漏补星：当前在 {map_area.code}，点击左侧第 1 章图标回到起点",
+                            target_px=(
+                                vp.left + int(round(0.025 * vp.width)),
+                                vp.top + int(round(est_ny * vp.height)),
+                            ),
+                            target_label="回到第1章",
+                            wait_sec=self._rules.timings.post_click_delay_sec,
+                        )
+                    if sel_ny is not None and sel_ny > 0.34:
+                        return ActionPlan(
+                            kind=ActionKind.CLICK,
+                            state=ScreenState.CRUSADE_MAP,
+                            reason=f"从头查漏补星：当前在第 {map_area.chapter_no} 章，点击左侧上方可见章节向上回退",
+                            target_px=(
+                                vp.left + int(round(0.025 * vp.width)),
+                                vp.top + int(round(0.297 * vp.height)),
+                            ),
+                            target_label="向上回退章节",
+                            wait_sec=self._rules.timings.post_click_delay_sec,
+                        )
+                    click_up_arrow = (self._sweep_rewind_steps % 2 == 1)
+                    ny = 0.244 if click_up_arrow else 0.297
+                    lbl = "上滚章节栏(^)" if click_up_arrow else "回到第1章"
+                    return ActionPlan(
+                        kind=ActionKind.CLICK,
+                        state=ScreenState.CRUSADE_MAP,
+                        reason=f"从头查漏补星：向上翻动左侧章节栏定位第 1 章（当前 {map_area.code}）",
+                        target_px=(
+                            vp.left + int(round(0.025 * vp.width)),
+                            vp.top + int(round(ny * vp.height)),
+                        ),
+                        target_label=lbl,
+                        wait_sec=self._rules.timings.post_click_delay_sec,
+                    )
+            else:
+                self._sweep_rewind_steps += 1
+                if self._sweep_rewind_steps <= 4:
+                    click_up_arrow = (self._sweep_rewind_steps % 2 == 1)
+                    ny = 0.244 if click_up_arrow else 0.297
+                    return ActionPlan(
+                        kind=ActionKind.CLICK,
+                        state=ScreenState.CRUSADE_MAP,
+                        reason="从头查漏补星：向上翻动左侧章节栏回到第 1 章",
+                        target_px=(
+                            vp.left + int(round(0.025 * vp.width)),
+                            vp.top + int(round(ny * vp.height)),
+                        ),
+                        target_label="上滚章节栏(^)" if click_up_arrow else "回到第1章",
+                        wait_sec=self._rules.timings.post_click_delay_sec,
+                    )
+                self._sweep_rewind_done = True
+                self._area_tab_cursor = 1
+                return ActionPlan(
+                    kind=ActionKind.CLICK,
+                    state=ScreenState.CRUSADE_MAP,
+                    reason="从头查漏补星：点击底部第 1 小章圆标确认回到 1-1",
+                    target_px=self._sub_chapter_circle_px(vp, 1),
+                    target_label="小章(1)",
+                    wait_sec=self._rules.timings.post_click_delay_sec,
+                )
 
         lock_boxes = [
             b
@@ -1215,15 +1442,12 @@ class CrusadeStateMachine:
         # 0. Current displayed chapter is level-gated (e.g. `4-1` needing `冒险团达到22级` or `8-1` needing `Lv.50`)
         if chapter_locked_on_map:
             self._current_chapter_locked = False
+            self._pending_select_first_sub_area = False
             req_lv = self._extract_locked_req_lv(joined, lock_boxes) or self._last_locked_req_lv
             if req_lv > 0:
                 self._last_locked_req_lv = req_lv
 
             # Verified decompiled truth (`StageAreaData`): `第二部 1-1「通道」` requires `unlockLV = 40`!
-            # Only switch from `第一部` -> `第二部` if the lock on `第一部` is ABOVE `part2_min_unlock_lv`
-            # (e.g. `第一部 8-1` locked at Lv.50 while player is Lv.40..49) or unknown (`req_lv == 0`).
-            # When `0 < req_lv <= 40` (like `4-1` needing Lv.22), `第二部` is guaranteed locked too,
-            # so immediately backtrack earlier chapters in `第一部` without wasting clicks!
             can_try_other_part = (
                 self._config.crusade_part == "auto"
                 and self._target_area is None
@@ -1237,6 +1461,9 @@ class CrusadeStateMachine:
             )
             if can_try_other_part:
                 self._level_blocked_parts.add(current_part)
+                if self._config.sweep_from_start:
+                    self._sweep_rewind_done = False
+                    self._sweep_rewind_steps = 0
                 other_part = "第二部" if current_part == "第一部" else "第一部"
                 back_px = self._top_left_back_px(observation)
                 return ActionPlan(
@@ -1252,9 +1479,20 @@ class CrusadeStateMachine:
                     wait_sec=self._rules.timings.post_click_delay_sec,
                 )
 
+            if self._config.sweep_from_start and self._sweep_rewind_done:
+                return ActionPlan(
+                    kind=ActionKind.STOP,
+                    state=ScreenState.CHAPTER_END,
+                    reason="已从头完成全部已解锁章节的未三星查漏与补星，前方章节受冒险团等级限制尚未开放，安全停机",
+                    stop_reason=StopReason.CHAPTER_END,
+                )
+
             # Backtrack up the left chapter column (`x=0.025`, `y=0.391`, `0.297`) to check
             # earlier unlocked chapters for `< 3`-star stages before stopping
-            if self._locked_chapter_backtracks < len(self._BACKTRACK_CHAPTER_ICON_YS):
+            if (
+                self._config.clear_strategy != "push_only"
+                and self._locked_chapter_backtracks < len(self._BACKTRACK_CHAPTER_ICON_YS)
+            ):
                 ny = self._BACKTRACK_CHAPTER_ICON_YS[self._locked_chapter_backtracks]
                 self._locked_chapter_backtracks += 1
                 self._area_tab_cursor = 0
@@ -1278,9 +1516,23 @@ class CrusadeStateMachine:
             return ActionPlan(
                 kind=ActionKind.STOP,
                 state=ScreenState.CHAPTER_END,
-                reason="当前前沿章节受冒险团等级限制尚未开放，且前序章节已无可补星关卡，安全停机",
+                reason="当前前沿章节受冒险团等级限制尚未开放，且前序章节已无可推进关卡，安全停机",
                 stop_reason=StopReason.CHAPTER_END,
             )
+
+        # 0.1 After advancing to a new big chapter `(X+1)`, ensure sub-chapter circle `1` (`(X+1)-1`) is selected!
+        if self._pending_select_first_sub_area:
+            self._pending_select_first_sub_area = False
+            if map_area is None or map_area.sub_no != 1:
+                self._area_tab_cursor = 1
+                return ActionPlan(
+                    kind=ActionKind.CLICK,
+                    state=ScreenState.CRUSADE_MAP,
+                    reason="已切换至下一大章，点击底部第 1 小章圆标从头依次检查该章",
+                    target_px=self._sub_chapter_circle_px(vp, 1),
+                    target_label="小章(1)",
+                    wait_sec=self._rules.timings.post_click_delay_sec,
+                )
 
         # 0.2 Claim glowing Area Star Chest (`Setp1..3_Chest/Chest_open_all/RedDot`) if enabled
         if (
@@ -1301,9 +1553,21 @@ class CrusadeStateMachine:
             )
 
         # 0.3 BAAS `to_region` map banner sync & completed 3-star area skip:
-        # Read the active small-chapter ribbon (`4-1 意外的待遇` / `1-4 北风与太阳`) directly from `< 讨伐`
-        map_area = self._detect_crusade_map_area(observation, current_part)
         if map_area is not None and 1 <= map_area.sub_no <= 6:
+            if (
+                self._config.sweep_from_start
+                and self._last_requested_sub_no > map_area.sub_no
+                and self._area_key(map_area) in self._completed_areas
+            ):
+                # Clicking `小章(k)` stayed on `map_area` -> `小章(k)` is still locked!
+                self._last_requested_sub_no = 0
+                return ActionPlan(
+                    kind=ActionKind.STOP,
+                    state=ScreenState.CHAPTER_END,
+                    reason=f"从头查漏补星已检查至「{map_area.display_name}」，后续小章尚未解锁，安全停机",
+                    stop_reason=StopReason.CHAPTER_END,
+                )
+            self._last_requested_sub_no = 0
             self._area_tab_cursor = map_area.sub_no
             has_unplayed_marker = any(
                 (normalize_text(b.text) == "new" and 0.780 <= b.norm_x <= 0.865 and 0.14 <= b.norm_y <= 0.86)
@@ -1311,35 +1575,84 @@ class CrusadeStateMachine:
                 for b in observation.ocr_boxes
             )
             if (
-                self._config.skip_three_star_stages
+                (self._config.skip_three_star_stages or self._config.sweep_from_start)
                 and self._area_key(map_area) in self._completed_areas
                 and not has_unplayed_marker
             ):
                 self._advance_to_next_area = True
 
-        # 0.5 If `< 关卡` (or completed-area memory) reported all stages in current small-chapter are 3/3 stars, click next area circle
+        # 0.5 Advance to next sub-chapter circle `1..6`, or step to next/previous big chapter at `X-6`
         if self._advance_to_next_area:
             self._advance_to_next_area = False
             if self._area_tab_cursor < 6:
-                area_nx = 0.207 + self._area_tab_cursor * 0.053
                 area_no = self._area_tab_cursor + 1
-                self._area_tab_cursor += 1
+                self._area_tab_cursor = area_no
+                self._last_requested_sub_no = area_no
                 self._crusade_map_attempts = 0
                 return ActionPlan(
                     kind=ActionKind.CLICK,
                     state=ScreenState.CRUSADE_MAP,
-                    reason=f"当前小章已全部满三星，点击底部第 {area_no} 小章圆标继续检查",
-                    target_px=(
-                        vp.left + int(round(area_nx * vp.width)),
-                        vp.top + int(round(0.953 * vp.height)),
-                    ),
+                    reason=f"当前小章已检查完毕，点击底部第 {area_no} 小章圆标继续检查",
+                    target_px=self._sub_chapter_circle_px(vp, area_no),
                     target_label=f"小章({area_no})",
                     wait_sec=self._rules.timings.post_click_delay_sec,
                 )
-            # Reached end of sub-chapters (`X-6` full 3-star): step to previous chapter if backtracking,
-            # or re-enable `最新进度` jump if we were on an earlier chapter with unlocked frontier ahead.
+
+            # Reached end of sub-chapters (`X-6` completed):
             self._area_tab_cursor = 1
+            self._last_requested_sub_no = 0
             self._crusade_map_attempts = 0
+            want_next_big_chapter = self._config.sweep_from_start or (
+                self._target_area is not None
+                and map_area is not None
+                and map_area.part == self._target_area.part
+                and map_area.chapter_no < self._target_area.chapter_no
+            )
+            if want_next_big_chapter:
+                sel_ny = observation.selected_chapter_norm_y
+                if sel_ny is not None and sel_ny <= 0.72:
+                    next_ny = min(sel_ny + 0.095, 0.785)
+                    self._pending_select_first_sub_area = True
+                    return ActionPlan(
+                        kind=ActionKind.CLICK,
+                        state=ScreenState.CRUSADE_MAP,
+                        reason="当前大章 6 个小章均已检查完毕，点击左侧下一大章图标继续推进",
+                        target_px=(
+                            vp.left + int(round(0.025 * vp.width)),
+                            vp.top + int(round(next_ny * vp.height)),
+                        ),
+                        target_label="切换下一大章",
+                        wait_sec=self._rules.timings.post_click_delay_sec,
+                    )
+                if not self._chapter_list_scrolled_down:
+                    self._chapter_list_scrolled_down = True
+                    self._advance_to_next_area = True
+                    self._area_tab_cursor = 6
+                    return ActionPlan(
+                        kind=ActionKind.CLICK,
+                        state=ScreenState.CRUSADE_MAP,
+                        reason="左侧章节栏已到底部可见槽位，先点击下箭头向下滚动章节列表",
+                        target_px=(
+                            vp.left + int(round(0.025 * vp.width)),
+                            vp.top + int(round(0.835 * vp.height)),
+                        ),
+                        target_label="下滚章节栏(v)",
+                        wait_sec=self._rules.timings.post_click_delay_sec,
+                    )
+                self._chapter_list_scrolled_down = False
+                self._pending_select_first_sub_area = True
+                return ActionPlan(
+                    kind=ActionKind.CLICK,
+                    state=ScreenState.CRUSADE_MAP,
+                    reason="章节栏已向下滚动，点击下一大章图标继续推进",
+                    target_px=(
+                        vp.left + int(round(0.025 * vp.width)),
+                        vp.top + int(round(0.775 * vp.height)),
+                    ),
+                    target_label="切换下一大章",
+                    wait_sec=self._rules.timings.post_click_delay_sec,
+                )
+
             if self._locked_chapter_backtracks > 0 and self._locked_chapter_backtracks < len(
                 self._BACKTRACK_CHAPTER_ICON_YS
             ):
@@ -1357,6 +1670,41 @@ class CrusadeStateMachine:
                     wait_sec=self._rules.timings.post_click_delay_sec,
                 )
             self._news_clicked_on_crusade_visit = False
+
+        # 0.8 In `从头查漏补星` mode, always enter Stage 1 (top row) of the current sub-chapter so `< 关卡`
+        # scans `关卡1 -> ... -> 关卡6` in strict ascending order without jumping past earlier 1/2-star stages!
+        if self._config.sweep_from_start:
+            top_digit_rows = sorted(
+                [
+                    b
+                    for b in observation.ocr_boxes
+                    if 0.78 <= b.norm_x <= 0.87
+                    and 0.18 <= b.norm_y <= 0.86
+                    and b.norm_y < (lock_min_y - 0.04)
+                    and _STAGE_DIGIT_RE.match(normalize_text(b.text))
+                ],
+                key=lambda b: b.norm_y,
+            )
+            self._crusade_map_attempts += 1
+            if top_digit_rows:
+                first_row = top_digit_rows[0]
+                return ActionPlan(
+                    kind=ActionKind.CLICK,
+                    state=ScreenState.CRUSADE_MAP,
+                    reason=f"从头查漏补星：进入当前小章首个关卡（{first_row.text}）按顺序逐关检查三星",
+                    target_px=(stage_x, first_row.bbox.center[1]),
+                    target_label=f"讨伐关卡({first_row.text})",
+                    wait_sec=self._rules.timings.post_click_delay_sec,
+                    matched_box=first_row,
+                )
+            return ActionPlan(
+                kind=ActionKind.CLICK,
+                state=ScreenState.CRUSADE_MAP,
+                reason="从头查漏补星：点击当前小章第 1 关卡片，按顺序逐关检查三星状态",
+                target_px=(stage_x, vp.top + int(round(0.28 * vp.height))),
+                target_label="讨伐第1关卡片",
+                wait_sec=self._rules.timings.post_click_delay_sec,
+            )
 
         # 1. Explicit tutorial/frontier arrow text `点击进入关卡`
         hint = self._find_button(
@@ -1597,6 +1945,7 @@ class CrusadeStateMachine:
             self.stats.stop_reason = plan.stop_reason
         if plan.state != ScreenState.BATTLE_VICTORY:
             self._victory_counted_for_screen = False
+            self._victory_star_rechecked = False
         if plan.state != ScreenState.BATTLE_DEFEAT:
             self._defeat_counted_for_screen = False
         return plan
@@ -1846,6 +2195,49 @@ class CrusadeStateMachine:
                 self.stats.stages_cleared += 1
                 self._victory_counted_for_screen = True
 
+            # Verify 3-star completion on `BattleResult_Main` when `三星优先` (`three_star`) or `从头查漏补星` is active!
+            v_stars = observation.star_conditions
+            v_earned = sum(1 for c in v_stars if c.achieved)
+            incomplete_note = ""
+            if (
+                (self._config.clear_strategy == "three_star" or self._config.sweep_from_start)
+                and len(v_stars) == 3
+                and v_earned < 3
+            ):
+                if not self._victory_star_rechecked:
+                    self._victory_star_rechecked = True
+                    return self._finalize(
+                        observation,
+                        ActionPlan(
+                            kind=ActionKind.WAIT,
+                            state=ScreenState.BATTLE_VICTORY,
+                            reason=f"战斗胜利结算星级复核中（当前识别 {v_earned}/3 星），等待 0.8 秒确认星标动画稳定",
+                            wait_sec=0.8,
+                        ),
+                    )
+                unmet_v = [c.text for c in v_stars if not c.achieved]
+                unmet_desc = f"（未达成：{'、'.join(unmet_v)}）" if unmet_v else ""
+                st_name = (
+                    f"{self._active_stage_area.display_name} 关卡{self._active_stage_no}"
+                    if (self._active_stage_area is not None and self._active_stage_no > 0)
+                    else (self._active_stage_title or "当前关卡")
+                )
+                if self._config.incomplete_three_star_action == "pause":
+                    return self._finalize(
+                        observation,
+                        ActionPlan(
+                            kind=ActionKind.STOP,
+                            state=ScreenState.BATTLE_VICTORY,
+                            reason=(
+                                f"「{st_name}」虽已过关但仅获 {v_earned}/3 星{unmet_desc}，"
+                                "按「三星优先 → 未满三星直接暂停」策略已安全暂停"
+                            ),
+                            stop_reason=StopReason.THREE_STAR_INCOMPLETE,
+                        ),
+                    )
+                self._record_attempted_incomplete_stage()
+                incomplete_note = f"（本场 {v_earned}/3 星{unmet_desc}，按设定本轮不重打该关）"
+
             if (
                 self._active_stage_area is not None
                 and self._active_stage_no >= self._active_stage_area.stage_count
@@ -1884,9 +2276,9 @@ class CrusadeStateMachine:
                 if is_sec_complete and self._locked_chapter_backtracks > 0:
                     self._advance_to_next_area = True
                 reason_msg = (
-                    f"战斗胜利，当前小章节已通关（累计通关 {self.stats.stages_cleared} 关），点击 '{label}' 返回选关推进下一小章"
+                    f"战斗胜利{incomplete_note}，当前小章节已通关（累计通关 {self.stats.stages_cleared} 关），点击 '{label}' 返回选关推进下一小章"
                     if is_sec_complete
-                    else f"战斗胜利（累计通关 {self.stats.stages_cleared} 关），点击 '{label}' 推进下一关"
+                    else f"战斗胜利{incomplete_note}（累计通关 {self.stats.stages_cleared} 关），点击 '{label}' 推进下一关"
                 )
                 return self._finalize(
                     observation,

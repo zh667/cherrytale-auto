@@ -14,6 +14,7 @@ from cherrytale_auto.vision.frame_utils import (
     detect_game_viewport,
     extract_claimable_star_chest,
     extract_hero_cards,
+    extract_selected_chapter_norm_y,
     extract_star_conditions,
     extract_story_skip_button,
     is_embedded_subviewport,
@@ -127,6 +128,7 @@ class OcrEngine:
         hero_cards = extract_hero_cards(rgb, viewport, box_tuple)
         claimable_chest = extract_claimable_star_chest(rgb, viewport, box_tuple)
         story_skip_px = extract_story_skip_button(rgb, viewport, box_tuple)
+        selected_ch_ny = extract_selected_chapter_norm_y(rgb, box_tuple)
         browser_alert = self._detect_browser_webgl_alert(image, viewport, engine)
 
         return FrameObservation(
@@ -140,6 +142,7 @@ class OcrEngine:
             hero_cards=hero_cards,
             claimable_star_chest_px=claimable_chest,
             story_skip_icon_px=story_skip_px,
+            selected_chapter_norm_y=selected_ch_ny,
             browser_alert_text=browser_alert,
         )
 

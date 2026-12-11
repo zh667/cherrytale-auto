@@ -64,6 +64,29 @@ def _build_parser() -> argparse.ArgumentParser:
     p_run.add_argument("--stuck-timeout", type=float, default=45.0, help="界面卡死超时秒数")
     p_run.add_argument("--no-skip-story", action="store_true", help="禁用自动跳过剧情")
     p_run.add_argument("--allow-replay-3star", action="store_true", help="允许重复攻打已满三星关卡")
+    p_run.add_argument(
+        "--sweep-from-start",
+        action="store_true",
+        help="从头(1-1)逐章检查是否有未满三星的关卡并补星",
+    )
+    p_run.add_argument(
+        "--strategy",
+        choices=["three_star", "push_only"],
+        default="three_star",
+        help="过关策略：three_star=三星优先，push_only=推图优先(过关就行)",
+    )
+    p_run.add_argument(
+        "--on-incomplete-3star",
+        choices=["pause", "skip_next"],
+        default="pause",
+        help="三星优先/从头补星模式下若本关结算未满三星：pause=直接暂停(默认推荐)，skip_next=本轮不重打找下一关",
+    )
+    p_run.add_argument(
+        "--team-mode",
+        choices=["auto_power", "player_custom"],
+        default="auto_power",
+        help="推图阵容基准：auto_power=一键组队(战力优先，默认)，player_custom=玩家自选阵容(保留当前队)",
+    )
     p_run.add_argument("--no-auto-team", action="store_true", help="禁用按三星条件自动检查/调整队伍")
     p_run.add_argument(
         "--target-area",
@@ -172,6 +195,10 @@ def _cmd_run(args: argparse.Namespace) -> int:
         window_title_contains=args.title,
         input_mode=args.mode,
         crusade_part=args.part,
+        sweep_from_start=args.sweep_from_start,
+        clear_strategy=args.strategy,
+        incomplete_three_star_action=args.on_incomplete_3star,
+        team_build_mode=args.team_mode,
         dry_run=args.dry_run,
         max_stages=args.max_stages,
         max_ticks=args.max_ticks,

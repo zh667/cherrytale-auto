@@ -496,7 +496,7 @@ class TestCrusadeStateMachine(unittest.TestCase):
         self.assertEqual(p_filt.state, ScreenState.STAGE_PREP)
         self.assertEqual(p_filt.target_label, "筛选(风系)")
         assert p_filt.target_px is not None
-        self.assertAlmostEqual(p_filt.target_px[0], int(round(0.803 * 1136)), delta=4)
+        self.assertAlmostEqual(p_filt.target_px[0], int(round(0.790 * 1136)), delta=4)
 
         p_start = sm_keep.decide(
             obs(
@@ -869,6 +869,235 @@ class TestCrusadeStateMachine(unittest.TestCase):
         p_v15 = sm.decide(obs([box("获得经验", 80, 195), sec_done], ts=20.0, h="v15"))
         self.assertEqual(p_v15.kind, ActionKind.STOP)
         self.assertEqual(p_v15.stop_reason, StopReason.TARGET_STAGE_REACHED)
+
+    def test_sweep_from_start_rewinds_to_1_1_and_advances_across_chapters(self) -> None:
+        sm = CrusadeStateMachine(self.rules, RunConfig(sweep_from_start=True))
+        ready_box = box("战斗准备", 965, 502, 92, 32)
+
+        # 1. Starting on `< 关卡` (`4-6海上战场关卡2`) backs out to `< 讨伐` to rewind to `1-1` first
+        p_back = sm.decide(
+            obs([box("关卡", 30, 12, 66, 26), box("4-6海上战场关卡2", 745, 110, 145, 22), ready_box], ts=1.0, h="sw1")
+        )
+        self.assertEqual(p_back.state, ScreenState.STAGE_DETAIL)
+        self.assertEqual(p_back.target_label, "返回(回退1-1)")
+
+        # 2. On `< 讨伐` (`3-2`, coral tab at slot 3 `norm_y=0.491` -> Ch1 is visible 2 slots up at `0.301`)
+        obs_ch3 = FrameObservation.from_boxes(
+            timestamp=2.5,
+            image_width=1136,
+            image_height=640,
+            frame_hash="sw2",
+            ocr_boxes=[
+                box("讨伐", 30, 12, 66, 26),
+                box("第一部↓", 12, 124, 64, 24),
+                box("3-2", 374, 450, 38, 18),
+                box("每日限量", 965, 110, 90, 28),
+            ],
+            selected_chapter_norm_y=0.491,
+        )
+        p_to_ch1 = sm.decide(obs_ch3)
+        self.assertEqual(p_to_ch1.state, ScreenState.CRUSADE_MAP)
+        self.assertEqual(p_to_ch1.target_label, "回到第1章")
+
+        # 3. Landed on `1-3` -> clicks bottom circle `小章(1)` to reach `1-1`
+        p_to_11 = sm.decide(
+            obs(
+                [
+                    box("讨伐", 30, 12, 66, 26),
+                    box("第一部↓", 12, 124, 64, 24),
+                    box("1-3", 374, 450, 38, 18),
+                    box("每日限量", 965, 110, 90, 28),
+                ],
+                ts=4.0,
+                h="sw3",
+            )
+        )
+        self.assertEqual(p_to_11.target_label, "小章(1)")
+
+        # 4. Now on `1-1`: enters top stage row `1` (ignoring any lower `New`/`x50` badge so earlier stages aren't skipped!)
+        p_enter_1 = sm.decide(
+            obs(
+                [
+                    box("讨伐", 30, 12, 66, 26),
+                    box("第一部↓", 12, 124, 64, 24),
+                    box("1-1", 374, 450, 38, 18),
+                    box("每日限量", 965, 110, 90, 28),
+                    box("1", 920, 175, 18, 22),
+                    box("New", 920, 340, 38, 18),
+                ],
+                ts=5.5,
+                h="sw4",
+            )
+        )
+        self.assertEqual(p_enter_1.target_label, "讨伐关卡(1)")
+
+        # 5. Simulate `1-6` finishing all 3-star checks -> returns to `< 讨伐` (`1-6`, `selected_chapter_norm_y=0.297`)
+        # -> advances DOWN to Chapter 2 (`切换下一大章`), then clicks `小章(1)` (`2-1`)!
+        three_stars = (
+            StarConditionItem("关卡通关", True, Rect(550, 170, 630, 190)),
+            StarConditionItem("全员存活", True, Rect(550, 205, 630, 225)),
+            StarConditionItem("60秒内通关", True, Rect(550, 240, 660, 260)),
+        )
+        p_end_16 = sm.decide(
+            obs(
+                [box("关卡", 30, 12, 66, 26), box("1-6森林危机关卡6", 745, 110, 145, 22), ready_box],
+                ts=7.0,
+                h="sw5",
+                stars=three_stars,
+            )
+        )
+        self.assertEqual(p_end_16.target_label, "返回(切换小章)")
+
+        obs_16 = FrameObservation.from_boxes(
+            timestamp=8.5,
+            image_width=1136,
+            image_height=640,
+            frame_hash="sw6",
+            ocr_boxes=[
+                box("讨伐", 30, 12, 66, 26),
+                box("第一部↓", 12, 124, 64, 24),
+                box("1-6", 374, 450, 38, 18),
+                box("每日限量", 965, 110, 90, 28),
+            ],
+            selected_chapter_norm_y=0.297,
+        )
+        p_next_ch = sm.decide(obs_16)
+        self.assertEqual(p_next_ch.target_label, "切换下一大章")
+        assert p_next_ch.target_px is not None
+        self.assertAlmostEqual(p_next_ch.target_px[1], int(round((0.297 + 0.095) * 640)), delta=4)
+
+        p_ch2_sub1 = sm.decide(
+            obs(
+                [
+                    box("讨伐", 30, 12, 66, 26),
+                    box("第一部↓", 12, 124, 64, 24),
+                    box("2-4", 374, 450, 38, 18),
+                    box("每日限量", 965, 110, 90, 28),
+                ],
+                ts=10.0,
+                h="sw7",
+            )
+        )
+        self.assertEqual(p_ch2_sub1.target_label, "小章(1)")
+
+        # 6. Reaching level-locked frontier (`4-1` needing `冒险团达到22级`) stops cleanly without looping!
+        p_done = sm.decide(
+            obs(
+                [
+                    box("讨伐", 30, 12, 66, 26),
+                    box("第一部↓", 12, 124, 64, 24),
+                    box("4-1", 374, 450, 38, 18),
+                    box("解锁条件", 420, 240, 80, 22),
+                    box("冒险团达到22级", 400, 330, 130, 22),
+                    box("每日限量", 965, 110, 90, 28),
+                ],
+                ts=12.0,
+                h="sw8",
+            )
+        )
+        self.assertEqual(p_done.kind, ActionKind.STOP)
+        self.assertEqual(p_done.stop_reason, StopReason.CHAPTER_END)
+
+    def test_three_star_priority_vs_push_only_and_incomplete_pause_or_skip(self) -> None:
+        two_stars = (
+            StarConditionItem("关卡通关", True, Rect(580, 135, 650, 155)),
+            StarConditionItem("队伍中有水系英雄", True, Rect(580, 175, 710, 195)),
+            StarConditionItem("在60秒内通关", False, Rect(580, 215, 685, 235)),
+        )
+        next_box = box("下一关", 960, 565, 120, 42)
+        ready_box = box("战斗准备", 965, 502, 92, 32)
+
+        # 1. `three_star` + `incomplete_three_star_action="pause"` (default): waits 0.8s to confirm, then pauses!
+        sm_pause = CrusadeStateMachine(
+            self.rules, RunConfig(clear_strategy="three_star", incomplete_three_star_action="pause")
+        )
+        sm_pause.decide(
+            obs([box("关卡", 30, 12, 66, 26), box("4-6海上战场关卡2", 745, 110, 145, 22), ready_box], ts=1.0, h="p1", stars=two_stars)
+        )
+        p_wait = sm_pause.decide(
+            obs([box("获得经验", 80, 195), box("获得道具", 580, 255), next_box], ts=3.0, h="v_2s_a", stars=two_stars)
+        )
+        self.assertEqual(p_wait.kind, ActionKind.WAIT)
+        p_stop = sm_pause.decide(
+            obs([box("获得经验", 80, 195), box("获得道具", 580, 255), next_box], ts=4.0, h="v_2s_b", stars=two_stars)
+        )
+        self.assertEqual(p_stop.kind, ActionKind.STOP)
+        self.assertEqual(p_stop.stop_reason, StopReason.THREE_STAR_INCOMPLETE)
+
+        # 2. `three_star` + `incomplete_three_star_action="skip_next"`: marks stage attempted, clicks `下一关`,
+        # and does NOT re-fight that stage if revisited on `< 关卡`!
+        sm_skip = CrusadeStateMachine(
+            self.rules, RunConfig(clear_strategy="three_star", incomplete_three_star_action="skip_next")
+        )
+        sm_skip.decide(
+            obs([box("关卡", 30, 12, 66, 26), box("4-6海上战场关卡2", 745, 110, 145, 22), ready_box], ts=1.0, h="s1", stars=two_stars)
+        )
+        sm_skip.decide(
+            obs([box("获得经验", 80, 195), box("获得道具", 580, 255), next_box], ts=3.0, h="vs_a", stars=two_stars)
+        )
+        p_cont = sm_skip.decide(
+            obs([box("获得经验", 80, 195), box("获得道具", 580, 255), next_box], ts=4.0, h="vs_b", stars=two_stars)
+        )
+        self.assertEqual(p_cont.kind, ActionKind.CLICK)
+        self.assertEqual(p_cont.target_label, "下一关")
+
+        p_revisit = sm_skip.decide(
+            obs([box("关卡", 30, 12, 66, 26), box("4-6海上战场关卡2", 745, 110, 145, 22), ready_box], ts=6.0, h="s_rev", stars=two_stars)
+        )
+        self.assertEqual(p_revisit.target_label, "下一关箭头(>)")
+
+        # 3. `push_only` (`推图优先：过关就行`): skips 1/2-star already-cleared stages on `< 关卡`,
+        # and on `BattleResult_Main` with 2/3 stars immediately clicks `下一关` without pausing!
+        sm_push = CrusadeStateMachine(self.rules, RunConfig(clear_strategy="push_only"))
+        p_skip_cleared = sm_push.decide(
+            obs([box("关卡", 30, 12, 66, 26), box("4-6海上战场关卡2", 745, 110, 145, 22), ready_box], ts=1.0, h="po1", stars=two_stars)
+        )
+        self.assertEqual(p_skip_cleared.target_label, "下一关箭头(>)")
+
+        p_vic_push = sm_push.decide(
+            obs([box("获得经验", 80, 195), box("获得道具", 580, 255), next_box], ts=3.0, h="po2", stars=two_stars)
+        )
+        self.assertEqual(p_vic_push.kind, ActionKind.CLICK)
+        self.assertEqual(p_vic_push.target_label, "下一关")
+
+    def test_team_build_mode_one_touch_power_vs_player_custom_and_plus_grade_hero_lookup(self) -> None:
+        ready_box = box("战斗准备", 965, 502, 92, 32)
+        one_touch_box = box("一键组队", 815, 550, 96, 44)
+        start_box = box("战斗开始", 980, 550, 96, 44)
+        sort_box = box("筛选", 815, 76, 52, 22)
+        water_req = (
+            StarConditionItem("关卡通关", False, Rect(550, 170, 630, 190)),
+            StarConditionItem("队伍中有水系英雄", False, Rect(550, 205, 700, 225)),
+            StarConditionItem("在60秒内通关", False, Rect(550, 240, 680, 260)),
+        )
+
+        # 1. `auto_power` (default): clicks `一键组队` first, then checks `水` filter at exact 7-circle x=0.833!
+        sm_auto = CrusadeStateMachine(self.rules, RunConfig(team_build_mode="auto_power"))
+        sm_auto.decide(obs([box("关卡", 30, 12, 66, 26), ready_box], ts=1.0, h="tm1", stars=water_req))
+        p_ot = sm_auto.decide(obs([sort_box, one_touch_box, start_box], ts=2.5, h="tm2"))
+        self.assertEqual(p_ot.target_label, "一键组队")
+
+        p_water = sm_auto.decide(obs([sort_box, one_touch_box, start_box], ts=4.0, h="tm2"))
+        self.assertEqual(p_water.target_label, "筛选(水系)")
+        assert p_water.target_px is not None
+        self.assertAlmostEqual(p_water.target_px[0], int(round(0.833 * 1136)), delta=4)
+
+        # 2. `player_custom`: never clicks `一键组队`; and `+2` grade suffix on field HUD (`仙度瑞拉+2` = 光) resolves zero-click!
+        light_req = (
+            StarConditionItem("关卡通关", False, Rect(550, 170, 630, 190)),
+            StarConditionItem("队伍中有光系英雄", False, Rect(550, 205, 700, 225)),
+            StarConditionItem("全员存活", False, Rect(550, 240, 630, 260)),
+        )
+        sm_cust = CrusadeStateMachine(self.rules, RunConfig(team_build_mode="player_custom"))
+        sm_cust.decide(obs([box("关卡", 30, 12, 66, 26), ready_box], ts=1.0, h="tc1", stars=light_req))
+        p_direct_start = sm_cust.decide(
+            obs(
+                [sort_box, one_touch_box, start_box, box("仙度瑞拉+2", 260, 240, 92, 22)],
+                ts=2.5,
+                h="tc2",
+            )
+        )
+        self.assertEqual(p_direct_start.target_label, "战斗开始")
 
 
 if __name__ == "__main__":

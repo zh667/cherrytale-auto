@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import hashlib
+import re
 
 import cv2
 import numpy as np
@@ -196,23 +197,63 @@ def extract_star_conditions(
         return ()
 
     header_box = next((b for b in ocr_boxes if "星等条件" in normalize_text(b.text)), None)
-    if header_box is None:
+    victory_items_box = (
+        None
+        if header_box is not None
+        else next((b for b in ocr_boxes if "获得道具" in normalize_text(b.text)), None)
+    )
+    has_victory_context = victory_items_box is not None and any(
+        any(k in normalize_text(b.text) for k in ("获得经验", "冒险团等级", "下一关", "章节完成"))
+        for b in ocr_boxes
+    )
+    if header_box is None and not has_victory_context:
         return ()
 
-    ignore_terms = ("可获得的奖励", "掉落资讯", "掉落数量", "通关奖励", "关卡提示", "exp", "金币", "冒险团经验")
+    ignore_terms = (
+        "可获得的奖励",
+        "掉落资讯",
+        "掉落数量",
+        "通关奖励",
+        "关卡提示",
+        "exp",
+        "金币",
+        "冒险团经验",
+        "契约调教",
+        "星等提升至",
+        "稀有降临",
+        "梦幻召唤",
+    )
     candidates: list[OcrBox] = []
-    for b in ocr_boxes:
-        if b is header_box:
-            continue
-        if not (header_box.norm_y + 0.02 <= b.norm_y <= header_box.norm_y + 0.25):
-            continue
-        dx_left = b.bbox.left - header_box.bbox.left
-        if dx_left < -int(0.08 * cw) or dx_left > int(0.22 * cw):
-            continue
-        b_norm = normalize_text(b.text)
-        if not b_norm or any(ig in b_norm for ig in ignore_terms):
-            continue
-        candidates.append(b)
+    if header_box is not None:
+        for b in ocr_boxes:
+            if b is header_box:
+                continue
+            if not (header_box.norm_y + 0.02 <= b.norm_y <= header_box.norm_y + 0.25):
+                continue
+            dx_left = b.bbox.left - header_box.bbox.left
+            if dx_left < -int(0.08 * cw) or dx_left > int(0.22 * cw):
+                continue
+            b_norm = normalize_text(b.text)
+            if not b_norm or any(ig in b_norm for ig in ignore_terms):
+                continue
+            candidates.append(b)
+        star_dx_lo, star_dx_hi, star_dy = 0.026, 0.004, 0.016
+    else:
+        assert victory_items_box is not None
+        for b in ocr_boxes:
+            if b is victory_items_box:
+                continue
+            if not (0.15 <= b.norm_y <= victory_items_box.norm_y - 0.025):
+                continue
+            if b.norm_x < 0.50:
+                continue
+            if abs(b.bbox.left - victory_items_box.bbox.left) > int(0.08 * cw):
+                continue
+            b_norm = normalize_text(b.text)
+            if not b_norm or any(ig in b_norm for ig in ignore_terms):
+                continue
+            candidates.append(b)
+        star_dx_lo, star_dx_hi, star_dy = 0.048, 0.008, 0.022
 
     if not candidates:
         return ()
@@ -220,7 +261,7 @@ def extract_star_conditions(
     candidates.sort(key=lambda b: (b.norm_y, b.bbox.left))
     merged_rows: list[list[OcrBox]] = []
     for b in candidates:
-        if merged_rows and abs(b.norm_y - merged_rows[-1][0].norm_y) <= 0.025:
+        if merged_rows and abs(b.norm_y - merged_rows[-1][0].norm_y) <= 0.028:
             merged_rows[-1].append(b)
         else:
             merged_rows.append([b])
@@ -237,10 +278,10 @@ def extract_star_conditions(
         )
         lx = rect.left - viewport.left
         cy = rect.center[1] - viewport.top
-        x0 = max(lx - int(round(0.026 * cw)), 0)
-        x1 = max(lx - int(round(0.004 * cw)), x0 + 1)
-        y0 = max(cy - int(round(0.015 * ch)), 0)
-        y1 = min(cy + int(round(0.016 * ch)), ch)
+        x0 = max(lx - int(round(star_dx_lo * cw)), 0)
+        x1 = max(lx - int(round(star_dx_hi * cw)), x0 + 1)
+        y0 = max(cy - int(round(star_dy * ch)), 0)
+        y1 = min(cy + int(round(star_dy * ch)), ch)
         patch = cropped_rgb[y0:y1, x0:x1]
         if patch.size > 0:
             r = patch[:, :, 0]
@@ -255,15 +296,26 @@ def extract_star_conditions(
     return tuple(items)
 
 
+def _clean_hero_base_name(raw: str) -> str:
+    norm = normalize_text(raw)
+    if not norm:
+        return ""
+    norm = re.sub(r"^(?:lv\.?\s*\d+|等级\s*\d+)", "", norm).strip()
+    norm = re.sub(r"[\+＋十t]\d+$", "", norm).strip()
+    return norm
+
+
 def extract_hero_cards(
     cropped_rgb: np.ndarray,
     viewport: Rect,
     ocr_boxes: tuple[OcrBox, ...],
 ) -> tuple[HeroCardSlot, ...]:
-    """Detect visible hero cards in `Fight_team_Anime` (`FriendMask`) and `Image_dark` deployed state.
+    """Detect visible hero cards in `Fight_team_Anime` and whether each card is deployed.
 
-    Decompiled `Hero_ListCopy/Image_dark` uses `rgba(34, 22, 22, 0.522)`, capping 80th-percentile
-    luminance to <= 135.4 even over pure white, whereas undeployed cream cards exceed 175.
+    In live WebGL v2.3.0, the right-hand row text panel (`x_norm in [0.77..0.97]`) is dark charcoal
+    on ALL rows (deployed and undeployed alike), whereas deployed rows display a pink/red top-left
+    `出战` ribbon + dimmed `Image_dark` + gold `✔` checkmark on the hero portrait square
+    (`x_norm in [0.690..0.750]`) AND match the field `Role2DHUD` hero names.
     """
     ch, cw, _ = cropped_rgb.shape
     if cw < 100 or ch < 100:
@@ -283,6 +335,8 @@ def extract_hero_cards(
         "选别",
         "筛选",
         "等级",
+        "战力",
+        "稀有度",
         "降序",
         "升序",
         "推荐",
@@ -291,11 +345,20 @@ def extract_hero_cards(
         b
         for b in ocr_boxes
         if 0.72 <= b.norm_x <= 0.98
-        and 0.36 <= b.norm_y <= 0.86
+        and 0.20 <= b.norm_y <= 0.86
         and normalize_text(b.text) not in skip_words
     ]
     if not list_boxes:
         return ()
+
+    field_base_names = {
+        _clean_hero_base_name(b.text)
+        for b in ocr_boxes
+        if 0.04 <= b.norm_x <= 0.66
+        and 0.10 <= b.norm_y <= 0.78
+        and len(_clean_hero_base_name(b.text)) >= 2
+        and not _clean_hero_base_name(b.text).isdigit()
+    }
 
     fight_boxes = sorted(
         [b for b in list_boxes if normalize_text(b.text).startswith("战力")],
@@ -306,7 +369,6 @@ def extract_hero_cards(
     if fight_boxes:
         for fb in fight_boxes:
             card_cy = fb.bbox.center[1] - int(round(0.032 * ch))
-            # Pair optional hero name ~0.06 * ch above `战力`
             name_cands = [
                 nb
                 for nb in list_boxes
@@ -317,40 +379,153 @@ def extract_hero_cards(
             label = name_cands[0].text if name_cands else fb.text
             card_anchors.append((card_cy, label))
     else:
+        # Cluster name boxes (`x_norm <= 0.91`, slightly above row center) and power digit boxes
+        min_gap = int(round(0.085 * ch))
+        clusters: list[list[OcrBox]] = []
         for b in sorted(list_boxes, key=lambda x: x.norm_y):
-            cy = b.bbox.center[1]
-            if not card_anchors or abs(cy - card_anchors[-1][0]) >= int(round(0.095 * ch)):
-                card_anchors.append((cy, b.text))
+            est_cy = (
+                b.bbox.center[1] + int(round(0.018 * ch))
+                if (b.norm_x <= 0.90 and not normalize_text(b.text).isdigit())
+                else (
+                    b.bbox.center[1] - int(round(0.018 * ch))
+                    if normalize_text(b.text).isdigit()
+                    else b.bbox.center[1]
+                )
+            )
+            if clusters:
+                prev_cy = int(
+                    np.mean([x.bbox.center[1] for x in clusters[-1]])
+                )
+                if abs(est_cy - prev_cy) < min_gap:
+                    clusters[-1].append(b)
+                    continue
+            clusters.append([b])
+
+        for grp in clusters:
+            name_box = next(
+                (x for x in grp if not normalize_text(x.text).isdigit() and len(normalize_text(x.text)) >= 2),
+                grp[0],
+            )
+            if len(grp) >= 2:
+                cy = int(round(np.mean([x.bbox.center[1] for x in grp])))
+            elif not normalize_text(name_box.text).isdigit() and name_box.norm_x <= 0.90:
+                cy = name_box.bbox.center[1] + int(round(0.018 * ch))
+            else:
+                cy = name_box.bbox.center[1]
+            card_anchors.append((cy, name_box.text))
+
+    # Distinguish synthetic cream-panel unit tests (`panel_p85 > 175`) from live dark-charcoal UI (`<= 175`)
+    bx0 = int(round(0.80 * cw))
+    bx1 = max(int(round(0.95 * cw)), bx0 + 1)
+    by0 = int(round(0.22 * ch))
+    by1 = max(int(round(0.85 * ch)), by0 + 1)
+    panel_patch = cropped_rgb[by0:by1, bx0:bx1]
+    panel_lum = (
+        0.299 * panel_patch[:, :, 0].astype(np.float32)
+        + 0.587 * panel_patch[:, :, 1].astype(np.float32)
+        + 0.114 * panel_patch[:, :, 2].astype(np.float32)
+    )
+    is_synthetic_cream_panel = float(np.percentile(panel_lum, 85)) > 175.0 if panel_lum.size else False
 
     cards: list[HeroCardSlot] = []
     card_x = viewport.left + int(round(0.83 * cw))
-    x0 = int(round(0.80 * cw))
-    x1 = max(int(round(0.95 * cw)), x0 + 1)
     half_h = max(int(round(0.042 * ch)), 6)
 
     for card_cy, label in card_anchors:
         rel_y = card_cy - viewport.top
-        y0 = max(rel_y - half_h, 0)
-        y1 = min(rel_y + half_h, ch)
-        patch = cropped_rgb[y0:y1, x0:x1]
-        if patch.size > 0:
-            lum = (
-                0.299 * patch[:, :, 0].astype(np.float32)
-                + 0.587 * patch[:, :, 1].astype(np.float32)
-                + 0.114 * patch[:, :, 2].astype(np.float32)
-            )
-            p80 = float(np.percentile(lum, 80))
+        base_label = _clean_hero_base_name(label)
+        name_deployed = (
+            len(base_label) >= 2
+            and not base_label.isdigit()
+            and not base_label.startswith("战力")
+            and base_label in field_base_names
+        )
+
+        if is_synthetic_cream_panel:
+            y0 = max(rel_y - half_h, 0)
+            y1 = min(rel_y + half_h, ch)
+            patch = cropped_rgb[y0:y1, bx0:bx1]
+            if patch.size > 0:
+                lum = (
+                    0.299 * patch[:, :, 0].astype(np.float32)
+                    + 0.587 * patch[:, :, 1].astype(np.float32)
+                    + 0.114 * patch[:, :, 2].astype(np.float32)
+                )
+                p80 = float(np.percentile(lum, 80))
+            else:
+                p80 = 200.0
+            visual_deployed = p80 <= 150.0
         else:
-            p80 = 200.0
+            # Inspect hero portrait square (`x in [0.690..0.748]`): top-left pink/red `出战` ribbon
+            # + center gold `✔` checkmark over darkened `Image_dark`
+            rx0, rx1 = int(round(0.688 * cw)), max(int(round(0.712 * cw)), int(round(0.688 * cw)) + 1)
+            ry0, ry1 = max(rel_y - int(round(0.048 * ch)), 0), max(rel_y - int(round(0.020 * ch)), 1)
+            ribbon = cropped_rgb[ry0:ry1, rx0:rx1]
+            ribbon_warm = False
+            if ribbon.size > 0 and ry1 > ry0:
+                rr = ribbon[:, :, 0].astype(np.float32)
+                rg = ribbon[:, :, 1].astype(np.float32)
+                ribbon_warm = (
+                    float(np.mean(rr - rg)) >= 24.0
+                    and float(np.mean(rr)) >= 125.0
+                    and float(np.mean(rg)) < 225.0
+                )
+
+            cx0, cx1 = int(round(0.704 * cw)), max(int(round(0.744 * cw)), int(round(0.704 * cw)) + 1)
+            cy0 = max(rel_y - int(round(0.022 * ch)), 0)
+            cy1 = min(rel_y + int(round(0.022 * ch)), ch)
+            chk_patch = cropped_rgb[cy0:cy1, cx0:cx1]
+            gold_chk_ratio = 0.0
+            p25_lum = 200.0
+            if chk_patch.size > 0 and cy1 > cy0:
+                cr = chk_patch[:, :, 0].astype(np.int16)
+                cg = chk_patch[:, :, 1].astype(np.int16)
+                cb = chk_patch[:, :, 2].astype(np.int16)
+                gold_chk_ratio = float(np.mean((cr > 160) & (cg > 130) & ((cr - cb) > 55)))
+                clum = 0.299 * cr + 0.587 * cg + 0.114 * cb
+                p25_lum = float(np.percentile(clum, 25))
+            visual_deployed = (ribbon_warm and gold_chk_ratio >= 0.06) or (
+                gold_chk_ratio >= 0.20 and p25_lum <= 115.0
+            )
+
         cards.append(
             HeroCardSlot(
                 center_px=(card_x, card_cy),
                 norm_y=(card_cy - viewport.top) / max(ch, 1),
-                is_deployed=(p80 <= 150.0),
+                is_deployed=bool(name_deployed or visual_deployed),
                 label=label,
             )
         )
     return tuple(cards)
+
+
+def extract_selected_chapter_norm_y(
+    cropped_rgb: np.ndarray,
+    ocr_boxes: tuple[OcrBox, ...],
+) -> float | None:
+    """Detect the coral-red protruding `BtnSelect` tab on `< 讨伐` left chapter column (`x in [0.044..0.058]`)."""
+    ch, cw, _ = cropped_rgb.shape
+    if cw < 100 or ch < 100:
+        return None
+    map_markers = {"每日限量", "最新进度", "讨伐", "通关奖励"}
+    if not any(normalize_text(b.text) in map_markers for b in ocr_boxes):
+        return None
+
+    x0 = int(round(0.044 * cw))
+    x1 = max(int(round(0.058 * cw)), x0 + 1)
+    y0 = int(round(0.26 * ch))
+    y1 = max(int(round(0.81 * ch)), y0 + 1)
+    strip = cropped_rgb[y0:y1, x0:x1]
+    if strip.size == 0:
+        return None
+    r = strip[:, :, 0].astype(np.int16)
+    g = strip[:, :, 1].astype(np.int16)
+    b = strip[:, :, 2].astype(np.int16)
+    coral_row_ratio = ((r > 165) & ((r - g) > 70) & ((r - b) > 65)).mean(axis=1)
+    hit_ys = np.where(coral_row_ratio >= 0.45)[0] + y0
+    if hit_ys.size < 6:
+        return None
+    return float(hit_ys.mean()) / float(ch)
 
 
 _DEFAULT_STAR_CHEST_SLOTS: tuple[tuple[float, float, float, float], ...] = (

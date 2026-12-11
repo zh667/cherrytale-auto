@@ -261,6 +261,7 @@ class CrusadeRunner:
                 StopReason.STAMINA_EXHAUSTED,
                 StopReason.STUCK_TIMEOUT,
                 StopReason.DEFEAT_LIMIT,
+                StopReason.THREE_STAR_INCOMPLETE,
                 StopReason.WEBGL_CRASH,
             ):
                 ann = render_debug_overlay(image, observation, plan, guard_blocked=guard_blocked)
@@ -333,10 +334,24 @@ class CrusadeRunner:
             "part1": "指定第一部",
             "part2": "指定第二部",
         }.get(self._config.crusade_part, self._config.crusade_part)
+        sweep_zh = "从头查漏补星(1-1起)" if self._config.sweep_from_start else "推进当前/最新主线"
+        strat_zh = (
+            "三星优先("
+            + ("未满三星直接暂停" if self._config.incomplete_three_star_action == "pause" else "未满三星跳过找下一关")
+            + ")"
+            if (self._config.clear_strategy == "three_star" or self._config.sweep_from_start)
+            else "推图优先(过关就行)"
+        )
+        team_zh = (
+            "一键组队(战力优先)"
+            if self._config.team_build_mode == "auto_power"
+            else "玩家自选阵容(保留当前队)"
+        )
         self._emit_log(
             "INFO",
             (
-                f"推进规则：{part_zh} | {max_stage_desc} | {target_desc} | "
+                f"推进规则：{part_zh} | 模式={sweep_zh} | 策略={strat_zh} | 阵容={team_zh} | "
+                f"{max_stage_desc} | {target_desc} | "
                 f"唤醒导航={'开' if self._config.enable_wakeup_nav else '关'} | "
                 f"跳过满三星={'开' if self._config.skip_three_star_stages else '关'} | "
                 f"三星属性自动配队={'开' if self._config.auto_adjust_team else '关'} | "

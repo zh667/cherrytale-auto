@@ -199,11 +199,19 @@ class CrusadeCatalog:
         return None, stage_no
 
     def lookup_hero(self, text: str) -> HeroAttributeInfo | None:
+        """Resolve an on-screen hero label (including `'仙度瑞拉+2'` or `'Lv.26 米娅+3'`) to catalog entry."""
         norm = normalize_text(text)
         if not norm:
             return None
         if norm in self._norm_hero_map:
             return self._norm_hero_map[norm]
+
+        import re
+
+        cleaned = re.sub(r"^(?:lv\.?\s*\d+|等级\s*\d+)", "", norm).strip()
+        cleaned = re.sub(r"[\+＋十t]\d+$", "", cleaned).strip()
+        if cleaned and cleaned in self._norm_hero_map:
+            return self._norm_hero_map[cleaned]
         return None
 
     def extract_named_hero_from_condition(self, condition_text: str) -> HeroAttributeInfo | None:

@@ -24,6 +24,7 @@ from cherrytale_auto.vision import (
     detect_game_viewport,
     extract_claimable_star_chest,
     extract_hero_cards,
+    extract_selected_chapter_norm_y,
     extract_star_conditions,
     extract_story_skip_button,
     is_mostly_black,
@@ -302,6 +303,69 @@ class TestConfigAndVisionUtils(unittest.TestCase):
             OcrBox("确认", 0.99, Rect(660, 370, 760, 405), 0.62, 0.60, (0.58, 0.58, 0.67, 0.63)),
         )
         self.assertIsNone(extract_story_skip_button(np.asarray(img, dtype=np.uint8), vp, modal_ocr))
+
+    def test_victory_stars_dark_charcoal_hero_cards_chapter_tab_and_plus_grade_lookup(self) -> None:
+        import numpy as np
+
+        cat = load_crusade_catalog()
+        h1 = cat.lookup_hero("仙度瑞拉+2")
+        self.assertIsNotNone(h1)
+        assert h1 is not None
+        self.assertEqual(h1.name, "仙度瑞拉")
+        self.assertEqual(h1.element, "光")
+        h2 = cat.lookup_hero("Lv.26 米娅+3")
+        self.assertIsNotNone(h2)
+
+        # 1. `BattleResult_Main` victory star extraction (2 gold stars + 1 grey star, no `星等条件` header)
+        vic_img = Image.new("RGB", (1136, 640), (235, 226, 218))
+        v_draw = ImageDraw.Draw(vic_img)
+        vp = Rect(0, 0, 1136, 640)
+        # Star 1 & Star 2 lit gold at x in [605..635], Star 3 grey
+        v_draw.rectangle([605, 132, 635, 156], fill=(248, 200, 48))
+        v_draw.rectangle([605, 174, 635, 198], fill=(248, 200, 48))
+        v_draw.rectangle([605, 216, 635, 240], fill=(145, 145, 148))
+        vic_ocr = (
+            OcrBox("获得经验", 0.99, Rect(80, 195, 160, 218), 0.11, 0.32, (0.07, 0.30, 0.14, 0.34)),
+            OcrBox("关卡通关", 0.99, Rect(648, 134, 725, 154), 0.60, 0.22, (0.57, 0.21, 0.64, 0.24)),
+            OcrBox("队伍中有水系英雄", 0.99, Rect(648, 176, 795, 196), 0.63, 0.29, (0.57, 0.27, 0.70, 0.31)),
+            OcrBox("在60秒内通关", 0.99, Rect(648, 218, 765, 238), 0.62, 0.36, (0.57, 0.34, 0.67, 0.37)),
+            OcrBox("获得道具", 0.99, Rect(650, 265, 725, 286), 0.60, 0.43, (0.57, 0.41, 0.64, 0.45)),
+        )
+        v_stars = extract_star_conditions(np.asarray(vic_img, dtype=np.uint8), vp, vic_ocr)
+        self.assertEqual(len(v_stars), 3)
+        self.assertEqual([s.achieved for s in v_stars], [True, True, False])
+
+        # 2. Live dark-charcoal right hero panel (`rgb=(65, 58, 60)`): undeployed card MUST NOT false-positive!
+        team_img = Image.new("RGB", (1136, 640), (65, 58, 60))
+        t_draw = ImageDraw.Draw(team_img)
+        # Row 1 (`y=162`): deployed (red corner ribbon + gold checkmark over dark portrait)
+        t_draw.rectangle([782, 132, 808, 148], fill=(215, 90, 95))
+        t_draw.rectangle([802, 148, 842, 176], fill=(235, 198, 65))
+        # Row 2 (`y=240`): undeployed (normal bright face portrait, no red ribbon, no gold checkmark)
+        t_draw.rectangle([782, 210, 848, 270], fill=(155, 158, 165))
+        team_ocr = (
+            OcrBox("战斗开始", 0.99, Rect(950, 560, 1080, 605), 0.89, 0.91, (0.83, 0.87, 0.95, 0.95)),
+            OcrBox("亚瑟+2", 0.98, Rect(865, 138, 940, 160), 0.79, 0.23, (0.76, 0.21, 0.83, 0.25)),
+            OcrBox("37980", 0.98, Rect(1025, 162, 1085, 180), 0.93, 0.27, (0.90, 0.25, 0.96, 0.28)),
+            OcrBox("蓝胡子+1", 0.98, Rect(865, 216, 955, 238), 0.80, 0.35, (0.76, 0.33, 0.84, 0.37)),
+            OcrBox("21500", 0.98, Rect(1025, 240, 1085, 258), 0.93, 0.39, (0.90, 0.37, 0.96, 0.40)),
+        )
+        cards = extract_hero_cards(np.asarray(team_img, dtype=np.uint8), vp, team_ocr)
+        self.assertEqual(len(cards), 2)
+        self.assertTrue(cards[0].is_deployed)
+        self.assertFalse(cards[1].is_deployed)
+
+        # 3. Coral-red active chapter tab `extract_selected_chapter_norm_y` on `< 讨伐`
+        map_img = Image.new("RGB", (1136, 640), (210, 200, 190))
+        m_draw = ImageDraw.Draw(map_img)
+        m_draw.rectangle([45, 300, 72, 328], fill=(235, 95, 82))
+        map_ocr = (
+            OcrBox("每日限量", 0.99, Rect(965, 110, 1055, 138), 0.89, 0.19, (0.85, 0.17, 0.93, 0.22)),
+        )
+        sel_ny = extract_selected_chapter_norm_y(np.asarray(map_img, dtype=np.uint8), map_ocr)
+        self.assertIsNotNone(sel_ny)
+        assert sel_ny is not None
+        self.assertAlmostEqual(sel_ny, 314.0 / 640.0, delta=0.015)
 
 
 if __name__ == "__main__":

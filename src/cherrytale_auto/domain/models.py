@@ -77,6 +77,7 @@ class FrameObservation:
     hero_cards: tuple[HeroCardSlot, ...] = ()
     claimable_star_chest_px: tuple[int, int] | None = None
     story_skip_icon_px: tuple[int, int] | None = None
+    selected_chapter_norm_y: float | None = None
     browser_alert_text: str = ""
 
     @classmethod
@@ -93,6 +94,7 @@ class FrameObservation:
         hero_cards: list[HeroCardSlot] | tuple[HeroCardSlot, ...] = (),
         claimable_star_chest_px: tuple[int, int] | None = None,
         story_skip_icon_px: tuple[int, int] | None = None,
+        selected_chapter_norm_y: float | None = None,
         browser_alert_text: str = "",
     ) -> FrameObservation:
         vp = viewport or Rect(0, 0, image_width, image_height)
@@ -107,6 +109,7 @@ class FrameObservation:
             hero_cards=tuple(hero_cards),
             claimable_star_chest_px=claimable_star_chest_px,
             story_skip_icon_px=story_skip_icon_px,
+            selected_chapter_norm_y=selected_chapter_norm_y,
             browser_alert_text=browser_alert_text,
         )
 
@@ -183,6 +186,7 @@ class StopReason(str, Enum):
     STAMINA_EXHAUSTED = "stamina_exhausted"
     DIAMOND_GUARD = "diamond_guard"
     DEFEAT_LIMIT = "defeat_limit"
+    THREE_STAR_INCOMPLETE = "three_star_incomplete"
     CHAPTER_END = "chapter_end"
     RECONNECT_LIMIT = "reconnect_limit"
     STUCK_TIMEOUT = "stuck_timeout"
@@ -203,6 +207,7 @@ _STOP_REASON_ZH: dict[StopReason, str] = {
     StopReason.STAMINA_EXHAUSTED: "体力不足，按安全策略自动停机（不买钻、不自动喝药）",
     StopReason.DIAMOND_GUARD: "触发钻石/消费硬护栏，已紧急停机防止误花",
     StopReason.DEFEAT_LIMIT: "连续战败次数达到上限，已停机防止白耗体力",
+    StopReason.THREE_STAR_INCOMPLETE: "三星优先模式下本关未能达成满三星，已按设定安全暂停",
     StopReason.CHAPTER_END: "已推到当前章节终点，无后续关卡",
     StopReason.RECONNECT_LIMIT: "网络断线重连次数超限，已安全停机",
     StopReason.STUCK_TIMEOUT: "画面长时间静止或无响应，已自动防卡死停机",
@@ -247,6 +252,10 @@ class RunConfig(BaseModel):
     input_mode: Literal["background", "foreground"] = "background"
     crusade_part: Literal["auto", "part1", "part2"] = "auto"
     target_area_code: str = ""
+    sweep_from_start: bool = False
+    clear_strategy: Literal["three_star", "push_only"] = "three_star"
+    incomplete_three_star_action: Literal["pause", "skip_next"] = "pause"
+    team_build_mode: Literal["auto_power", "player_custom"] = "auto_power"
     dry_run: bool = False
     max_stages: int = Field(default=0, ge=0, le=9999)
     max_ticks: int = Field(default=0, ge=0, le=100000)
