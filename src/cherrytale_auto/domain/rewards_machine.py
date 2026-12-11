@@ -200,8 +200,6 @@ class RewardsStateMachine:
             if acfg.claim_daily_weekly_missions:
                 tabs = tuple(t for t in _MISSION_VISIT_ORDER if not (acfg.claim_ceremony_pass and t == "征途指引"))
                 steps.append(_SubStep("missions", "日常/周常任务与成就宝箱", ("任务",), max_ticks=40, tabs=tabs))
-            if acfg.claim_mail:
-                steps.append(_SubStep("mail", "信箱邮件一键领取", ("信箱",), max_ticks=10))
             if acfg.claim_welfare_checkins:
                 steps.append(_SubStep("welfare", "福利页签到/登入/成长奖励", ("福利",), max_ticks=30))
             if acfg.claim_friend_gifts:
@@ -213,6 +211,10 @@ class RewardsStateMachine:
                 steps.append(
                     _SubStep("ceremony", "征途指引任务奖励", ("任务",), max_ticks=20, tabs=("征途指引",))
                 )
+            if acfg.claim_mail:
+                # Last: the steps above can trigger reward mails (achievements, guild), and the
+                # arena's daily ranking reward is mailed at 23:00 while the run may be going.
+                steps.append(_SubStep("mail", "信箱邮件一键领取", ("信箱",), max_ticks=10))
         return steps
 
     def _advance_step(self) -> None:

@@ -204,6 +204,15 @@ class MissionFoldTest(unittest.TestCase):
         self.assertEqual(m.decide(_obs(*MISSION_TABS)).target_label, "公会")
 
 
+class AwardsOrderTest(unittest.TestCase):
+    def test_mail_is_checked_last(self) -> None:
+        m, _ = _machine(
+            claim_daily_weekly_missions=True, claim_mail=True, claim_welfare_checkins=True,
+            claim_guild_signin=True, claim_ceremony_pass=True,
+        )
+        self.assertEqual(m._steps[-1].key, "mail")
+
+
 class ClaimPixelDetectorTest(unittest.TestCase):
     def _canvas(self) -> np.ndarray:
         a = np.zeros((640, 1136, 3), np.uint8)
