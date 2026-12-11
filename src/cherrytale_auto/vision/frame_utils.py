@@ -600,6 +600,47 @@ _NON_STORY_MODAL_OR_PAGE_WORDS: frozenset[str] = frozenset(
 )
 
 
+def extract_battle_auto_toggle(
+    cropped_rgb: np.ndarray,
+    viewport: Rect,
+    ocr_boxes: tuple[OcrBox, ...],
+) -> tuple[tuple[int, int], float] | None:
+    """Locate the battle HUD `Auto` toggle (bottom-left) and measure the disc fill just below the label.
+
+    Off = opaque grey disc (measured 122-144), on = white disc (>= 200, also the locked-on disc of
+    天命对决 over any background; 168 live frames 2026-12-11). Returns (client click point, mean brightness).
+    The strip right under the text is used because the area above holds 天命对决's lock icon.
+    """
+    ch, cw, _ = cropped_rgb.shape
+    box = next(
+        (
+            b
+            for b in ocr_boxes
+            if normalize_text(b.text).startswith("auto") and len(normalize_text(b.text)) <= 5
+            and b.norm_x <= 0.22 and b.norm_y >= 0.72
+        ),
+        None,
+    )
+    if box is None or cw < 300 or ch < 200:
+        return None
+    x0, y0, x1, y1 = (box.norm_rect[0] * cw, box.norm_rect[1] * ch, box.norm_rect[2] * cw, box.norm_rect[3] * ch)
+    cx, cy = (x0 + x1) / 2, (y0 + y1) / 2
+    w, h = max(x1 - x0, 8.0), max(y1 - y0, 4.0)
+    top = int(y1) + 2
+    bottom = top + max(3, int(h // 4))
+    left, right = int(cx - 0.25 * w), int(cx + 0.25 * w)
+    if bottom > ch or left < 0:
+        return None
+    region = cropped_rgb[top:bottom, left:right].astype(np.int16)
+    if region.size == 0:
+        return None
+    flat = region.reshape(-1, 3)
+    if float((flat.max(axis=1) - flat.min(axis=1)).mean()) > 30:
+        return None  # something colourful is drawn over the button: no reliable reading
+    brightness = float(flat.mean())
+    return (viewport.left + int(round(cx)), viewport.top + int(round(cy))), brightness
+
+
 def extract_story_skip_button(
     cropped_rgb: np.ndarray,
     viewport: Rect,

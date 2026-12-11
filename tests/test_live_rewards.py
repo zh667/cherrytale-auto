@@ -11,7 +11,7 @@ from cherrytale_auto.domain.daily_models import (
     DailyRoutineConfig,
     ExecutionReport,
 )
-from cherrytale_auto.domain.models import RunConfig
+from cherrytale_auto.domain.models import OcrBox, Rect, RunConfig
 from cherrytale_auto.domain.navigation import navigate_back_to_lobby
 from cherrytale_auto.domain.rewards_machine import RewardsStateMachine
 
@@ -337,6 +337,210 @@ class BanquetIdleLiveTest(unittest.TestCase):
         plan = m.decide(_obs(*lobby))
         self.assertEqual(plan.target_label, "竞技")
         self.assertAlmostEqual(_norm(plan)[1], 0.631, delta=0.01)
+
+
+PVP_LIST = (
+    _box("竞技场", 0.071, 0.031),
+    _box("攻队战力", 0.666, 0.106),
+    _box("142600", 0.809, 0.108),
+    _box("防守战力", 0.665, 0.152),
+    _box("142600", 0.810, 0.153),
+    _box("吴忘凯撤.", 0.599, 0.312),
+    _box("挑战", 0.908, 0.330),
+    _box("战力", 0.582, 0.352, w=40),
+    _box("4173374积分", 0.697, 0.352, w=100),
+    _box("1913", 0.820, 0.352, w=50),
+    _box("紫色大粪", 0.599, 0.669),
+    _box("挑战", 0.908, 0.691),
+    _box("战力", 0.582, 0.713, w=40),
+    _box("49461积分", 0.702, 0.713, w=100),
+    _box("1020", 0.820, 0.713, w=50),
+)
+PVP_LOST = (
+    _box("Battle Failed", 0.502, 0.108, w=300),
+    _box("召唤", 0.370, 0.702),
+    _box("英雄", 0.643, 0.702),
+    _box("你的战斗力不足，这场战斗你没有获得胜利，去提升你的战斗力，然后来战胜对手吧！", 0.511, 0.762, w=700),
+    _box("获得积分", 0.434, 0.941),
+    _box("+7", 0.589, 0.941, w=30),
+)
+def _client_box(text: str, l: int, t: int, r: int, b: int) -> OcrBox:
+    """A box from live client-pixel coordinates (canvas at 388,272 in the 1920x1032 Chrome client)."""
+    l, t, r, b = l - 388, t - 272, r - 388, b - 272
+    return OcrBox(
+        text=text,
+        confidence=0.99,
+        bbox=Rect(l, t, r, b),
+        norm_x=(l + r) / 2 / 1136,
+        norm_y=(t + b) / 2 / 640,
+        norm_rect=(l / 1136, t / 640, r / 1136, b / 640),
+    )
+
+
+# Live 竞技场 list, run 9 tick 20: one power split in two, one with its leading digits lost.
+PVP_LIST_SPLIT = (
+    _box("竞技场", 0.071, 0.031),
+    _box("攻队战力", 0.666, 0.106),
+    _box("142600", 0.809, 0.108),
+    _box("战力", 0.582, 0.352, w=40),
+    _client_box("4173374积分", 1127, 487, 1234, 508),
+    _box("挑战", 0.908, 0.450),
+    _box("战力", 0.582, 0.472, w=40),
+    _client_box("2044935积分", 1127, 564, 1233, 585),
+    _box("战力", 0.582, 0.594, w=40),
+    _client_box("1046733", 1128, 642, 1192, 661),
+    _client_box("3积分", 1182, 641, 1234, 662),
+    _box("挑战", 0.908, 0.691),
+    _box("战力", 0.582, 0.713, w=40),
+    _client_box("3023积分", 1146, 716, 1235, 741),
+)
+# Live 天命对决 2026-12-11: rules panel on entry, then the home page, then the opponent list.
+WUDOU_RULES = (
+    _box("×", 0.910, 0.160, w=20),
+    _box("天命对决", 0.500, 0.180),
+    _box("1.天命对决是分区跨服对", 0.800, 0.230, w=200),
+    _box("战力9288", 0.250, 0.360),
+    _box("出战", 0.590, 0.790),
+)
+WUDOU_HOME = (
+    _box("天命对决", 0.085, 0.034),
+    _box("当前防守阵容", 0.392, 0.823),
+    _box("今日可挑战次数：4", 0.837, 0.869, w=160),
+    _box("防守战力", 0.333, 0.895),
+    _box("出战", 0.837, 0.930),
+    _box("151817", 0.335, 0.945),
+)
+WUDOU_LIST = (
+    _box("天命对决", 0.085, 0.034),
+    _box("防守战力", 0.170, 0.117),
+    _box("151817", 0.279, 0.116),
+    _box("挑战对手", 0.479, 0.116),
+    _box("挑战", 0.870, 0.220),
+    _box("防守战力430564", 0.583, 0.250, w=140),
+    _box("挑战", 0.870, 0.355),
+    _box("防守战力431870", 0.584, 0.386, w=140),
+    _box("挑战", 0.870, 0.489),
+    _box("防守战力 820212", 0.584, 0.520, w=140),
+    _box("挑战", 0.870, 0.623),
+    _box("防守战力", 0.551, 0.655),
+    _box("185498", 0.616, 0.655, w=60),
+    _box("挑战", 0.870, 0.756),
+    _box("防守战力 684033", 0.584, 0.791, w=140),
+    _box("今日可挑战次数", 0.393, 0.948),
+    _box("4/5", 0.519, 0.953, w=30),
+    _box("排名刷新", 0.867, 0.939),
+)
+LOADING = (_box("人3", 0.57, 0.55), _box("41%", 0.68, 0.84, w=40), _box("【宴席】记得注意时段回来", 0.25, 0.90, w=300))
+BATTLE_HUD = (_box("153", 0.504, 0.045, w=40), _box("zh667", 0.205, 0.084), _box("Auto", 0.07, 0.88, w=50))
+PAUSED = (_box("-游戏暂停-", 0.501, 0.339, w=150), _box("继续", 0.448, 0.536), _box("离开", 0.550, 0.537))
+
+
+def _arena(**flags: bool):
+    from cherrytale_auto.domain.arena_machine import ArenaStateMachine
+    from cherrytale_auto.domain.daily_models import ArenaDailyConfig
+
+    off = {"enable_yimo": False, "enable_pvp": False, "enable_wudou": False}
+    cfg = RunConfig(daily=DailyRoutineConfig(arena=ArenaDailyConfig(**{**off, **flags})))
+    report = ExecutionReport()
+    return ArenaStateMachine(cfg, DiamondSafetyGuard(RULES.safety), report), report
+
+
+class ArenaLiveTest(unittest.TestCase):
+    def test_picks_weakest_opponent_from_glued_power_text(self) -> None:
+        from cherrytale_auto.domain.navigation import parse_player_and_opponent_powers
+
+        me, opps = parse_player_and_opponent_powers(_obs(*PVP_LIST))
+        self.assertEqual(me, 142600)
+        self.assertEqual(sorted(p for p, _ in opps), [49461, 4173374])
+        m, _ = _arena(enable_pvp=True)
+        plan = m.decide(_obs(*PVP_LIST))
+        self.assertEqual(plan.target_label, "挑战")
+        self.assertAlmostEqual(_norm(plan)[1], 0.691, delta=0.01)
+
+    def test_split_power_is_glued_and_truncated_power_dropped(self) -> None:
+        from cherrytale_auto.domain.navigation import parse_player_and_opponent_powers
+
+        _, opps = parse_player_and_opponent_powers(_obs(*PVP_LIST_SPLIT))
+        self.assertEqual(sorted(p for p, _ in opps), [2044935, 4173374, 10467333])
+
+    def test_wudou_closes_rules_then_enters_list_by_chuzhan(self) -> None:
+        m, _ = _arena(enable_wudou=True)
+        self.assertEqual(m.decide(_obs(*WUDOU_RULES)).target_label, "关闭")
+        plan = m.decide(_obs(*WUDOU_HOME))
+        self.assertEqual(plan.target_label, "出战")
+        self.assertAlmostEqual(_norm(plan)[1], 0.930, delta=0.01)
+
+    def test_wudou_list_reads_own_and_opponent_powers(self) -> None:
+        from cherrytale_auto.domain.navigation import parse_player_and_opponent_powers
+
+        me, opps = parse_player_and_opponent_powers(_obs(*WUDOU_LIST))
+        self.assertEqual(me, 151817)
+        self.assertEqual(sorted(p for p, _ in opps), [185498, 430564, 431870, 684033, 820212])
+
+    def test_settlement_left_from_earlier_is_not_counted(self) -> None:
+        m, report = _arena(enable_pvp=True)
+        plan = m.decide(_obs(*PVP_LOST))
+        self.assertAlmostEqual(_norm(plan)[0], 0.968, delta=0.01)  # still leaves it
+        self.assertNotIn("负", report.to_detailed_markdown())
+
+    def test_arena_list_is_not_taken_for_wudou(self) -> None:
+        m, _ = _arena(enable_wudou=True)
+        plan = m.decide(_obs(*PVP_LIST))
+        self.assertNotEqual(plan.target_label, "挑战")
+
+    def test_loading_screen_after_fight_start_waits(self) -> None:
+        m, report = _arena(enable_pvp=True)
+        m.decide(_obs(*PVP_LIST))  # challenge
+        for _ in range(8):
+            self.assertEqual(m.decide(_obs(*LOADING)).kind, ActionKind.WAIT)
+        for _ in range(3):
+            self.assertEqual(m.decide(_obs()).kind, ActionKind.WAIT)  # black transition frames
+        self.assertEqual(m.decide(_obs(*PVP_LOST)).target_label, "离开结算")
+        self.assertIn("0胜 1负", report.to_detailed_markdown())
+
+    def test_battle_failed_counts_as_loss_and_leaves_by_exit_icon(self) -> None:
+        m, report = _arena(enable_pvp=True)
+        m.decide(_obs(*PVP_LIST))  # this sub-mode starts the fight
+        plan = m.decide(_obs(*PVP_LOST))
+        self.assertAlmostEqual(_norm(plan)[0], 0.968, delta=0.01)
+        self.assertTrue(m.guard.verify_click(_obs(*PVP_LOST), plan).allowed)
+        md = report.to_detailed_markdown()
+        self.assertIn("0胜 1负", md)
+
+    def test_unreadable_battle_frames_do_not_abandon_the_mode(self) -> None:
+        m, _ = _arena(enable_pvp=True)
+        m.decide(_obs(*ARENA_HUB))  # click 竞技场
+        blurry = (_box("口", 0.5, 0.5),)
+        for _ in range(4):
+            m.decide(_obs(*blurry))
+        self.assertEqual(m.decide(_obs(*BATTLE_HUD)).kind, ActionKind.WAIT)
+        for _ in range(4):
+            self.assertEqual(m.decide(_obs(*blurry)).kind, ActionKind.WAIT)
+        self.assertNotIn("没认出页面", m.report.to_detailed_markdown())
+
+    def test_garbled_battle_win_title_counts_as_win(self) -> None:
+        m, report = _arena(enable_pvp=True)
+        m.decide(_obs(*PVP_LIST))
+        won = (_box("BattueWin", 0.50, 0.11, w=200), _box("获得积分", 0.434, 0.941), _box("+20", 0.589, 0.941, w=30))
+        plan = m.decide(_obs(*won))
+        self.assertAlmostEqual(_norm(plan)[0], 0.968, delta=0.01)
+        self.assertIn("1胜 0负", report.to_detailed_markdown())
+
+    def test_battle_hud_waits_and_pause_resumes(self) -> None:
+        m, _ = _arena(enable_pvp=True)
+        self.assertEqual(m.decide(_obs(*BATTLE_HUD)).kind, ActionKind.WAIT)
+        self.assertEqual(m.decide(_obs(*PAUSED)).target_label, "继续")
+
+    def test_unrecognised_mode_page_does_not_end_whole_arena_task(self) -> None:
+        m, report = _arena(enable_pvp=True, enable_wudou=True)
+        m.decide(_obs(*LIVE_LOBBY))  # 竞技
+        m.decide(_obs(*ARENA_HUB))  # 竞技场
+        loading = (_box("口", 0.5, 0.5),)
+        for _ in range(5):
+            self.assertEqual(m.decide(_obs(*loading)).kind, ActionKind.WAIT)
+        self.assertIsNotNone(m.decide(_obs(*loading)))  # moves on to 天命对决, still acting
+        self.assertIn("没认出页面", report.to_detailed_markdown())
+        self.assertFalse(m.is_finished)
 
 
 if __name__ == "__main__":

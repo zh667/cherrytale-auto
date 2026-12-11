@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import re
 
+from .battle_auto import BattleAutoKeeper
 from .catalog import CrusadeAreaInfo, CrusadeCatalog, load_crusade_catalog
 from .config_loader import CrusadeRules
 from .models import (
@@ -91,6 +92,7 @@ class CrusadeStateMachine:
         )
         self._completed_areas: set[str] = set()
         self._guard = DiamondSafetyGuard(rules.safety)
+        self._battle_auto = BattleAutoKeeper()
         self.stats = RunStats()
 
         self._last_frame_hash: str = ""
@@ -2559,6 +2561,9 @@ class CrusadeStateMachine:
 
         # --- Priority 8: Active Battle (`Battle_Main`) ---
         battle_hit = self._detect_active_battle(observation, joined)
+        auto_plan = self._battle_auto.plan(observation, ScreenState.BATTLE_ACTIVE)
+        if battle_hit is not None and auto_plan is not None:
+            return self._finalize(observation, auto_plan)
         if battle_hit is not None:
             if self._update_stuck_tracker(observation, ScreenState.BATTLE_ACTIVE):
                 return self._finalize(

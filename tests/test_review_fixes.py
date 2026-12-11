@@ -205,6 +205,7 @@ class ArenaResultCountTest(unittest.TestCase):
         cfg = RunConfig(daily=DailyRoutineConfig(arena=ArenaDailyConfig(enable_yimo=False, enable_wudou=False)))
         m = ArenaStateMachine(cfg, DiamondSafetyGuard(RULES.safety), report)
         win = _obs(_box("战斗胜利", 0.5, 0.3), _box("确定", 0.5, 0.86))
+        m._jobs[0].battle_pending = True  # this sub-mode started the fight
         for _ in range(3):
             self.assertEqual(m.decide(win).kind, ActionKind.CLICK)
         self.assertEqual(m._jobs[0].fights_done, 1)

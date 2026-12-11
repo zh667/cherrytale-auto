@@ -87,6 +87,10 @@ class FrameObservation:
     story_skip_icon_px: tuple[int, int] | None = None
     selected_chapter_norm_y: float | None = None
     browser_alert_text: str = ""
+    # Battle HUD `Auto` toggle: click point and mean brightness of the disc around the label
+    # (off = opaque grey ~135-145, on = translucent white >= ~165; measured 2026-12-11).
+    battle_auto_px: tuple[int, int] | None = None
+    battle_auto_brightness: float = -1.0
 
     @classmethod
     def from_boxes(
@@ -104,6 +108,8 @@ class FrameObservation:
         story_skip_icon_px: tuple[int, int] | None = None,
         selected_chapter_norm_y: float | None = None,
         browser_alert_text: str = "",
+        battle_auto_px: tuple[int, int] | None = None,
+        battle_auto_brightness: float = -1.0,
     ) -> FrameObservation:
         vp = viewport or Rect(0, 0, image_width, image_height)
         return cls(
@@ -119,6 +125,8 @@ class FrameObservation:
             story_skip_icon_px=story_skip_icon_px,
             selected_chapter_norm_y=selected_chapter_norm_y,
             browser_alert_text=browser_alert_text,
+            battle_auto_px=battle_auto_px,
+            battle_auto_brightness=battle_auto_brightness,
         )
 
 

@@ -316,13 +316,36 @@ def parse_player_and_opponent_powers(
     """
     player_power: int | None = None
     opponents: list[tuple[int, OcrBox]] = []
+    glued_score: set[int] = set()  # ids of boxes read as `<power>积分` (竞技场 column)
 
-    for i, b in enumerate(obs.ocr_boxes):
-        # Skip top currency bar (gold/diamonds)
-        if b.norm_y < 0.10:
+    boxes = obs.ocr_boxes
+    # OCR sometimes splits one power in two (`1046733` + `3积分`, live 2026-12-11): glue the digits back.
+    merged: dict[int, str] = {}
+    consumed: set[int] = set()
+    for i, b in enumerate(boxes):
+        if not re.fullmatch(r"[\d,]+", b.text.strip()):
             continue
-        raw = b.text.strip().translate(str.maketrans({"戰": "战", "總": "总", "隊": "队"}))
+        for j, other in enumerate(boxes):
+            if j == i or j in consumed:
+                continue
+            gap = other.norm_rect[0] - b.norm_rect[2]
+            if abs(other.norm_y - b.norm_y) <= 0.012 and -0.015 <= gap <= 0.02 and re.fullmatch(
+                r"\d+积分", other.text.strip()
+            ):
+                merged[i] = b.text.strip() + other.text.strip()
+                consumed.add(j)
+                break
+
+    for i, b in enumerate(boxes):
+        # Skip top currency bar (gold/diamonds)
+        if b.norm_y < 0.10 or i in consumed:
+            continue
+        raw = merged.get(i, b.text).strip().translate(str.maketrans({"戰": "战", "總": "总", "隊": "队"}))
+        # Live 竞技场 rows glue the power to the next column's label: `4173374积分`.
+        is_glued = raw.endswith("积分")
+        raw = re.sub(r"积分$", "", raw)
         val: int | None = None
+        own_label = False
         m_lbl = _POWER_LABELED_RE.search(raw)
         if m_lbl:
             digits = re.sub(r"\D", "", m_lbl.group(1))
@@ -332,25 +355,39 @@ def parse_player_and_opponent_powers(
             compact = raw.replace(" ", "")
             if _PURE_POWER_INT_RE.match(compact):
                 # Check if adjacent left box says "战力"
-                near_power_label = any(
-                    "战力" in normalize_text(other.text)
-                    and abs(other.norm_y - b.norm_y) <= 0.05
-                    and 0 <= (b.norm_x - other.norm_x) <= 0.22
+                labels = [
+                    normalize_text(other.text)
                     for j, other in enumerate(obs.ocr_boxes)
                     if j != i
-                )
-                if near_power_label:
+                    and "战力" in normalize_text(other.text)
+                    and abs(other.norm_y - b.norm_y) <= 0.05
+                    and 0 <= (b.norm_x - other.norm_x) <= 0.22
+                ]
+                if labels:
                     val = int(compact.replace(",", ""))
+                    # `攻队战力 142600` sits top-right on the live 竞技场 page.
+                    own_label = any("攻队战力" in lb or "总战力" in lb for lb in labels)
 
         if val is None or val < 100:
             continue
 
         is_self_zone = b.norm_x < 0.38 or (b.norm_y < 0.22 and b.norm_x < 0.55)
-        if "攻队战力" in raw or "总战力" in raw or is_self_zone:
-            if player_power is None or "攻队战力" in raw:
+        if own_label or "攻队战力" in raw or "总战力" in raw or is_self_zone:
+            if player_power is None or "攻队战力" in raw or own_label:
                 player_power = val
         elif b.norm_x >= 0.38 and 0.16 <= b.norm_y <= 0.92:
             opponents.append((val, b))
+            if is_glued:
+                glued_score.add(id(b))
 
+    # The power column is left-aligned: a box starting clearly right of the others lost its leading
+    # digits (`3023积分` for a 7-digit power, live 2026-12-11), so its value is not trustworthy.
+    glued = [b for _, b in opponents if id(b) in glued_score]
+    if len(glued) >= 3:
+        lefts = sorted(b.norm_rect[0] for b in glued)
+        median_left = lefts[len(lefts) // 2]
+        opponents = [
+            (p, b) for p, b in opponents if id(b) not in glued_score or b.norm_rect[0] <= median_left + 0.005
+        ]
     opponents.sort(key=lambda item: item[1].norm_y)
     return player_power, opponents

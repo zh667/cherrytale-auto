@@ -1,8 +1,10 @@
 from __future__ import annotations
 
+import re
 from dataclasses import dataclass, field
 from typing import Literal
 
+from .battle_auto import BattleAutoKeeper
 from .daily_models import ExecutionReport
 from .models import ActionKind, ActionPlan, FrameObservation, OcrBox, RunConfig, ScreenState
 from .navigation import (
@@ -16,6 +18,21 @@ from .navigation import (
     try_dismiss_reward_or_popup,
 )
 from .safety import DiamondSafetyGuard, normalize_text
+
+_WIN_TITLE_RE = re.compile(r"ba[a-z]{0,4}win")
+_LOADING_RE = re.compile(r"^\d{1,3}%$")
+_MODE_TITLES = ("竞技场", "天命对决", "失控炼成阵", "竞技")
+
+
+def _page_title(obs: FrameObservation) -> str | None:
+    """Top-left page title (`竞技场`, `天命对决`, `组队` ...); battles and loading screens have none."""
+    for b in obs.ocr_boxes:
+        if b.norm_x < 0.16 and b.norm_y < 0.07:
+            t = normalize_text(b.text)
+            if t:
+                return t
+    return None
+_LOSS_TITLE_RE = re.compile(r"ba[a-z]{0,4}fail")
 
 
 @dataclass
@@ -32,6 +49,12 @@ class _ArenaModeJob:
     one_touch_clicked: bool = False
     last_fight_start_ts: float = 0.0
     ticks_idle: int = 0
+    entry_wait: int = 0
+    lobby_misses: int = 0
+    reported: bool = False
+    # Set when this sub-mode starts a fight; only then does a settlement screen count for it.
+    battle_pending: bool = False
+    battle_waits: int = 0
 
 
 @dataclass
@@ -47,6 +70,7 @@ class ArenaStateMachine:
     _cached_self_power: int | None = None
     # The settlement screen stays visible for several ticks; count each fight once.
     _result_counted: bool = False
+    _auto: BattleAutoKeeper = field(default_factory=BattleAutoKeeper)
     _finished: bool = False
 
     def __post_init__(self) -> None:
@@ -103,12 +127,28 @@ class ArenaStateMachine:
         # 3. Handle active PvP/Yimo battle & settlement screens
         combat_plan = self._handle_active_or_settled_battle(job, obs, joined, state_enum)
         if combat_plan is not None:
+            job.entry_wait = 0  # a recognised arena screen: the mode page is not "still loading"
+            job.battle_waits = 0
             return combat_plan
+
+        # A fight this sub-mode started is still loading / running on an unreadable frame:
+        # wait here instead of navigating away (a back click mid-battle opens the pause menu).
+        if job.battle_pending and _page_title(obs) is None:
+            job.battle_waits += 1
+            if job.battle_waits <= 45:
+                job.ticks_idle = 0
+                return ActionPlan(
+                    kind=ActionKind.WAIT,
+                    state=state_enum,
+                    reason=f"【{job.title}】对决载入或进行中，等待结算...",
+                    wait_sec=2.0,
+                )
+            job.battle_pending = False
 
         # 4. Detect level-lock / rest-time truce messages
         if any(k in joined for k in ("休战中", "休战结算中", "尚未开放", "不在开放时间")):
-            self.report.record_task(
-                "arena",
+            self._rec(
+                job,
                 status="partial" if job.fights_done > 0 else "skipped",
                 skip_reason=f"「{job.title}」当前处于系统结算/休战时段（如 23:00 结算期），已自动跳过",
             )
@@ -116,8 +156,8 @@ class ArenaStateMachine:
             return self.decide(obs)
 
         if any(k in joined for k in ("等级不足", "尚未开启", "需冒险团")):
-            self.report.record_task(
-                "arena",
+            self._rec(
+                job,
                 status="partial",
                 skip_reason=f"「{job.title}」当前冒险团等级尚未解锁，已跳过",
             )
@@ -127,8 +167,8 @@ class ArenaStateMachine:
         # 5. Watchdog per arena sub-mode
         job.ticks_idle += 1
         if job.ticks_idle > 22:
-            self.report.record_task(
-                "arena",
+            self._rec(
+                job,
                 status="partial" if job.fights_done > 0 else "skipped",
                 skip_reason=f"「{job.title}」页面长时间无可用挑战目标，已安全跳过",
             )
@@ -136,48 +176,99 @@ class ArenaStateMachine:
             return self.decide(obs)
 
         if job.mode_key == "yimo":
-            return self._decide_yimo(job, obs, joined, state_enum)
-        return self._decide_pvp_or_wudou(job, obs, joined, state_enum)
+            plan = self._decide_yimo(job, obs, joined, state_enum)
+        else:
+            plan = self._decide_pvp_or_wudou(job, obs, joined, state_enum)
+        if plan is not None or self._finished or self._jobs[self._idx] is not job:
+            return plan
+        # The handler found nothing to do: never end a sub-mode without a report line,
+        # and move on to the next sub-mode instead of ending the whole arena task.
+        if not job.reported:
+            self._rec(
+                job,
+                status="partial" if job.fights_done > 0 else "skipped",
+                skip_reason=f"「{job.title}」没有找到可执行的操作，已停止该项（已打 {job.fights_done} 场）",
+            )
+        self._next_job()
+        return self.decide(obs)
+
+    def _rec(self, job: _ArenaModeJob, **kwargs: str) -> None:
+        job.reported = True
+        self.report.record_task("arena", **kwargs)  # type: ignore[arg-type]
 
     def _handle_active_or_settled_battle(
         self, job: _ArenaModeJob, obs: FrameObservation, joined: str, state_enum: ScreenState
     ) -> ActionPlan | None:
-        # Battle victory / defeat settlement
-        is_win = any(k in joined for k in ("胜利", "战斗胜利", "挑战成功", "排名提升", "获得积分"))
-        is_loss = any(k in joined for k in ("失败", "战斗失败", "挑战失败"))
-        if not (is_win or is_loss):
+        # Pause menu (opened by a stray back click mid-battle): always resume, never `离开` (= forfeit).
+        if "游戏暂停" in joined:
+            cont = find_box(obs, ("继续",), exact=True)
+            if cont is not None:
+                return ActionPlan(
+                    kind=ActionKind.CLICK,
+                    state=state_enum,
+                    reason=f"【{job.title}】战斗被暂停，点击「继续」（不点离开，离开等于认输）",
+                    target_px=cont.bbox.center,
+                    target_label=cont.text,
+                    matched_box=cont,
+                    wait_sec=1.0,
+                )
+        # Settlement (live 竞技场 2026-12-11: `Battle Failed` + `获得积分 +7` + 召唤/英雄 shortcuts;
+        # the hint `这场战斗你没有获得胜利` contains 胜利, and 获得积分 shows on wins and losses alike).
+        # OCR garbles the English title (`BattueWin`, `BatteWin`), so match it loosely.
+        is_loss = bool(_LOSS_TITLE_RE.search(joined)) or any(
+            k in joined for k in ("战斗失败", "挑战失败", "没有获得胜利")
+        )
+        is_win = not is_loss and (
+            bool(_WIN_TITLE_RE.search(joined))
+            or any(k in joined for k in ("victory", "战斗胜利", "挑战成功", "排名提升"))
+        )
+        # `获得积分` is on every 竞技场 result screen: count the fight even if the title is unreadable.
+        unknown_result = not (is_win or is_loss) and "获得积分" in joined and "攻队战力" not in joined
+        if not (is_win or is_loss or unknown_result):
             self._result_counted = False
-        if is_win or is_loss:
+        if is_win or is_loss or unknown_result:
+            if not self._result_counted and not job.battle_pending:
+                # Left over from an earlier run or another sub-mode: just leave it, count nothing.
+                self._result_counted = True
             if not self._result_counted:
                 self._result_counted = True
+                job.battle_pending = False
+                job.battle_waits = 0
                 job.fights_done += 1
                 job.refreshes_done = 0
                 job.one_touch_clicked = False
                 job.ticks_idle = 0
-                if is_win and not is_loss:
+                if unknown_result:
+                    self._rec(
+                        job,
+                        status="completed",
+                        action=f"「{job.title}」完成第 {job.fights_done} 场挑战（胜负没认出来）",
+                    )
+                elif is_win and not is_loss:
                     job.wins += 1
-                    self.report.record_task(
-                        "arena",
+                    self._rec(
+                        job,
                         status="completed",
                         action=f"「{job.title}」完成第 {job.fights_done} 场挑战：胜利（累计 {job.wins}胜 {job.losses}负）",
                         reward=f"「{job.title}」挑战积分与代币奖励",
                     )
                 else:
                     job.losses += 1
-                    self.report.record_task(
-                        "arena",
+                    self._rec(
+                        job,
                         status="completed",
                         action=f"「{job.title}」完成第 {job.fights_done} 场挑战：结束（累计 {job.wins}胜 {job.losses}负，已计入日常次数）",
                     )
-            btn = find_box(obs, ("确定", "确认", "离开", "返回", "继续"))
-            t_px = btn.bbox.center if btn is not None else obs.viewport.to_px(0.50, 0.86)
+            btn = find_box(obs, ("确定", "确认", "返回"), exact=True)
+            # Otherwise the exit-door icon at the bottom-right (measured); never the 召唤/英雄 shortcuts.
+            t_px = btn.bbox.center if btn is not None else obs.viewport.to_px(0.968, 0.947)
             return ActionPlan(
                 kind=ActionKind.CLICK,
                 state=state_enum,
-                reason=f"【{job.title}】本场对决结算完毕，点击返回列表",
+                reason=f"【{job.title}】本场对决结算完毕，点击右下角离开结算",
                 target_px=t_px,
-                target_label=btn.text if btn else "返回竞技列表",
-                wait_sec=1.4,
+                target_label=btn.text if btn else "离开结算",
+                wait_sec=1.6,
             )
 
         # Team Prep screen (`role0_team_yimo` / `arena_edit_force`)
@@ -204,6 +295,8 @@ class ArenaStateMachine:
             start_btn = find_box(obs, ("战斗开始", "开始战斗", "出战"))
             if start_btn is not None:
                 job.last_fight_start_ts = obs.timestamp
+                job.battle_pending = True
+                job.battle_waits = 0
                 return ActionPlan(
                     kind=ActionKind.CLICK,
                     state=state_enum,
@@ -214,8 +307,25 @@ class ArenaStateMachine:
                     wait_sec=2.0,
                 )
 
-        # In-battle skip / wait
-        if any(k in joined for k in ("自动战斗中", "跳过战斗演出", "跳过该场次战斗", "致命技能吟唱")):
+        # Battle loading screen: only a percentage and a tip line.
+        if any(_LOADING_RE.match(normalize_text(b.text)) and b.norm_y > 0.70 for b in obs.ocr_boxes):
+            job.ticks_idle = 0
+            return ActionPlan(
+                kind=ActionKind.WAIT,
+                state=state_enum,
+                reason=f"【{job.title}】对决载入中...",
+                wait_sec=1.5,
+            )
+
+        # In-battle skip / wait (live battle HUD: only HP / timer numbers and the `Auto` toggle bottom-left)
+        auto_toggle = any(
+            normalize_text(b.text).startswith("auto") and b.norm_x < 0.15 and b.norm_y > 0.80 for b in obs.ocr_boxes
+        )
+        auto_plan = self._auto.plan(obs, state_enum)
+        if auto_plan is not None:
+            job.ticks_idle = 0
+            return auto_plan
+        if auto_toggle or any(k in joined for k in ("自动战斗中", "跳过战斗演出", "跳过该场次战斗", "致命技能吟唱")):
             job.ticks_idle = 0
             skip_btn = find_box(obs, ("跳过该场次战斗", "跳过战斗演出", "跳过"))
             if skip_btn is not None:
@@ -239,39 +349,63 @@ class ArenaStateMachine:
     def _navigate_to_coliseum_mode(
         self, job: _ArenaModeJob, obs: FrameObservation, joined: str, state_enum: ScreenState
     ) -> ActionPlan | None:
-        # Check if mode card (`失控炼成阵` / `竞技场` / `天命对决`) is already visible inside `竞技` (`Coliseum_UIView`)
-        mode_card = find_box(obs, (job.entry_label,))
-        if mode_card is not None and not is_on_main_lobby(obs):
+        on_hub = find_box(obs, ("竞技",), roi=(0.0, 0.0, 0.15, 0.09), exact=True) is not None
+        if on_hub:
+            card = find_box(obs, (job.entry_label,), roi=(0.15, 0.10, 1.0, 0.95), exact=True)
+            if card is None:
+                self._rec(job, status="partial", skip_reason=f"「{job.title}」竞技页上没找到这个模式的入口")
+                return None
             job.route_idx = 2
+            job.entry_wait = 0
             return ActionPlan(
                 kind=ActionKind.CLICK,
                 state=state_enum,
-                reason=f"【竞技日常】点击进入「{mode_card.text}」",
-                target_px=mode_card.bbox.center,
-                target_label=mode_card.text,
-                matched_box=mode_card,
+                reason=f"【竞技日常】点击进入「{card.text}」",
+                target_px=card.bbox.center,
+                target_label=card.text,
+                matched_box=card,
                 wait_sec=1.4,
             )
 
-        if not is_on_main_lobby(obs):
+        lobby = is_on_main_lobby(obs)
+        if job.route_idx == 2 and not lobby:
+            # Mode card clicked: the next frames may still be loading.
+            job.entry_wait += 1
+            if job.entry_wait <= 5:
+                return ActionPlan(
+                    kind=ActionKind.WAIT,
+                    state=state_enum,
+                    reason=f"【竞技日常】等待「{job.title}」页面加载...",
+                    wait_sec=1.0,
+                )
+            self._rec(job, status="partial", skip_reason=f"「{job.title}」点进去后没认出页面，已停止该项")
+            return None
+
+        if not lobby:
+            job.route_idx = 0
             self._nav_back_ticks += 1
             return navigate_back_to_lobby(
                 obs, self.guard, purpose_zh=f"前往{job.title}", step_count=self._nav_back_ticks
             )
 
-        col_btn = find_box(obs, ("竞技",))
-        if col_btn is not None:
-            job.route_idx = 1
-            return ActionPlan(
-                kind=ActionKind.CLICK,
-                state=state_enum,
-                reason=f"【竞技日常】从主页点击「{col_btn.text}」准备进入{job.title}",
-                target_px=col_btn.bbox.center,
-                target_label=col_btn.text,
-                matched_box=col_btn,
-                wait_sec=1.3,
-            )
-        return None
+        col_btn = find_box(obs, ("竞技",), roi=(0.80, 0.45, 1.0, 0.80), exact=True)
+        target_px = col_btn.bbox.center if col_btn is not None else None
+        if target_px is None:
+            # OCR misses the label on some frames; the icon sits at a measured spot.
+            job.lobby_misses += 1
+            if job.lobby_misses < 2:
+                return ActionPlan(kind=ActionKind.WAIT, state=state_enum, reason="【竞技日常】再看一次大厅", wait_sec=0.8)
+            target_px = obs.viewport.to_px(0.950, 0.631)
+        job.route_idx = 1
+        return ActionPlan(
+            kind=ActionKind.CLICK,
+            state=state_enum,
+            reason=f"【竞技日常】从主页点击「竞技」准备进入{job.title}",
+            target_px=target_px,
+            target_label="竞技",
+            matched_box=col_btn,
+            wait_sec=1.3,
+        )
 
     def _decide_yimo(
         self, job: _ArenaModeJob, obs: FrameObservation, joined: str, state_enum: ScreenState
@@ -285,8 +419,8 @@ class ArenaStateMachine:
             claim_box = find_box(obs, ("一键领取", "领取奖励", "领取"))
             if claim_box is not None:
                 job.claimed_boxes = True
-                self.report.record_task(
-                    "arena",
+                self._rec(
+                    job,
                     status="completed",
                     action="已领取失控炼成阵全服讨伐进度宝箱",
                     reward="失控炼成阵全服讨伐宝箱",
@@ -306,8 +440,8 @@ class ArenaStateMachine:
         rem = extract_remaining_attempts(obs)
         if (rem is not None and rem[0] == 0) or "次数已达上限" in joined or "次数不足" in joined:
             if job.fights_done == 0:
-                self.report.record_task(
-                    "arena",
+                self._rec(
+                    job,
                     status="completed",
                     action="失控炼成阵今日免费次数已全部打完（0/5）",
                 )
@@ -332,9 +466,28 @@ class ArenaStateMachine:
     ) -> ActionPlan | None:
         other_header = "天命对决" if job.mode_key == "pvp" else "竞技场"
         in_hub = "失控炼成阵" in joined and other_header in joined
-        in_target = (job.entry_label in joined or "刷新" in joined or "攻队战力" in joined) and not in_hub and not is_on_main_lobby(obs)
+        title = _page_title(obs)
+        if title in _MODE_TITLES:
+            # The page names itself: never fight 竞技场 opponents as 天命对决 (live 2026-12-11).
+            in_target = title == normalize_text(job.entry_label)
+        else:
+            in_target = (job.entry_label in joined or "刷新" in joined) and not in_hub and not is_on_main_lobby(obs)
         if not in_target:
             return self._navigate_to_coliseum_mode(job, obs, joined, state_enum)
+        job.entry_wait = 0
+
+        # The mode's rules panel opens on first entry (live 天命对决 2026-12-11): close it with its `×`.
+        close = find_box(obs, ("×", "x", "X"), exact=True, roi=(0.80, 0.06, 0.98, 0.26))
+        if close is not None:
+            return ActionPlan(
+                kind=ActionKind.CLICK,
+                state=state_enum,
+                reason=f"【{job.title}】关闭规则说明面板",
+                target_px=close.bbox.center,
+                target_label="关闭",
+                matched_box=close,
+                wait_sec=1.0,
+            )
 
         # Check remaining free attempts (`0/5` or `"本日竞技次数已达上限"`) -> NEVER buy tickets!
         rem = extract_remaining_attempts(obs)
@@ -345,8 +498,8 @@ class ArenaStateMachine:
             or "次数已用尽" in joined
         ):
             if job.fights_done == 0:
-                self.report.record_task(
-                    "arena",
+                self._rec(
+                    job,
                     status="completed",
                     action=f"「{job.title}」今日免费挑战次数已打完（0次），绝不花钻买票",
                 )
@@ -386,6 +539,7 @@ class ArenaStateMachine:
                 click_px, click_lbl = self._resolve_challenge_button_for_row(obs, chosen_box)
                 job.ticks_idle = 0
                 job.last_fight_start_ts = obs.timestamp
+                job.battle_pending = True
                 return ActionPlan(
                     kind=ActionKind.CLICK,
                     state=state_enum,
@@ -426,8 +580,8 @@ class ArenaStateMachine:
 
             # Reached max_refresh_times (or no refresh button) and ALL opponents are stronger!
             if acfg.on_all_opponents_stronger == "skip_keep_streak":
-                self.report.record_task(
-                    "arena",
+                self._rec(
+                    job,
                     status="partial" if job.fights_done > 0 else "skipped",
                     skip_reason=(
                         f"「{job.title}」连续刷新 {job.refreshes_done} 次后对手战力仍全部高于我方"
@@ -440,14 +594,17 @@ class ArenaStateMachine:
             # Default optimal conclusion ("fight_lowest"): challenge lowest-power opponent on board!
             lowest_p, lowest_box = min(opponents, key=lambda x: x[0])
             click_px, click_lbl = self._resolve_challenge_button_for_row(obs, lowest_box)
+            refreshed = job.refreshes_done
+            refresh_note = f"已刷新 {refreshed} 次" if refreshed else "列表上没有可用的刷新"
             job.refreshes_done = 0
             job.ticks_idle = 0
             job.last_fight_start_ts = obs.timestamp
+            job.battle_pending = True
             return ActionPlan(
                 kind=ActionKind.CLICK,
                 state=state_enum,
                 reason=(
-                    f"【{job.title}】已刷新 {acfg.max_refresh_times} 次仍无低于 {eff_self_power:,} 的对手 → "
+                    f"【{job.title}】{refresh_note}，仍无低于 {eff_self_power:,} 的对手 → "
                     f"按最优收益策略挑全场最低战力（{lowest_p:,}）对决（混满日常任务次数并搏克制取胜）"
                 ),
                 target_px=click_px,
@@ -456,7 +613,9 @@ class ArenaStateMachine:
             )
 
         # If on overview screen before entering opponent list (e.g. WuDou home has a "挑战" button to open list)
-        enter_list = find_box(obs, ("进行竞技场挑战", "挑战对手", "挑战"))
+        # 天命对决 home: the `出战` button opens the opponent list. Exact labels only, so the
+        # `今日可挑战次数：4` caption next to it is never mistaken for a button.
+        enter_list = find_box(obs, ("出战", "进行竞技场挑战"), exact=True, roi=(0.55, 0.75, 1.0, 1.0))
         if enter_list is not None and not opponents:
             return ActionPlan(
                 kind=ActionKind.CLICK,
