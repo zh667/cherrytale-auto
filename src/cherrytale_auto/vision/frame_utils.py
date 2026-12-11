@@ -696,6 +696,64 @@ def extract_welfare_tab_badges(
     return tuple(dict.fromkeys(lit))
 
 
+_CLAIM_BUTTON_LABELS = ("领取", "一键领取", "一键挖矿")
+
+
+def extract_claim_buttons(
+    cropped_rgb: np.ndarray,
+    viewport: Rect,
+    ocr_boxes: tuple[OcrBox, ...],
+) -> tuple[tuple[float, float, bool], ...]:
+    """(norm_x, norm_y, lit) for every claim button label.
+
+    Claimable buttons are bright yellow, unclaimable ones olive-grey. Share of pixels with
+    R>225, G>200, B<170 in the button patch: lit 0.43-0.64, grey 0.00 (任务 / 竞技场每日奖励 /
+    公会挖矿, live frames 2026-12-11).
+    """
+    ch, cw, _ = cropped_rgb.shape
+    if cw < 300 or ch < 200:
+        return ()
+    out: list[tuple[float, float, bool]] = []
+    for b in ocr_boxes:
+        if normalize_text(b.text) not in _CLAIM_BUTTON_LABELS:
+            continue
+        x1, x2 = max(int((b.norm_x - 0.05) * cw), 0), min(int((b.norm_x + 0.05) * cw), cw)
+        y1, y2 = max(int((b.norm_y - 0.025) * ch), 0), min(int((b.norm_y + 0.025) * ch), ch)
+        patch = cropped_rgb[y1:y2, x1:x2].reshape(-1, 3).astype(np.int16)
+        if patch.size == 0:
+            continue
+        r, g, bl = patch[:, 0], patch[:, 1], patch[:, 2]
+        frac = float(((r > 225) & (g > 200) & (bl < 170) & (r - bl > 70)).mean())
+        out.append((b.norm_x, b.norm_y, frac > 0.2))
+    return tuple(out)
+
+
+def extract_reward_badges(cropped_rgb: np.ndarray) -> tuple[tuple[float, float], ...]:
+    """Centres of the small orange gift badges the game puts on anything claimable.
+
+    On a 1136x640 canvas a badge is a 14-19 px orange disc with 90-150 orange pixels (任务 tabs,
+    公会签到 bingo lines, 公会挖矿 rows, 竞技场每日奖励; live frames 2026-12-11). Callers only
+    look inside the area where a page's badges can be, because busy artwork can match too.
+    """
+    ch, cw, _ = cropped_rgb.shape
+    if cw < 300 or ch < 200:
+        return ()
+    k = cw / 1136.0
+    a = cropped_rgb.astype(np.int16)
+    r, g, bl = a[..., 0], a[..., 1], a[..., 2]
+    mask = ((r > 205) & (g > 95) & (g < 175) & (bl > 60) & (bl < 145) & (r - g > 55)).astype(np.uint8)
+    n, _, stats, cents = cv2.connectedComponentsWithStats(mask, 8)
+    out: list[tuple[float, float]] = []
+    for i in range(1, n):
+        w, h, area = stats[i][2], stats[i][3], stats[i][4]
+        if not (75 * k * k <= area <= 200 * k * k and 12 * k <= w <= 22 * k and 12 * k <= h <= 22 * k):
+            continue
+        if not 0.7 <= w / max(h, 1) <= 1.4:
+            continue
+        out.append((round(float(cents[i][0]) / cw, 3), round(float(cents[i][1]) / ch, 3)))
+    return tuple(out)
+
+
 def extract_battle_auto_toggle(
     cropped_rgb: np.ndarray,
     viewport: Rect,

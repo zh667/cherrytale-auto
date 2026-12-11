@@ -129,14 +129,14 @@ class MissionGreyButtonTest(unittest.TestCase):
     def test_unfinished_row_button_is_not_clicked(self) -> None:
         m = self._on_weekly()
         plan = m.decide(_obs(*MISSION_TABS, *WEEKLY_GREY))
-        self.assertEqual(plan.target_label, "征途指引")
+        self.assertEqual(plan.target_label, "公会")  # 征途指引 / 主线 unfold sub-pages: visited last
 
     def test_button_that_stays_after_click_is_not_clicked_again(self) -> None:
         m = self._on_weekly()
         row = (_box("冒险展开！", 0.27, 0.30), _box("领取", 0.879, 0.354))  # progress not read by OCR
         self.assertEqual(m.decide(_obs(*MISSION_TABS, *row)).target_label, "领取")
         plan = m.decide(_obs(*MISSION_TABS, *row))
-        self.assertEqual(plan.target_label, "征途指引")
+        self.assertEqual(plan.target_label, "公会")
         self.assertNotIn("任务奖励", m.report.to_detailed_markdown())
 
 
@@ -177,7 +177,9 @@ class HonestSkipTest(unittest.TestCase):
     def test_step_never_ends_silently(self) -> None:
         m, report = _machine(claim_ceremony_pass=True)
         tabs_without_journey = tuple(b for b in MISSION_TABS if b.text != "征途指引")
-        self.assertIsNone(m.decide(_obs(*tabs_without_journey)))
+        plans = [m.decide(_obs(*tabs_without_journey)) for _ in range(3)]
+        self.assertEqual([p.target_label for p in plans[:2]], ["每日", "每日"])  # fold sub-pages, look again
+        self.assertIsNone(plans[2])
         self.assertIn("没找到「征途指引」页签", report.to_detailed_markdown())
         self.assertNotIn("所有勾选任务均已正常执行完毕", report.to_detailed_markdown())
 

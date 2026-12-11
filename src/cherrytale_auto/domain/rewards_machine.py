@@ -40,6 +40,16 @@ class _SubStep:
     tabs: tuple[str, ...] = ()
     cur_tab: str = ""
     done_tabs: list[str] = field(default_factory=list)
+    # Badged labels visited beyond `tabs` (e.g. 主线 sub-pages such as 知己知彼).
+    extra_tabs: int = 0
+    collapse_tries: int = 0
+    # 公会签到: daily sign-in clicked; bingo line rewards already clicked (badge positions).
+    signed: bool = False
+    bingo_clicked: list[tuple[float, float]] = field(default_factory=list)
+    # 公会挖矿: claims clicked and list drags done.
+    mining_claims: int = 0
+    mining_drags: int = 0
+    mining_dispatched: bool = False
 
 
 # Lobby entries drawn as icons without text (or with labels OCR often misses).
@@ -59,6 +69,9 @@ _LEVEL_LOCK_RE = re.compile(r"(\d+)\s*级开放")
 
 # `任务` page tabs (left column), top to bottom.
 _MISSION_TABS = ("每日", "每周", "征途指引", "主线", "公会")
+# Visit order: 征途指引 / 主线 unfold sub-pages that push the tabs below them off-screen
+# (live 2026-12-11: 公会 was never found after 征途指引 unfolded its nine sub-pages).
+_MISSION_VISIT_ORDER = ("每日", "每周", "公会", "主线", "征途指引")
 _PROGRESS_RE = re.compile(r"^\s*(\d+)\s*/\s*(\d+)\s*$")
 _ZERO_FRIENDS_RE = re.compile(r"我的好友\s*[（(]\s*0\s*/")
 # Top-left back arrow on full-screen sub-pages.
@@ -185,7 +198,7 @@ class RewardsStateMachine:
         else:
             acfg = self.config.daily.awards
             if acfg.claim_daily_weekly_missions:
-                tabs = tuple(t for t in _MISSION_TABS if not (acfg.claim_ceremony_pass and t == "征途指引"))
+                tabs = tuple(t for t in _MISSION_VISIT_ORDER if not (acfg.claim_ceremony_pass and t == "征途指引"))
                 steps.append(_SubStep("missions", "日常/周常任务与成就宝箱", ("任务",), max_ticks=40, tabs=tabs))
             if acfg.claim_mail:
                 steps.append(_SubStep("mail", "信箱邮件一键领取", ("信箱",), max_ticks=10))
@@ -315,6 +328,20 @@ class RewardsStateMachine:
             if b.norm_x < btn.norm_x - 0.2 and -0.06 <= b.norm_y - btn.norm_y <= 0.10:
                 return int(m.group(1)) < int(m.group(2))
         return False
+
+    @staticmethod
+    def _badged_left_labels(obs: FrameObservation) -> list[OcrBox]:
+        """Left-column tab / sub-tab labels with an orange badge at their top-right (任务 page).
+
+        Measured: badge 0.066 right of and 0.022-0.028 above the label centre.
+        """
+        out: list[OcrBox] = []
+        for b in obs.ocr_boxes:
+            if not (0.05 <= b.norm_x <= 0.25 and 0.10 <= b.norm_y <= 0.95 and len(normalize_text(b.text)) >= 2):
+                continue
+            if any(0.03 <= bx - b.norm_x <= 0.11 and -0.05 <= by - b.norm_y <= 0.0 for bx, by in obs.reward_badges):
+                out.append(b)
+        return sorted(out, key=lambda b: b.norm_y)
 
     @staticmethod
     def _back_arrow(obs: FrameObservation, state_enum: ScreenState, why: str) -> ActionPlan:
@@ -649,13 +676,14 @@ class RewardsStateMachine:
             return self._navigate_into_route(step, obs, state_enum)
         self._resolve_pending(step, obs)
 
-        if step.cur_tab in step.tabs:
+        if step.cur_tab and step.cur_tab not in step.done_tabs:
             buttons = [
                 b
                 for b in obs.ocr_boxes
                 if normalize_text(b.text) in ("领取", "一键领取")
                 and 0.75 <= b.norm_x <= 1.0
                 and 0.15 <= b.norm_y <= 0.95
+                and obs.button_lit(b)  # grey 领取 = not claimable yet (前置任务 / unfinished)
                 and not self._is_dead(step, b)
                 and not self._row_unfinished(obs, b)
             ]
@@ -673,6 +701,17 @@ class RewardsStateMachine:
             if step.cur_tab not in step.done_tabs:
                 step.done_tabs.append(step.cur_tab)
 
+        # Labels with the orange badge hold claimable rows, including 主线's sub-pages
+        # (live 2026-12-11: 知己知彼 had a 100-diamond row the bot never opened).
+        for lab in self._badged_left_labels(obs):
+            if lab.text not in step.done_tabs and step.extra_tabs < 6:
+                step.extra_tabs += 1
+                step.cur_tab = lab.text
+                step.tab_claims = 0
+                return self._click(
+                    step, lab, state_enum, f"【任务领奖】「{lab.text}」有可领奖励角标，点开检查", wait_sec=1.0
+                )
+
         for tab in step.tabs:
             box = tab_boxes.get(tab)
             if tab not in step.done_tabs and box is not None:
@@ -681,6 +720,15 @@ class RewardsStateMachine:
                 return self._click(step, box, state_enum, f"【任务领奖】切换到「{tab}」页签检查可领奖励", wait_sec=1.0)
 
         missing = [t for t in step.tabs if t not in step.done_tabs]
+        if missing and step.collapse_tries < 2:
+            # A tab may sit below an unfolded sub-page list: click a top tab to fold it, look again.
+            top = tab_boxes.get("每日") or tab_boxes.get("每周")
+            if top is not None:
+                step.collapse_tries += 1
+                step.cur_tab = top.text
+                return self._click(
+                    step, top, state_enum, f"【任务领奖】收起展开的子页，再找「{'、'.join(missing)}」", wait_sec=1.0
+                )
         if missing:
             self._record(
                 step,
@@ -893,20 +941,48 @@ class RewardsStateMachine:
                 return self._decide_guild(step, obs, joined, state_enum)
             return self._back_arrow(obs, state_enum, f"【公会】从「{page}」返回公会主页")
 
-        step.sub_tab_idx += 1  # each phase acts at most once per run
         if phase == "signin":
-            if "签到完成" in joined:
-                self._record(step, status="completed", action="公会签到：今日已签到（签到页显示「签到完成」）")
-                return self._decide_guild(step, obs, joined, state_enum)
-            btn = find_box(obs, ("签到",), roi=(0.70, 0.70, 1.0, 0.90), exact=True)
-            if btn is None:
-                self._record(step, status="partial", skip_reason="公会签到：签到页上没找到「签到」按钮")
-                return self._decide_guild(step, obs, joined, state_enum)
-            step.claimed = True
-            self._record(step, status="completed", action="已点击公会每日签到", reward="公会签到与宾果奖励")
-            return self._click(step, btn, state_enum, "【公会】点击每日免费「签到」")
+            if step.pending is not None and step.pending[0] == "连线奖励":
+                # No reward popup came: the claim counts only if that badge went away.
+                _, px, py, action, reward = step.pending
+                step.pending = None
+                if not obs.badges_in(px - 0.02, py - 0.02, px + 0.02, py + 0.02):
+                    step.claimed = True
+                    self._record(step, status="completed", action=action, reward=reward)
+            if "签到完成" not in joined and not step.signed:
+                btn = find_box(obs, ("签到",), roi=(0.70, 0.70, 1.0, 0.90), exact=True)
+                if btn is not None:
+                    step.signed = True
+                    step.claimed = True
+                    self._record(step, status="completed", action="已点击公会每日签到", reward="公会签到与宾果奖励")
+                    return self._click(step, btn, state_enum, "【公会】点击每日免费「签到」")
+            # Bingo line rewards (left column) carry the orange badge once the guild has
+            # completed the line (live 2026-12-11: four lines left unclaimed).
+            for bx, by in sorted(obs.badges_in(0.20, 0.05, 0.34, 0.80), key=lambda p: p[1]):
+                if len(step.bingo_clicked) >= 8:
+                    break
+                if any(abs(bx - x) < 0.02 and abs(by - y) < 0.02 for x, y in step.bingo_clicked):
+                    continue
+                step.bingo_clicked.append((bx, by))
+                step.pending = ("连线奖励", bx, by, "已领取公会签到宾果连线奖励", "公会签到连线奖励")
+                return ActionPlan(
+                    kind=ActionKind.CLICK,
+                    state=state_enum,
+                    reason="【公会签到】左侧连线奖励亮着角标，点击领取",
+                    target_px=obs.viewport.to_px(bx - 0.029, by + 0.036),  # icon centre, measured
+                    target_label="连线奖励",
+                    wait_sec=1.3,
+                )
+            step.sub_tab_idx += 1
+            if not step.signed:
+                if "签到完成" in joined:
+                    self._record(step, status="completed", action="公会签到：今日已签到（签到页显示「签到完成」）")
+                else:
+                    self._record(step, status="partial", skip_reason="公会签到：签到页上没找到「签到」按钮")
+            return self._decide_guild(step, obs, joined, state_enum)
 
         if phase == "donate":
+            step.sub_tab_idx += 1  # donate at most once per run
             low = find_box(obs, ("初级捐献",), exact=True)
             mid = find_box(obs, ("中级捐献",), exact=True)
             btn = None
@@ -932,23 +1008,60 @@ class RewardsStateMachine:
             )
             return self._click(step, btn, state_enum, "【公会捐献】只点初级捐献的「捐献 5000 金币」按钮")
 
-        # mining: collect finished mines first, then dispatch idle heroes
-        collect = find_box(obs, ("一键领取",), roi=(0.40, 0.85, 1.0, 1.0), exact=True)
-        if collect is not None:
-            step.sub_tab_idx -= 1  # stay in this phase to dispatch afterwards
-            step.claimed = True
-            self._record(step, status="completed", action="已收取公会挖矿奖励", reward="公会挖矿奖励")
-            return self._click(step, collect, state_enum, "【公会挖矿】领取已挖完的矿")
-        if re.search(r"可执行个人数量[:：]\s*0\s*/", " ".join(b.text for b in obs.ocr_boxes)):
-            self._record(step, status="completed", action="公会挖矿：个人挖矿次数已全部派出")
-            return None
+        # mining: claim every finished dig (each row has its own 领取), then dispatch idle heroes.
+        # Live 2026-12-11: "可执行个人数量 0/8" was read as "all dispatched" while four finished
+        # digs waited to be claimed.
+        self._resolve_pending(step, obs)
+        rows = [
+            b
+            for b in obs.ocr_boxes
+            if normalize_text(b.text) in ("领取", "一键领取")
+            and b.norm_x >= 0.75
+            and 0.15 <= b.norm_y <= 0.90
+            and obs.button_lit(b)
+            and not self._is_dead(step, b)
+        ]
+        if rows and step.mining_claims < 12:
+            btn = min(rows, key=lambda b: b.norm_y)
+            step.mining_claims += 1
+            return self._click(
+                step,
+                btn,
+                state_enum,
+                "【公会挖矿】领取已挖完的一队",
+                confirm=("已领取公会挖矿奖励", "公会挖矿奖励"),
+            )
+        if step.mining_drags < 1 and "已完成" in joined:
+            # Up to 8 digs, 4 visible: look below once for more finished ones.
+            step.mining_drags += 1
+            step.dead.clear()
+            return ActionPlan(
+                kind=ActionKind.DRAG,
+                state=state_enum,
+                reason="【公会挖矿】往下翻看还有没有挖完的队伍",
+                target_px=obs.viewport.to_px(0.62, 0.80),
+                drag_to_px=obs.viewport.to_px(0.62, 0.30),
+                target_label="挖矿列表",
+                wait_sec=2.0,
+            )
+        none_left = re.search(r"可执行个人数量[:：]\s*0\s*/", " ".join(b.text for b in obs.ocr_boxes)) is not None
         dispatch = find_box(obs, ("一键挖矿", "键挖矿"), roi=(0.50, 0.85, 0.90, 1.0))
-        if dispatch is None:
-            self._record(step, status="partial", skip_reason="公会挖矿：没找到「一键挖矿」按钮")
-            return None
-        step.claimed = True
-        self._record(step, status="completed", action="已一键派遣公会挖矿", reward="公会挖矿（2 小时后可收）")
-        return self._click(step, dispatch, state_enum, "【公会挖矿】点击「一键挖矿」（不点 100 钻石的刷新）")
+        if dispatch is not None and obs.button_lit(dispatch) and not none_left and not step.mining_dispatched:
+            step.mining_dispatched = True
+            step.claimed = True
+            self._record(step, status="completed", action="已一键派遣公会挖矿", reward="公会挖矿（2 小时后可收）")
+            return self._click(step, dispatch, state_enum, "【公会挖矿】点击「一键挖矿」（不点 100 钻石的刷新）")
+        step.sub_tab_idx += 1
+        if not step.mining_dispatched:
+            if none_left:
+                self._record(step, status="completed", action="公会挖矿：个人挖矿次数已全部派出")
+            elif dispatch is None:
+                self._record(step, status="partial", skip_reason="公会挖矿：没找到「一键挖矿」按钮")
+            else:
+                self._record(step, status="completed", action="公会挖矿：「一键挖矿」是灰的，没有可派遣的队伍")
+        if "团队" in joined:
+            self._record(step, status="skipped", skip_reason="公会团队挖矿：还没做自动派遣（请手动）")
+        return None
 
     def _decide_generic_claim(
         self, step: _SubStep, obs: FrameObservation, state_enum: ScreenState

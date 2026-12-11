@@ -1,0 +1,234 @@
+"""Claimable-but-missed rewards found live on 2026-12-11 (OCR positions, badge centres and
+lit/grey button states copied from real captures of the 任务 / 公会 / 竞技场 pages)."""
+
+from __future__ import annotations
+
+import dataclasses
+import unittest
+
+import numpy as np
+
+from cherrytale_auto.domain.models import Rect
+from cherrytale_auto.vision.frame_utils import extract_claim_buttons, extract_reward_badges
+
+from test_live_rewards import GUILD_MAIN, LIVE_LOBBY, REWARD_POPUP, _arena, _machine, _norm
+from test_review_fixes import _box, _obs
+
+
+def _px(obs, badges=(), buttons=()):
+    return dataclasses.replace(obs, reward_badges=tuple(badges), claim_buttons=tuple(buttons))
+
+
+# 任务 page, 主线 selected (default sub-page 萌新启航): its only 领取 is grey (rename reward).
+MAINQ = (
+    _box("任务", 0.062, 0.033), _box("好友奖励", 0.266, 0.200), _box("每周", 0.135, 0.241),
+    _box("加1位好友", 0.269, 0.261), _box("前往", 0.889, 0.255), _box("征途指引", 0.135, 0.342),
+    _box("主线", 0.136, 0.445), _box("萌新启航", 0.131, 0.520), _box("知己知彼", 0.131, 0.586),
+    _box("相伴旅程", 0.131, 0.652), _box("名称更新奖励", 0.283, 0.684), _box("帐号名称更新", 0.278, 0.742),
+    _box("领取", 0.889, 0.739), _box("传奇篇章I", 0.132, 0.783), _box("公会", 0.136, 0.877),
+)
+MAINQ_PX = dict(badges=((0.202, 0.417), (0.198, 0.564)), buttons=((0.889, 0.739, False),))
+# 知己知彼: 30/30 row lit; two grey rows, the bottom one with its progress off-screen.
+ZJZB = (
+    _box("任务", 0.062, 0.033), _box("养成奖励", 0.267, 0.200), _box("每周", 0.135, 0.241),
+    _box("任意英雄提升职阶30次", 0.308, 0.259), _box("领取", 0.889, 0.256), _box("30 /30", 0.413, 0.309),
+    _box("征途指引", 0.135, 0.342), _box("诺蒂丝好感度达到1级", 0.305, 0.420), _box("前往", 0.889, 0.416),
+    _box("主线", 0.136, 0.445), _box("萌新启航", 0.131, 0.520), _box("知己知彼", 0.130, 0.586),
+    _box("相伴旅程", 0.131, 0.652), _box("冒险团等级达到29级", 0.301, 0.744), _box("领取", 0.889, 0.739),
+    _box("传奇篇章I", 0.132, 0.783), _box("28/29", 0.410, 0.792), _box("公会", 0.136, 0.877),
+    _box("冒险团等级达到50级", 0.301, 0.906), _box("领取", 0.888, 0.898),
+)
+ZJZB_PX = dict(
+    badges=((0.934, 0.227), (0.202, 0.417), (0.198, 0.564)),
+    buttons=((0.889, 0.256, True), (0.889, 0.739, False), (0.888, 0.898, False)),
+)
+
+
+class MissionSubTabTest(unittest.TestCase):
+    def test_badged_sub_page_is_opened_and_only_lit_row_claimed(self) -> None:
+        m, report = _machine(claim_daily_weekly_missions=True)
+        m.decide(_obs(*LIVE_LOBBY))
+        self.assertEqual(m.decide(_px(_obs(*MAINQ), **MAINQ_PX)).target_label, "主线")
+        self.assertEqual(m.decide(_px(_obs(*MAINQ), **MAINQ_PX)).target_label, "知己知彼")
+        plan = m.decide(_px(_obs(*ZJZB), **ZJZB_PX))
+        self.assertEqual(plan.target_label, "领取")
+        self.assertAlmostEqual(_norm(plan)[1], 0.256, delta=0.01)
+        after = tuple(b for b in ZJZB if not (b.text == "领取" and b.norm_y < 0.3))
+        plan = m.decide(_px(_obs(*after), badges=((0.202, 0.417),), buttons=((0.889, 0.739, False), (0.888, 0.898, False))))
+        self.assertNotEqual(plan.target_label, "领取")  # grey rows are never clicked
+        self.assertIn("已领取「知己知彼」任务奖励", report.to_detailed_markdown())
+
+
+# 公会签到 after today's sign-in: four bingo line rewards wear the badge.
+GSIGN = (
+    _box("公会签到", 0.084, 0.033), _box("2条连线", 0.146, 0.130), _box("豪华奖励", 0.820, 0.136),
+    _box("3条连线", 0.145, 0.233), _box("4条连线", 0.146, 0.339), _box("5条连线", 0.146, 0.444),
+    _box("6条连线", 0.146, 0.548), _box("7条连线", 0.146, 0.653), _box("1条连线", 0.146, 0.758),
+    _box("签到完成", 0.853, 0.808), _box("签到记录", 0.820, 0.945),
+)
+BINGO_BADGES = ((0.273, 0.102), (0.273, 0.207), (0.273, 0.312), (0.273, 0.416))
+
+
+class GuildBingoTest(unittest.TestCase):
+    def test_badged_line_rewards_are_claimed_and_confirmed(self) -> None:
+        m, report = _machine(claim_guild_signin=True)
+        self.assertEqual(m.decide(_obs(*GUILD_MAIN)).target_label, "公会签到")
+        frame = _px(_obs(*GSIGN), badges=BINGO_BADGES)
+        plan = m.decide(frame)
+        self.assertEqual(plan.target_label, "连线奖励")
+        self.assertAlmostEqual(_norm(plan)[0], 0.244, delta=0.01)
+        self.assertAlmostEqual(_norm(plan)[1], 0.138, delta=0.01)
+        self.assertTrue(m.guard.verify_click(frame, plan).allowed)
+        m.decide(_obs(*REWARD_POPUP))
+        self.assertIn("已领取公会签到宾果连线奖励", report.to_detailed_markdown())
+        plan = m.decide(_px(_obs(*GSIGN), badges=BINGO_BADGES[1:]))
+        self.assertAlmostEqual(_norm(plan)[1], 0.243, delta=0.01)
+
+    def test_badge_that_stays_is_not_reported_as_claimed(self) -> None:
+        m, report = _machine(claim_guild_signin=True)
+        m.decide(_obs(*GUILD_MAIN))
+        m.decide(_px(_obs(*GSIGN), badges=BINGO_BADGES[:1]))
+        plan = m.decide(_px(_obs(*GSIGN), badges=BINGO_BADGES[:1]))  # nothing happened
+        self.assertIsNone(plan)  # never clicks the same badge twice; sign-in was the only phase
+        self.assertNotIn("宾果连线奖励", report.to_detailed_markdown())
+        self.assertIn("今日已签到", report.to_detailed_markdown())
+
+
+# 公会挖矿 with four finished digs and 0/8 personal digs left.
+GMINE = (
+    _box("公会挖矿", 0.082, 0.034), _box("个人", 0.491, 0.144), _box("团队", 0.792, 0.144),
+    _box("惊天动地", 0.530, 0.220), _box("已完成", 0.891, 0.220), _box("领取", 0.891, 0.298),
+    _box("锦上添花", 0.529, 0.392), _box("已完成", 0.890, 0.395), _box("领取", 0.890, 0.472),
+    _box("已完成", 0.890, 0.567), _box("领取", 0.890, 0.645), _box("纵横阁", 0.530, 0.741),
+    _box("已完成", 0.890, 0.741), _box("领取", 0.890, 0.819), _box("可执行个人数量：0/8", 0.170, 0.820),
+    _box("可执行团队数量：4/4", 0.171, 0.853), _box("100", 0.383, 0.952), _box("刷新", 0.441, 0.952),
+    _box("一键挖矿", 0.691, 0.952),
+)
+GMINE_BUTTONS = ((0.891, 0.298, True), (0.890, 0.472, True), (0.890, 0.645, True), (0.890, 0.819, True), (0.691, 0.952, False))
+
+
+class GuildMiningClaimTest(unittest.TestCase):
+    def test_finished_digs_are_claimed_not_reported_as_all_dispatched(self) -> None:
+        m, report = _machine(claim_guild_mining=True)
+        frame = _px(_obs(*GMINE), buttons=GMINE_BUTTONS)
+        plan = m.decide(frame)
+        self.assertEqual(plan.target_label, "领取")
+        self.assertAlmostEqual(_norm(plan)[1], 0.298, delta=0.01)
+        self.assertTrue(m.guard.verify_click(frame, plan).allowed)
+        self.assertNotIn("已全部派出", report.to_detailed_markdown())
+        # All four claimed: personal slots free again, 一键挖矿 lights up -> dispatch.
+        freed = tuple(b for b in GMINE if b.text not in ("领取", "已完成") and "可执行个人" not in b.text) + (
+            _box("可执行个人数量：4/8", 0.170, 0.820),
+        )
+        plan = m.decide(_px(_obs(*freed), buttons=((0.691, 0.952, True),)))
+        self.assertEqual(plan.target_label, "一键挖矿")
+        self.assertIn("已领取公会挖矿奖励", report.to_detailed_markdown())
+
+
+ARENA_PAGE = (
+    _box("竞技场", 0.071, 0.031), _box("每日排名奖励", 0.526, 0.119), _box("防守战报", 0.909, 0.134),
+    _box("积分", 0.200, 0.170), _box("1072", 0.274, 0.170), _box("挑战", 0.908, 0.330),
+    _box("今日可挑战次数", 0.511, 0.948), _box("0/5", 0.618, 0.950), _box("结算倒数", 0.796, 0.950),
+    _box("市集", 0.125, 0.969), _box("排行榜", 0.218, 0.969), _box("每日奖励", 0.311, 0.969),
+)
+ARENA_DAILY = (
+    _box("竞技场", 0.071, 0.031), _box("今日胜场：2", 0.232, 0.131), _box("今日连胜：0", 0.449, 0.131),
+    _box("获得1场胜场", 0.358, 0.237), _box("领取", 0.776, 0.237), _box("获得2场胜场", 0.358, 0.375),
+    _box("领取", 0.776, 0.375), _box("获得3场胜场", 0.358, 0.511), _box("领取", 0.777, 0.512),
+    _box("获得4场胜场", 0.358, 0.648), _box("领取", 0.777, 0.650),
+)
+
+
+def _daily(lit: tuple[bool, ...]):
+    ys = (0.237, 0.375, 0.512, 0.650)
+    return _px(_obs(*ARENA_DAILY), buttons=tuple((0.777, y, on) for y, on in zip(ys, lit)))
+
+
+class ArenaDailyRewardTest(unittest.TestCase):
+    def test_wins_rewards_are_claimed_before_leaving(self) -> None:
+        m, report = _arena(enable_pvp=True)
+        plan = m.decide(_px(_obs(*ARENA_PAGE), badges=((0.329, 0.860),)))
+        self.assertEqual(plan.target_label, "每日奖励")
+        self.assertAlmostEqual(_norm(plan)[1], 0.909, delta=0.01)
+        plan = m.decide(_daily((True, True, False, False)))
+        self.assertAlmostEqual(_norm(plan)[1], 0.237, delta=0.01)
+        plan = m.decide(_daily((False, True, False, False)))
+        self.assertAlmostEqual(_norm(plan)[1], 0.375, delta=0.01)
+        plan = m.decide(_daily((False, False, False, False)))
+        self.assertEqual(plan.target_label, "返回")
+        self.assertIn("已领取每日胜场奖励（面板上 2 档显示已领取）", report.to_detailed_markdown())
+        m.decide(_obs(*ARENA_PAGE))
+        self.assertIn("今日免费挑战次数已打完", report.to_detailed_markdown())
+
+    def test_no_badge_no_panel(self) -> None:
+        m, report = _arena(enable_pvp=True)
+        plan = m.decide(_obs(*ARENA_PAGE))
+        self.assertNotEqual(plan.target_label if plan else "", "每日奖励")
+
+
+# 竞技 hub between 失控炼成阵 seasons (live 2026-12-11 23:09).
+ARENA_HUB_CLOSED = (
+    _box("竞技", 0.061, 0.033), _box("失控炼成阵", 0.480, 0.219), _box("开启倒数：01:50:1", 0.630, 0.220),
+    _box("今日可挑战次数：0/5", 0.354, 0.389), _box("竞技场", 0.512, 0.394), _box("天命对决", 0.481, 0.569),
+    _box("今日可挑战次数：0/5", 0.638, 0.564), _box("荣耀之巅", 0.512, 0.742),
+)
+
+
+class ArenaClosedModeTest(unittest.TestCase):
+    def test_closed_yimo_is_skipped_at_once(self) -> None:
+        m, report = _arena(enable_yimo=True)
+        self.assertIsNone(m.decide(_obs(*ARENA_HUB_CLOSED)))
+        self.assertIn("本期未开放（距离开启还有 01:50:1）", report.to_detailed_markdown())
+
+
+# 任务 page with 征途指引 unfolded: its sub-pages push 主线 / 公会 off-screen.
+JOURNEY_UNFOLDED = (
+    _box("任务", 0.06, 0.03), _box("每日", 0.13, 0.12), _box("每周", 0.13, 0.20), _box("征途指引", 0.13, 0.30),
+    _box("征途指引I", 0.13, 0.38), _box("征途指引II", 0.13, 0.46), _box("征途指引III", 0.13, 0.54),
+    _box("征途指引IV", 0.13, 0.62), _box("征途指引V", 0.13, 0.70), _box("征途指引VI", 0.13, 0.78),
+)
+
+
+class MissionFoldTest(unittest.TestCase):
+    def test_hidden_tab_is_found_after_folding(self) -> None:
+        m, report = _machine(claim_daily_weekly_missions=True)
+        m.decide(_obs(*LIVE_LOBBY))
+        for _ in range(2):
+            m.decide(_obs(*JOURNEY_UNFOLDED))  # 每日, 每周
+        plan = m.decide(_obs(*JOURNEY_UNFOLDED))  # 征途指引 is the only visible tab left
+        self.assertEqual(plan.target_label, "征途指引")
+        plan = m.decide(_obs(*JOURNEY_UNFOLDED))  # 公会 / 主线 not visible: fold first
+        self.assertEqual(plan.target_label, "每日")
+        self.assertIn("再找", plan.reason)
+        from test_live_rewards import MISSION_TABS
+        self.assertEqual(m.decide(_obs(*MISSION_TABS)).target_label, "公会")
+
+
+class ClaimPixelDetectorTest(unittest.TestCase):
+    def _canvas(self) -> np.ndarray:
+        a = np.zeros((640, 1136, 3), np.uint8)
+        a[...] = (40, 50, 80)  # dark page background
+        return a
+
+    def test_lit_and_grey_buttons(self) -> None:
+        a = self._canvas()
+        a[150:180, 950:1060] = (240, 228, 150)  # bright yellow (measured 237,229,152)
+        a[450:480, 950:1060] = (150, 147, 97)  # olive grey (measured 151,147,97)
+        boxes = (_box("领取", 0.889, 0.258), _box("领取", 0.889, 0.727))
+        got = extract_claim_buttons(a, Rect(0, 0, 1136, 640), boxes)
+        self.assertEqual([lit for _, _, lit in got], [True, False])
+
+    def test_badge_disc_found_and_large_orange_area_ignored(self) -> None:
+        import cv2
+
+        a = self._canvas()
+        cv2.circle(a, (300, 200), 8, (240, 130, 100), -1)  # gift badge (~16 px)
+        a[400:480, 500:620] = (240, 130, 100)  # orange artwork, far too big
+        got = extract_reward_badges(a)
+        self.assertEqual(len(got), 1)
+        self.assertAlmostEqual(got[0][0], 300 / 1136, delta=0.005)
+        self.assertAlmostEqual(got[0][1], 200 / 640, delta=0.005)
+
+
+if __name__ == "__main__":
+    unittest.main()

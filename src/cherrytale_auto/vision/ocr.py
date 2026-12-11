@@ -13,6 +13,8 @@ from cherrytale_auto.domain.models import FrameObservation, OcrBox, Rect
 from cherrytale_auto.vision.frame_utils import (
     extract_activity_stage_rows,
     extract_welfare_tab_badges,
+    extract_claim_buttons,
+    extract_reward_badges,
     extract_battle_auto_toggle,
     compute_frame_hash,
     detect_game_viewport,
@@ -139,6 +141,8 @@ class OcrEngine:
         auto_toggle = extract_battle_auto_toggle(rgb, viewport, box_tuple)
         stage_rows = extract_activity_stage_rows(rgb, viewport, box_tuple)
         welfare_badges = extract_welfare_tab_badges(rgb, viewport, box_tuple)
+        claim_buttons = extract_claim_buttons(rgb, viewport, box_tuple)
+        reward_badges = extract_reward_badges(rgb)
 
         return FrameObservation(
             timestamp=ts,
@@ -157,6 +161,8 @@ class OcrEngine:
             battle_auto_brightness=auto_toggle[1] if auto_toggle else -1.0,
             activity_stage_rows=stage_rows,
             welfare_badges=welfare_badges,
+            claim_buttons=claim_buttons,
+            reward_badges=reward_badges,
         )
 
     @staticmethod

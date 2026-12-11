@@ -110,6 +110,21 @@ class FrameObservation:
     activity_stage_rows: tuple[ActivityStageRow, ...] = ()
     # 福利 page tabs whose top-right corner shows the orange "reward ready" badge.
     welfare_badges: tuple[str, ...] = ()
+    # Every 「领取」/「一键领取」/「一键挖矿」 OCR box as (norm_x, norm_y, lit): lit = bright yellow
+    # button (claimable), not lit = olive-grey (not claimable yet). Empty when pixels were not read.
+    claim_buttons: tuple[tuple[float, float, bool], ...] = ()
+    # Centres of the small orange "reward ready" gift badges anywhere on the canvas.
+    reward_badges: tuple[tuple[float, float], ...] = ()
+
+    def button_lit(self, box: OcrBox) -> bool:
+        """False only when the pixels say this claim button is greyed out (unknown counts as lit)."""
+        for x, y, lit in self.claim_buttons:
+            if abs(x - box.norm_x) < 0.01 and abs(y - box.norm_y) < 0.01:
+                return lit
+        return True
+
+    def badges_in(self, x1: float, y1: float, x2: float, y2: float) -> list[tuple[float, float]]:
+        return [(x, y) for x, y in self.reward_badges if x1 <= x <= x2 and y1 <= y <= y2]
 
     @classmethod
     def from_boxes(
@@ -131,6 +146,8 @@ class FrameObservation:
         battle_auto_brightness: float = -1.0,
         activity_stage_rows: tuple[ActivityStageRow, ...] = (),
         welfare_badges: tuple[str, ...] = (),
+        claim_buttons: tuple[tuple[float, float, bool], ...] = (),
+        reward_badges: tuple[tuple[float, float], ...] = (),
     ) -> FrameObservation:
         vp = viewport or Rect(0, 0, image_width, image_height)
         return cls(
@@ -150,6 +167,8 @@ class FrameObservation:
             battle_auto_brightness=battle_auto_brightness,
             activity_stage_rows=tuple(activity_stage_rows),
             welfare_badges=tuple(welfare_badges),
+            claim_buttons=tuple(claim_buttons),
+            reward_badges=tuple(reward_badges),
         )
 
 

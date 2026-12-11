@@ -55,6 +55,14 @@ class _ArenaModeJob:
     # Set when this sub-mode starts a fight; only then does a settlement screen count for it.
     battle_pending: bool = False
     battle_waits: int = 0
+    # 每日奖励 (wins-based) panel of 竞技场 / 天命对决: opened once, rows claimed, then closed.
+    daily_opened: bool = False
+    daily_closed: bool = False
+    daily_clicks: int = 0
+    daily_claimed: int = 0
+    daily_pending: tuple[float, float] | None = None
+    daily_dead: list[tuple[float, float]] = field(default_factory=list)
+    daily_tabs_seen: list[str] = field(default_factory=list)
 
 
 @dataclass
@@ -191,6 +199,96 @@ class ArenaStateMachine:
             )
         self._next_job()
         return self.decide(obs)
+
+    @staticmethod
+    def _daily_reward_entry(obs: FrameObservation) -> tuple[int, int] | None:
+        """Click point of the bottom-left 每日奖励 chest when it carries the orange badge.
+
+        Measured on 竞技场: label (0.311, 0.969), badge (0.329, 0.860), chest icon ~(0.311, 0.910).
+        """
+        label = find_box(obs, ("每日奖励",), roi=(0.0, 0.85, 0.6, 1.0), exact=True)
+        if label is None:
+            return None
+        badges = obs.badges_in(label.norm_x - 0.01, label.norm_y - 0.14, label.norm_x + 0.06, label.norm_y - 0.06)
+        if not badges:
+            return None
+        return obs.viewport.to_px(label.norm_x, label.norm_y - 0.06)
+
+    def _claim_daily_panel(self, job: _ArenaModeJob, obs: FrameObservation, state_enum: ScreenState) -> ActionPlan:
+        if job.daily_pending is not None:
+            px, py = job.daily_pending
+            job.daily_pending = None
+            still = any(
+                normalize_text(b.text) == "领取"
+                and abs(b.norm_x - px) < 0.02
+                and abs(b.norm_y - py) < 0.02
+                and obs.button_lit(b)
+                for b in obs.ocr_boxes
+            )
+            if still:
+                job.daily_dead.append((px, py))
+            else:
+                job.daily_claimed += 1
+        lit = [
+            b
+            for b in obs.ocr_boxes
+            if normalize_text(b.text) == "领取"
+            and b.norm_x >= 0.60
+            and 0.15 <= b.norm_y <= 0.95
+            and obs.button_lit(b)
+            and not any(abs(b.norm_x - x) < 0.02 and abs(b.norm_y - y) < 0.02 for x, y in job.daily_dead)
+        ]
+        if lit and job.daily_clicks < 12:
+            btn = min(lit, key=lambda b: b.norm_y)
+            job.daily_clicks += 1
+            job.daily_pending = (btn.norm_x, btn.norm_y)
+            return ActionPlan(
+                kind=ActionKind.CLICK,
+                state=state_enum,
+                reason=f"【{job.title}】每日奖励：领取亮着的一档",
+                target_px=btn.bbox.center,
+                target_label="领取",
+                matched_box=btn,
+                wait_sec=1.3,
+            )
+        # The panel's second tab (今日连胜) can hold rewards too: open it once when badged.
+        for name in ("今日胜场", "今日连胜"):
+            tab = find_box(obs, (name,), roi=(0.10, 0.08, 0.60, 0.20))
+            if tab is None or name in job.daily_tabs_seen:
+                continue
+            job.daily_tabs_seen.append(name)
+            near = obs.badges_in(tab.norm_x - 0.02, tab.norm_y - 0.06, tab.norm_x + 0.16, tab.norm_y)
+            if near and name != "今日胜场":
+                return ActionPlan(
+                    kind=ActionKind.CLICK,
+                    state=state_enum,
+                    reason=f"【{job.title}】每日奖励：「{name}」页有可领角标",
+                    target_px=tab.bbox.center,
+                    target_label=name,
+                    matched_box=tab,
+                    wait_sec=1.2,
+                )
+        if not job.daily_closed:
+            job.daily_closed = True
+            done_rows = sum(1 for b in obs.ocr_boxes if normalize_text(b.text) == "已领取" and b.norm_x >= 0.60)
+            if job.daily_claimed:
+                # One 领取 claims every ready tier at once (live: 1 click -> tiers 1 and 2).
+                self._rec(
+                    job,
+                    status="completed",
+                    action=f"「{job.title}」已领取每日胜场奖励（面板上 {max(done_rows, job.daily_claimed)} 档显示已领取）",
+                    reward=f"{job.title}每日胜场奖励",
+                )
+            else:
+                self._rec(job, status="partial", skip_reason=f"「{job.title}」每日奖励：点了领取但没确认领到")
+        return ActionPlan(
+            kind=ActionKind.CLICK,
+            state=state_enum,
+            reason=f"【{job.title}】每日奖励已领完，关闭面板",
+            target_px=obs.viewport.to_px(0.045, 0.056),
+            target_label="返回",
+            wait_sec=1.2,
+        )
 
     def _rec(self, job: _ArenaModeJob, **kwargs: str) -> None:
         job.reported = True
@@ -355,6 +453,16 @@ class ArenaStateMachine:
             if card is None:
                 self._rec(job, status="partial", skip_reason=f"「{job.title}」竞技页上没找到这个模式的入口")
                 return None
+            # Between seasons the card shows "开启倒数：01:50:10" instead of the attempts and does
+            # not open (live 2026-12-11 23:09: clicked 20 times until the watchdog skipped it).
+            closed = next(
+                (b for b in obs.ocr_boxes if "开启倒数" in b.text and abs(b.norm_y - card.norm_y) < 0.04),
+                None,
+            )
+            if closed is not None:
+                left = closed.text.split("倒数", 1)[-1].lstrip(":：").replace("：", ":")
+                self._rec(job, status="skipped", skip_reason=f"「{job.title}」本期未开放（距离开启还有 {left}），已跳过")
+                return None
             job.route_idx = 2
             job.entry_wait = 0
             return ActionPlan(
@@ -489,6 +597,10 @@ class ArenaStateMachine:
                 wait_sec=1.0,
             )
 
+        # The wins-based 每日奖励 panel is open: claim its lit rows, then close it.
+        if "今日胜场" in joined or "今日连胜" in joined:
+            return self._claim_daily_panel(job, obs, state_enum)
+
         # Check remaining free attempts (`0/5` or `"本日竞技次数已达上限"`) -> NEVER buy tickets!
         rem = extract_remaining_attempts(obs)
         if (
@@ -497,6 +609,19 @@ class ArenaStateMachine:
             or "挑战次数不足" in joined
             or "次数已用尽" in joined
         ):
+            # Before leaving: the bottom-left 每日奖励 chest wears the orange badge when a wins
+            # milestone is ready (live 2026-12-11: 1-win and 2-win rewards left unclaimed).
+            entry = self._daily_reward_entry(obs)
+            if entry is not None and not job.daily_opened:
+                job.daily_opened = True
+                return ActionPlan(
+                    kind=ActionKind.CLICK,
+                    state=state_enum,
+                    reason=f"【{job.title}】「每日奖励」有可领角标，打开领取胜场奖励",
+                    target_px=entry,
+                    target_label="每日奖励",
+                    wait_sec=1.4,
+                )
             if job.fights_done == 0:
                 self._rec(
                     job,
