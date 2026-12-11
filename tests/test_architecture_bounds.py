@@ -87,7 +87,17 @@ class TestArchitectureBounds(unittest.TestCase):
                             imp == bad or imp.startswith(bad + "."),
                             msg=f"Architecture violation: {py_file.name} in '{layer}' imports '{imp}'",
                         )
-        self.assertGreaterEqual(checked_files, 10)
+        self.assertGreaterEqual(checked_files, 15)
+
+    def test_ui_module_line_ceiling(self) -> None:
+        ui_dir = SRC_ROOT / "ui"
+        for py_file in sorted(ui_dir.glob("*.py")):
+            line_count = len(py_file.read_text(encoding="utf-8").splitlines())
+            self.assertLessEqual(
+                line_count,
+                600,
+                msg=f"UI module {py_file.name} exceeds 600-line ceiling ({line_count} lines)",
+            )
 
 
 if __name__ == "__main__":

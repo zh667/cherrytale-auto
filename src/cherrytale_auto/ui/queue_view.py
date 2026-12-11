@@ -4,6 +4,7 @@ import tkinter as tk
 from tkinter import ttk
 from typing import Any, Literal
 
+from cherrytale_auto.ui.daily_task_panels import DailyTaskSettingsState
 from cherrytale_auto.ui.theme import (
     BG_ELEVATED,
     BG_INPUT,
@@ -47,8 +48,15 @@ class TaskQueueViewMixin:
     _active_gear: str
     _sub_tab: Literal["basic", "advanced"]
     _candidates: list[Any]
+    daily_ui: DailyTaskSettingsState
     var_enable_wakeup: tk.BooleanVar
+    var_task_banquet_idle: tk.BooleanVar
+    var_task_material: tk.BooleanVar
+    var_task_relic: tk.BooleanVar
+    var_task_arena: tk.BooleanVar
     var_task_crusade: tk.BooleanVar
+    var_task_universal: tk.BooleanVar
+    var_task_awards: tk.BooleanVar
     var_claim_chests: tk.BooleanVar
     var_guard_locked: tk.BooleanVar
     var_window_choice: tk.StringVar
@@ -75,6 +83,9 @@ class TaskQueueViewMixin:
     def _rerender_logs(self) -> None: ...
     def _open_logs_dir(self) -> None: ...
     def _clear_logs(self) -> None: ...
+    def _test_windows_toast(self) -> None: ...
+    def _show_last_report_dialog(self) -> None: ...
+    def _get_universal_queue_items(self) -> list[Any]: ...
 
     def _build_queue_tab(self, parent: tk.Frame) -> None:
         self._build_left_queue_col(parent)
@@ -159,7 +170,13 @@ class TaskQueueViewMixin:
     def _task_meta(self, key: str) -> tuple[str, tk.BooleanVar, bool]:
         mapping: dict[str, tuple[str, tk.BooleanVar, bool]] = {
             "wakeup": ("开始唤醒", self.var_enable_wakeup, False),
+            "banquet_idle": ("体力与挂机补给", self.var_task_banquet_idle, False),
+            "material": ("素材关卡日常", self.var_task_material, False),
+            "relic": ("降临 · 遗迹日常", self.var_task_relic, False),
+            "arena": ("竞技日常", self.var_task_arena, False),
             "crusade": ("主线讨伐", self.var_task_crusade, False),
+            "universal_stages": ("总关卡刷取清单", self.var_task_universal, False),
+            "awards": ("奖励一键领取", self.var_task_awards, False),
             "chests": ("章节星数宝箱", self.var_claim_chests, False),
             "guard": ("异常与消费守护", self.var_guard_locked, True),
         }
@@ -186,7 +203,7 @@ class TaskQueueViewMixin:
                 highlightthickness=1,
                 highlightbackground=border_c,
             )
-            row.pack(fill="x", pady=3)
+            row.pack(fill="x", pady=2)
 
             cb = tk.Checkbutton(
                 row,
@@ -204,7 +221,7 @@ class TaskQueueViewMixin:
                 bd=0,
                 cursor="hand2",
             )
-            cb.pack(side="left", fill="x", expand=True, padx=6, pady=6)
+            cb.pack(side="left", fill="x", expand=True, padx=6, pady=3)
 
             gear_btn = make_flat_button(
                 row,
@@ -212,19 +229,21 @@ class TaskQueueViewMixin:
                 lambda k=key: self.select_task_gear(k),
                 bg=MAA_BLUE if is_editing else BG_ELEVATED,
                 active_bg=MAA_BLUE_HOVER,
-                padx=8,
-                pady=3,
+                padx=7,
+                pady=2,
             )
-            gear_btn.pack(side="right", padx=6, pady=4)
+            gear_btn.pack(side="right", padx=5, pady=2)
 
         if hasattr(self, "_btn_post_gear"):
             post_sel = self._active_gear == "post"
             self._btn_post_gear.configure(bg=MAA_BLUE if post_sel else BG_ELEVATED)
 
     def _set_all_tasks(self, enabled: bool) -> None:
-        self.var_enable_wakeup.set(enabled)
-        self.var_task_crusade.set(enabled)
-        self.var_claim_chests.set(enabled)
+        for k in self._task_order:
+            if k == "guard":
+                continue
+            _, var, _ = self._task_meta(k)
+            var.set(enabled)
 
     def _move_active_task(self, delta: int) -> None:
         if self._active_gear not in self._task_order:
@@ -308,15 +327,37 @@ class TaskQueueViewMixin:
 
         titles = {
             "wakeup": "开始唤醒 — 常规设置",
+            "banquet_idle": "体力与挂机补给 — 宴席/草人/船舱",
+            "material": "素材关卡日常 — 类型与次数",
+            "relic": "降临 · 遗迹日常 — 属性与扫荡",
+            "arena": "竞技日常 — 炼成阵 / 竞技场 / 天命对决",
             "crusade": "主线讨伐 — 常规设置",
+            "universal_stages": "总关卡刷取清单 — 已选任务",
+            "awards": "奖励一键领取 — 任务/邮件/福利/公会",
             "chests": "章节星数宝箱 — 常规设置",
             "guard": "异常与消费守护 — 规则详情",
-            "post": "完成后动作 — 设置",
+            "post": "完成后动作与 Windows 通知",
         }
         self._gear_title.configure(text=titles.get(key, "任务设置"))
 
         if key == "crusade":
             self._populate_crusade_gear(self._gear_body)
+        elif key == "banquet_idle":
+            self.daily_ui.render_banquet_idle(self._gear_body)
+        elif key == "material":
+            self.daily_ui.render_material(self._gear_body)
+        elif key == "relic":
+            self.daily_ui.render_relic(self._gear_body)
+        elif key == "arena":
+            self.daily_ui.render_arena(self._gear_body)
+        elif key == "universal_stages":
+            self.daily_ui.render_universal_summary(
+                self._gear_body,
+                self._get_universal_queue_items(),
+                lambda: self.switch_tab("selector"),
+            )
+        elif key == "awards":
+            self.daily_ui.render_awards(self._gear_body)
         elif key == "wakeup":
             self._populate_simple_desc(
                 self._gear_body,
@@ -356,15 +397,11 @@ class TaskQueueViewMixin:
                 width=22,
                 on_change=lambda _e: self._sync_post_summary(),
             )
-            tk.Label(
+            self.daily_ui.render_notification_extras(
                 self._gear_body,
-                text="注：「安全返回游戏主页」也会经过钻石护栏复核，且若因安全拦截停机则保留原现场不返回。",
-                bg=BG_PANEL,
-                fg=FG_MUTED,
-                font=(FONT_FAMILY, 8),
-                justify="left",
-                wraplength=320,
-            ).pack(anchor="w", padx=12, pady=8)
+                self._test_windows_toast,
+                self._show_last_report_dialog,
+            )
 
     def _populate_simple_desc(
         self, host: tk.Frame, var: tk.BooleanVar, cb_label: str, desc: str
@@ -383,41 +420,15 @@ class TaskQueueViewMixin:
         ).pack(anchor="w", padx=12, pady=4)
 
     def _populate_crusade_gear(self, host: tk.Frame) -> None:
-        make_labeled_combo(
-            host,
-            "讨伐部数：",
-            self.var_crusade_part,
-            ["auto (自动：优先第一部)", "part1 (只推第一部)", "part2 (只推第二部)"],
-            width=22,
+        combos = (
+            ("讨伐部数：", self.var_crusade_part, ["auto (自动：优先第一部)", "part1 (只推第一部)", "part2 (只推第二部)"]),
+            ("推图起点：", self.var_sweep_mode, ["normal (推进当前/最新主线)", "sweep (从头查漏补星 1-1起)"]),
+            ("过关策略：", self.var_clear_strategy, ["three_star (三星优先)", "push_only (推图优先：过关就行)"]),
+            ("未满三星：", self.var_incomplete_action, ["pause (直接暂停，推荐)", "skip_next (本轮跳过找下一关)"]),
+            ("推图阵容：", self.var_team_build_mode, ["auto_power (一键组队：战力优先)", "player_custom (玩家自选固定阵容)"]),
         )
-        make_labeled_combo(
-            host,
-            "推图起点：",
-            self.var_sweep_mode,
-            ["normal (推进当前/最新主线)", "sweep (从头查漏补星 1-1起)"],
-            width=22,
-        )
-        make_labeled_combo(
-            host,
-            "过关策略：",
-            self.var_clear_strategy,
-            ["three_star (三星优先)", "push_only (推图优先：过关就行)"],
-            width=22,
-        )
-        make_labeled_combo(
-            host,
-            "未满三星：",
-            self.var_incomplete_action,
-            ["pause (直接暂停，推荐)", "skip_next (本轮跳过找下一关)"],
-            width=22,
-        )
-        make_labeled_combo(
-            host,
-            "推图阵容：",
-            self.var_team_build_mode,
-            ["auto_power (一键组队：战力优先)", "player_custom (玩家自选固定阵容)"],
-            width=22,
-        )
+        for lbl, var, opts in combos:
+            make_labeled_combo(host, lbl, var, opts, width=22)
 
         entry_kw: dict[str, Any] = {
             "bg": BG_INPUT,
@@ -430,39 +441,26 @@ class TaskQueueViewMixin:
         }
         t_row = tk.Frame(host, bg=BG_PANEL)
         t_row.pack(fill="x", padx=12, pady=3)
-        tk.Label(t_row, text="目标章节/区间：", bg=BG_PANEL, fg=FG_SUB, font=(FONT_FAMILY, 9)).pack(
-            side="left"
-        )
-        make_flat_button(t_row, "从列表选", lambda: self.switch_tab("catalog"), padx=8, pady=2).pack(
-            side="right", padx=(4, 0)
-        )
+        tk.Label(t_row, text="目标章节/区间：", bg=BG_PANEL, fg=FG_SUB, font=(FONT_FAMILY, 9)).pack(side="left")
+        make_flat_button(t_row, "从列表选", lambda: self.switch_tab("catalog"), padx=8, pady=2).pack(side="right", padx=(4, 0))
         tk.Entry(t_row, textvariable=self.var_target_area, width=13, **entry_kw).pack(side="right")
 
         num_row = tk.Frame(host, bg=BG_PANEL)
         num_row.pack(fill="x", padx=12, pady=3)
-        tk.Label(num_row, text="最多通关(0=不限):", bg=BG_PANEL, fg=FG_SUB, font=(FONT_FAMILY, 9)).pack(
-            side="left"
-        )
-        tk.Entry(num_row, textvariable=self.var_max_stages, width=5, **entry_kw).pack(
-            side="left", padx=(4, 12)
-        )
-        tk.Label(num_row, text="连败停机:", bg=BG_PANEL, fg=FG_SUB, font=(FONT_FAMILY, 9)).pack(
-            side="left"
-        )
-        tk.Entry(num_row, textvariable=self.var_max_defeats, width=4, **entry_kw).pack(
-            side="left", padx=(4, 0)
-        )
+        tk.Label(num_row, text="最多通关(0=不限):", bg=BG_PANEL, fg=FG_SUB, font=(FONT_FAMILY, 9)).pack(side="left")
+        tk.Entry(num_row, textvariable=self.var_max_stages, width=5, **entry_kw).pack(side="left", padx=(4, 12))
+        tk.Label(num_row, text="连败停机:", bg=BG_PANEL, fg=FG_SUB, font=(FONT_FAMILY, 9)).pack(side="left")
+        tk.Entry(num_row, textvariable=self.var_max_defeats, width=4, **entry_kw).pack(side="left", padx=(4, 0))
 
         tk.Frame(host, bg=BORDER, height=1).pack(fill="x", padx=12, pady=6)
         for text, var in (
             ("按三星条件自动检查/补齐队伍特定属性", self.var_auto_adjust_team),
             ("跳过已满三星关卡（不重复刷）", self.var_skip_three_star),
+            ("自动领取章节右下角星数宝箱（6★/12★/18★）", self.var_claim_chests),
             ("自动跳过主线对话剧情", self.var_skip_story),
             ("自动点击跳过战斗演出", self.var_skip_battle_anim),
         ):
-            ttk.Checkbutton(host, text=text, variable=var, style="Dark.TCheckbutton").pack(
-                anchor="w", padx=12, pady=1
-            )
+            ttk.Checkbutton(host, text=text, variable=var, style="Dark.TCheckbutton").pack(anchor="w", padx=12, pady=1)
 
     def _populate_advanced_gear(self, host: tk.Frame) -> None:
         row = tk.Frame(host, bg=BG_PANEL)
@@ -540,6 +538,9 @@ class TaskQueueViewMixin:
             style="Dark.TCheckbutton",
         ).pack(side="left", padx=10)
         make_flat_button(l_hdr, "日志目录", self._open_logs_dir, padx=8, pady=2).pack(
+            side="right", padx=(4, 0)
+        )
+        make_flat_button(l_hdr, "上次战报", self._show_last_report_dialog, padx=8, pady=2).pack(
             side="right", padx=(4, 0)
         )
         make_flat_button(l_hdr, "清空", self._clear_logs, padx=8, pady=2).pack(side="right")

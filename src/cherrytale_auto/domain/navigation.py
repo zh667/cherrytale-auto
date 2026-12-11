@@ -1,0 +1,307 @@
+from __future__ import annotations
+
+import re
+
+from .models import ActionKind, ActionPlan, FrameObservation, OcrBox, ScreenState
+from .safety import DiamondSafetyGuard, normalize_text
+
+_LOBBY_KEYWORDS = (
+    "冒险",
+    "竞技",
+    "公会",
+    "任务",
+    "信箱",
+    "福利",
+    "好友",
+    "英雄",
+    "背包",
+    "锻炼",
+    "总战力",
+    "在线奖励",
+    "传送门",
+)
+
+_REWARD_POPUP_CUES = (
+    "恭喜获得",
+    "达成成就",
+    "奖励已送至信箱",
+    "请点击任一处",
+    "请点任意处",
+    "点击任一处",
+    "点选任一处",
+    "点击任意处",
+    "congratulations",
+    "congrat",
+    "ulations",
+    "获得奖励",
+    "签到成功",
+    "已签到完毕",
+    "扫荡完成",
+)
+
+_SUBPAGE_HEADERS = (
+    "讨伐",
+    "素材关卡",
+    "挑战关卡",
+    "降临",
+    "辉煌航迹",
+    "记忆档案馆",
+    "黑森林净化",
+    "竞技场",
+    "天命对决",
+    "失控炼成阵",
+    "荣耀之巅",
+    "公会",
+    "任务",
+    "信箱",
+    "好友",
+    "锻炼",
+    "福利",
+    "宴席",
+)
+
+_COUNT_FRACTION_RE = re.compile(r"(\d{1,3})\s*/\s*(\d{1,3})")
+_POWER_LABELED_RE = re.compile(r"(?:攻队战力|防守战力|队伍总战斗力|总战力|战力)\s*[:：]?\s*([0-9][0-9,\s]{1,11})")
+_PURE_POWER_INT_RE = re.compile(r"^[1-9][0-9,]{2,10}$")
+
+
+def screen_joined_norm(obs: FrameObservation) -> str:
+    return " ".join(normalize_text(b.text) for b in obs.ocr_boxes if b.text)
+
+
+def find_box(
+    obs: FrameObservation,
+    keywords: tuple[str, ...] | list[str],
+    *,
+    roi: tuple[float, float, float, float] | None = None,
+    exact: bool = False,
+) -> OcrBox | None:
+    """Find highest-priority OCR box matching `keywords` inside optional normalized ROI."""
+    norm_kws = [normalize_text(k) for k in keywords if normalize_text(k)]
+    if not norm_kws:
+        return None
+    for kw in norm_kws:
+        best: OcrBox | None = None
+        for b in obs.ocr_boxes:
+            if roi is not None:
+                x1, y1, x2, y2 = roi
+                if not (x1 <= b.norm_x <= x2 and y1 <= b.norm_y <= y2):
+                    continue
+            bn = normalize_text(b.text)
+            if not bn:
+                continue
+            matched = (bn == kw) if exact else (kw in bn)
+            if matched and (best is None or b.confidence > best.confidence):
+                best = b
+        if best is not None:
+            return best
+    return None
+
+
+def find_all_boxes(
+    obs: FrameObservation,
+    keywords: tuple[str, ...] | list[str],
+    *,
+    roi: tuple[float, float, float, float] | None = None,
+) -> list[OcrBox]:
+    norm_kws = [normalize_text(k) for k in keywords if normalize_text(k)]
+    matches: list[OcrBox] = []
+    for b in obs.ocr_boxes:
+        if roi is not None:
+            x1, y1, x2, y2 = roi
+            if not (x1 <= b.norm_x <= x2 and y1 <= b.norm_y <= y2):
+                continue
+        bn = normalize_text(b.text)
+        if bn and any(kw in bn for kw in norm_kws):
+            matches.append(b)
+    return matches
+
+
+def is_on_main_lobby(obs: FrameObservation) -> bool:
+    """Return True when currently on `Home_UIView` main lobby (not inside a sub-system or battle)."""
+    top_left_boxes = [b for b in obs.ocr_boxes if b.norm_x <= 0.26 and b.norm_y <= 0.12]
+    for b in top_left_boxes:
+        bn = normalize_text(b.text)
+        if any(bn == normalize_text(h) or bn.endswith(normalize_text(h)) for h in _SUBPAGE_HEADERS):
+            return False
+
+    joined = screen_joined_norm(obs)
+    if any(cue in joined for cue in ("战斗准备", "战斗开始", "一键组队", "自动战斗中", "获得经验")):
+        return False
+
+    adv = find_box(obs, ("冒险",), roi=(0.65, 0.65, 1.0, 1.0))
+    hits = sum(1 for kw in _LOBBY_KEYWORDS if normalize_text(kw) in joined)
+    return (adv is not None and hits >= 2) or hits >= 4
+
+
+def try_dismiss_reward_or_popup(
+    obs: FrameObservation,
+    guard: DiamondSafetyGuard,
+    *,
+    state: ScreenState = ScreenState.REWARD_OR_CONTINUE,
+) -> ActionPlan | None:
+    """Safely dismiss reward splash / '请点击任一处' / non-spend confirmation dialogs."""
+    joined = screen_joined_norm(obs)
+    if any(normalize_text(cue) in joined for cue in _REWARD_POPUP_CUES):
+        # First check explicit safe close / confirm button if zero spend terms exist on screen
+        close_box = find_box(obs, ("点选关闭", "关闭", "离开", "继续"), roi=(0.15, 0.45, 0.85, 0.96))
+        if close_box is not None:
+            return ActionPlan(
+                kind=ActionKind.CLICK,
+                state=state,
+                reason=f"检测到奖励或完成提示弹窗，点击「{close_box.text}」收起",
+                target_px=close_box.bbox.center,
+                target_label=close_box.text,
+                matched_box=close_box,
+                wait_sec=1.0,
+            )
+        if not guard.screen_has_any_spend_keyword(obs):
+            ok_box = find_box(obs, ("确定", "确认", "OK"), roi=(0.25, 0.50, 0.75, 0.92), exact=True)
+            if ok_box is not None:
+                return ActionPlan(
+                    kind=ActionKind.CLICK,
+                    state=state,
+                    reason="检测到无消费字样的结果提示框，点击确认收起",
+                    target_px=ok_box.bbox.center,
+                    target_label=ok_box.text,
+                    matched_box=ok_box,
+                    wait_sec=1.0,
+                )
+        # Tap safe lower-center blank collider `(0.50, 0.88)` verified in Unity prefab `[0.09..0.91]`
+        return ActionPlan(
+            kind=ActionKind.CLICK,
+            state=state,
+            reason="检测到全屏获得奖励/完成提示，点击安全空白区域收起",
+            target_px=obs.viewport.to_px(0.50, 0.88),
+            target_label="点击空白处收起奖励",
+            wait_sec=1.0,
+        )
+    return None
+
+
+def navigate_back_to_lobby(
+    obs: FrameObservation,
+    guard: DiamondSafetyGuard,
+    *,
+    purpose_zh: str,
+    step_count: int = 0,
+) -> ActionPlan:
+    """Universal back-to-Home navigator from any game subpage."""
+    popup = try_dismiss_reward_or_popup(obs, guard)
+    if popup is not None:
+        return popup
+
+    close_btn = find_box(obs, ("点选关闭", "关闭", "取消"), roi=(0.10, 0.08, 0.95, 0.95), exact=True)
+    if close_btn is not None:
+        return ActionPlan(
+            kind=ActionKind.CLICK,
+            state=ScreenState.LOBBY_NAV,
+            reason=f"准备{purpose_zh}：先关闭当前子窗口「{close_btn.text}」",
+            target_px=close_btn.bbox.center,
+            target_label=close_btn.text,
+            matched_box=close_btn,
+            allow_on_promo_dismiss=True,
+            wait_sec=1.0,
+        )
+
+    # Alternate between top-right Home button `(0.955, 0.056)` and top-left Back arrow `(0.045, 0.056)`
+    if step_count % 2 == 0:
+        return ActionPlan(
+            kind=ActionKind.CLICK,
+            state=ScreenState.LOBBY_NAV,
+            reason=f"准备{purpose_zh}：点击右上角主页图标返回游戏大厅",
+            target_px=obs.viewport.to_px(0.955, 0.056),
+            target_label="返回主页",
+            wait_sec=1.2,
+        )
+    return ActionPlan(
+        kind=ActionKind.CLICK,
+        state=ScreenState.LOBBY_NAV,
+        reason=f"准备{purpose_zh}：点击左上角返回箭头退回上一层",
+        target_px=obs.viewport.to_px(0.045, 0.056),
+        target_label="返回",
+        wait_sec=1.2,
+    )
+
+
+def extract_remaining_attempts(
+    obs: FrameObservation,
+    *,
+    context_keywords: tuple[str, ...] = ("次数", "剩余", "免费", "挑战"),
+    roi: tuple[float, float, float, float] | None = None,
+) -> tuple[int, int] | None:
+    """Parse `(remaining, total)` attempts (e.g. `5/10` or `(0/5)免费次数`), avoiding top stamina bar."""
+    candidates: list[tuple[int, int, int]] = []
+    for b in obs.ocr_boxes:
+        # Exclude top currency/stamina bar `60/85+` at y < 0.10
+        if b.norm_y < 0.10 and 0.25 <= b.norm_x <= 0.82:
+            continue
+        if roi is not None:
+            x1, y1, x2, y2 = roi
+            if not (x1 <= b.norm_x <= x2 and y1 <= b.norm_y <= y2):
+                continue
+        m = _COUNT_FRACTION_RE.search(b.text)
+        if not m:
+            continue
+        rem, cap = int(m.group(1)), int(m.group(2))
+        if cap <= 0 or cap > 50 or rem > cap:
+            continue
+        bn = normalize_text(b.text)
+        has_kw = 1 if any(normalize_text(k) in bn for k in context_keywords) else 0
+        candidates.append((has_kw, cap, rem))
+
+    if not candidates:
+        return None
+    candidates.sort(key=lambda item: (-item[0], item[1]))
+    _, best_cap, best_rem = candidates[0]
+    return best_rem, best_cap
+
+
+def parse_player_and_opponent_powers(
+    obs: FrameObservation,
+) -> tuple[int | None, list[tuple[int, OcrBox]]]:
+    """Extract `(player_power, [(opponent_power, box), ...])` for BAAS-style Arena/WuDou weak-picking.
+
+    Player power appears on the left/top summary (`攻队战力` / `总战力` / `战力`, norm_x < 0.42 or norm_y < 0.24),
+    while candidate opponents appear in the right/center list (`norm_x >= 0.40`, `0.18 <= norm_y <= 0.90`).
+    """
+    player_power: int | None = None
+    opponents: list[tuple[int, OcrBox]] = []
+
+    for i, b in enumerate(obs.ocr_boxes):
+        # Skip top currency bar (gold/diamonds)
+        if b.norm_y < 0.10:
+            continue
+        raw = b.text.strip().translate(str.maketrans({"戰": "战", "總": "总", "隊": "队"}))
+        val: int | None = None
+        m_lbl = _POWER_LABELED_RE.search(raw)
+        if m_lbl:
+            digits = re.sub(r"\D", "", m_lbl.group(1))
+            if len(digits) >= 3:
+                val = int(digits)
+        else:
+            compact = raw.replace(" ", "")
+            if _PURE_POWER_INT_RE.match(compact):
+                # Check if adjacent left box says "战力"
+                near_power_label = any(
+                    "战力" in normalize_text(other.text)
+                    and abs(other.norm_y - b.norm_y) <= 0.05
+                    and 0 <= (b.norm_x - other.norm_x) <= 0.22
+                    for j, other in enumerate(obs.ocr_boxes)
+                    if j != i
+                )
+                if near_power_label:
+                    val = int(compact.replace(",", ""))
+
+        if val is None or val < 100:
+            continue
+
+        is_self_zone = b.norm_x < 0.38 or (b.norm_y < 0.22 and b.norm_x < 0.55)
+        if "攻队战力" in raw or "总战力" in raw or is_self_zone:
+            if player_power is None or "攻队战力" in raw:
+                player_power = val
+        elif b.norm_x >= 0.38 and 0.16 <= b.norm_y <= 0.92:
+            opponents.append((val, b))
+
+    opponents.sort(key=lambda item: item[1].norm_y)
+    return player_power, opponents

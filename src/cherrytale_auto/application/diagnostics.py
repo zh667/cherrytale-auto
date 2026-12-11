@@ -57,6 +57,7 @@ def create_live_runner(
         on_log=on_log,
         on_state=on_state,
         on_preview=on_preview,
+        dispatch_os_toast=True,
     )
     return runner, storage
 

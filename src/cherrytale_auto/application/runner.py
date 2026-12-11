@@ -8,7 +8,13 @@ from typing import Literal, Protocol
 from PIL import Image
 
 from cherrytale_auto.adapters.storage import RunStorage
+from cherrytale_auto.adapters.windows_notifier import (
+    NotificationSendResult,
+    save_markdown_report,
+    send_windows_toast,
+)
 from cherrytale_auto.domain.config_loader import CrusadeRules
+from cherrytale_auto.domain.daily_models import TASK_TITLES_ZH
 from cherrytale_auto.domain.models import (
     ActionKind,
     ActionPlan,
@@ -17,7 +23,7 @@ from cherrytale_auto.domain.models import (
     RunStats,
     StopReason,
 )
-from cherrytale_auto.domain.state_machine import CrusadeStateMachine
+from cherrytale_auto.domain.suite_coordinator import DailySuiteStateMachine
 from cherrytale_auto.vision.frame_utils import is_mostly_black, render_debug_overlay
 
 
@@ -61,6 +67,7 @@ class CrusadeRunner:
         on_state: StateCallback | None = None,
         on_preview: PreviewCallback | None = None,
         clock: Callable[[], float] = time.time,
+        dispatch_os_toast: bool = False,
     ) -> None:
         self._window = window
         self._ocr = ocr
@@ -71,7 +78,8 @@ class CrusadeRunner:
         self._on_state = on_state
         self._on_preview = on_preview
         self._clock = clock
-        self._machine = CrusadeStateMachine(rules, config)
+        self._dispatch_os_toast = dispatch_os_toast
+        self._machine = DailySuiteStateMachine(rules, config)
         self._stop_event = threading.Event()
         self._started_at: float | None = None
         self._prev_frame_hash: str = ""
@@ -327,7 +335,12 @@ class CrusadeRunner:
             "return_home": "安全返回主页",
             "beep": "系统提示音通知",
         }.get(self._config.post_action, self._config.post_action)
-        self._emit_log("SUMMARY", "========== 开始主线讨伐任务 ==========")
+        active_tasks = self._config.daily.ordered_active_tasks()
+        if set(active_tasks) <= {"wakeup", "crusade"}:
+            self._emit_log("SUMMARY", "========== 开始主线讨伐任务 ==========")
+        else:
+            queue_zh = " → ".join(TASK_TITLES_ZH.get(k, k) for k in active_tasks)
+            self._emit_log("SUMMARY", f"========== 开始自动化队列：{queue_zh} ==========")
         self._emit_log("INFO", f"运行模式：{mode_zh}")
         part_zh = {
             "auto": "自动选部（优先第一部，100%后推第二部）",
@@ -392,21 +405,74 @@ class CrusadeRunner:
         self._execute_post_action()
 
         elapsed = max(self._clock() - (self._started_at or self._clock()), 0.0)
-        self._emit_log("SUMMARY", "========== 本次讨伐任务战报 ==========")
+        self._finalize_and_notify_report(elapsed)
+        summary_hdr = (
+            "========== 本次讨伐任务战报 =========="
+            if set(active_tasks) <= {"wakeup", "crusade"}
+            else "========== 本次自动化任务战报 =========="
+        )
+        self._emit_log("SUMMARY", summary_hdr)
         self._emit_log(
             "SUMMARY",
             (
                 f"结束原因：{self.stats.stop_reason.zh_label}\n"
                 f"  · 总耗时：{elapsed:.1f} 秒（共检测 {self.stats.ticks} 轮画面）\n"
-                f"  · 本次通关：{self.stats.stages_cleared} 关 | 跳过满三星：{self.stats.skipped_three_star_stages} 关 | "
-                f"自动换阵：{self.stats.team_swaps} 次 | 领取章节宝箱：{self.stats.star_chests_claimed} 次\n"
+                f"  · 本次通关：{self.stats.stages_cleared} 关 | 扫荡完成：{self.stats.sweeps_completed} 次 | "
+                f"跳过满三星：{self.stats.skipped_three_star_stages} 关 | 自动换阵：{self.stats.team_swaps} 次 | "
+                f"领取章节宝箱：{self.stats.star_chests_claimed} 次\n"
                 f"  · 战败次数：{self.stats.total_defeats} 次 | 断线重连：{self.stats.reconnect_attempts} 次\n"
                 f"  · 执行点击：{self.stats.clicks_executed} 次（只读演练模拟：{self.stats.clicks_dry_run} 次）| 安全护栏拦截：{self.stats.safety_blocks} 次"
             ),
         )
+        if self.stats.report.report_path:
+            self._emit_log("SUMMARY", f"  · 详细战报文件：{self.stats.report.report_path}")
         if self._storage is not None:
             self._emit_log("SUMMARY", f"  · 日志文件：{self._storage.text_log_path}")
         return self.stats
+
+    def _finalize_and_notify_report(self, elapsed: float) -> None:
+        rep = self.stats.report
+        rep.elapsed_sec = elapsed
+        rep.dry_run = self._config.dry_run
+        rep.stop_reason_zh = self.stats.stop_reason.zh_label
+        rep.is_alert = self.stats.stop_reason in (
+            StopReason.DIAMOND_GUARD,
+            StopReason.THREE_STAR_INCOMPLETE,
+            StopReason.DEFEAT_LIMIT,
+            StopReason.WEBGL_CRASH,
+            StopReason.WINDOW_LOST,
+        )
+        if self.stats.stop_reason in (
+            StopReason.ALL_TASKS_DONE,
+            StopReason.MAX_STAGES_REACHED,
+            StopReason.TARGET_STAGE_REACHED,
+        ):
+            rep.headline_status = "任务已完成"
+        elif self.stats.stop_reason == StopReason.STAMINA_EXHAUSTED:
+            rep.headline_status = "体力耗尽安全收尾"
+        elif self.stats.stop_reason == StopReason.USER_STOPPED:
+            rep.headline_status = "已手动停止"
+        else:
+            rep.headline_status = "任务已暂停/拦截"
+
+        if self._storage is not None:
+            rep.log_path = str(self._storage.text_log_path)
+            try:
+                saved_md = save_markdown_report(
+                    rep.to_detailed_markdown(), self._storage.text_log_path.parent
+                )
+                rep.report_path = str(saved_md)
+            except Exception as exc:
+                self._emit_log("WARN", f"写入战报 Markdown 失败：{exc}")
+
+        ncfg = self._config.daily.notification
+        if self._dispatch_os_toast and ncfg.enable_windows_toast:
+            title, body = rep.to_toast_payload()
+            res = send_windows_toast(title, body, play_sound=ncfg.play_sound)
+            if res.delivered:
+                self._emit_log("INFO", f"已发送 Windows 系统通知：{title}")
+            else:
+                self._emit_log("INFO", res.detail)
 
     def _execute_post_action(self) -> None:
         action = self._config.post_action

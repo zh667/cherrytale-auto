@@ -6,6 +6,8 @@ from typing import Literal
 
 from pydantic import BaseModel, Field
 
+from .daily_models import DailyRoutineConfig, ExecutionReport
+
 
 @dataclass(frozen=True)
 class Rect:
@@ -30,6 +32,12 @@ class Rect:
 
     def contains(self, x: int, y: int) -> bool:
         return self.left <= x <= self.right and self.top <= y <= self.bottom
+
+    def to_px(self, norm_x: float, norm_y: float) -> tuple[int, int]:
+        return (
+            int(round(self.left + self.width * norm_x)),
+            int(round(self.top + self.height * norm_y)),
+        )
 
 
 @dataclass(frozen=True)
@@ -132,6 +140,14 @@ class ScreenState(str, Enum):
     CRUSADE_MAP = "crusade_map"
     CRUSADE_ENTRY = "crusade_entry"
     ADVENTURE_ENTRY = "adventure_entry"
+    LOBBY_NAV = "lobby_nav"
+    BANQUET_IDLE = "banquet_idle"
+    DAILY_REWARDS = "daily_rewards"
+    MATERIAL_FARM = "material_farm"
+    RELIC_FARM = "relic_farm"
+    ARENA_YIMO = "arena_yimo"
+    ARENA_PVP = "arena_pvp"
+    UNIVERSAL_STAGE = "universal_stage"
     REWARD_OR_CONTINUE = "reward_or_continue"
     UNKNOWN = "unknown"
 
@@ -158,6 +174,14 @@ _SCREEN_STATE_ZH: dict[ScreenState, str] = {
     ScreenState.CRUSADE_MAP: "主线讨伐选关页",
     ScreenState.CRUSADE_ENTRY: "冒险页（准备进入讨伐）",
     ScreenState.ADVENTURE_ENTRY: "主界面（准备进入冒险）",
+    ScreenState.LOBBY_NAV: "全局导航（返回大厅/进入目标系统）",
+    ScreenState.BANQUET_IDLE: "体力与挂机补给（宴席/草人/船舱物资）",
+    ScreenState.DAILY_REWARDS: "日常奖励一键领取（任务/信箱/福利/公会）",
+    ScreenState.MATERIAL_FARM: "素材关卡（扫荡/最高难度挑战）",
+    ScreenState.RELIC_FARM: "降临遗迹（扫荡/最高难度挑战）",
+    ScreenState.ARENA_YIMO: "失控炼成阵（自动挑战/领讨伐宝箱）",
+    ScreenState.ARENA_PVP: "竞技对决（战力择弱/刷新挑战）",
+    ScreenState.UNIVERSAL_STAGE: "总关卡队列执行中",
     ScreenState.REWARD_OR_CONTINUE: "奖励/提示弹窗",
     ScreenState.UNKNOWN: "过渡或加载中",
 }
@@ -179,6 +203,7 @@ class ActionKind(str, Enum):
 
 class StopReason(str, Enum):
     NONE = "none"
+    ALL_TASKS_DONE = "all_tasks_done"
     USER_STOPPED = "user_stopped"
     MAX_STAGES_REACHED = "max_stages_reached"
     TARGET_STAGE_REACHED = "target_stage_reached"
@@ -200,6 +225,7 @@ class StopReason(str, Enum):
 
 _STOP_REASON_ZH: dict[StopReason, str] = {
     StopReason.NONE: "运行中",
+    StopReason.ALL_TASKS_DONE: "已勾选的全部日常/关卡队列执行完毕",
     StopReason.USER_STOPPED: "已手动停止",
     StopReason.MAX_STAGES_REACHED: "已达到本次设定的通关数量上限",
     StopReason.TARGET_STAGE_REACHED: "已达成设定的目标章节/关卡，安全停机",
@@ -229,6 +255,7 @@ class ActionPlan:
     stop_reason: StopReason = StopReason.NONE
     matched_box: OcrBox | None = None
     allow_on_promo_dismiss: bool = False
+    allow_banquet_invite: bool = False
 
 
 @dataclass(frozen=True)
@@ -274,6 +301,7 @@ class RunConfig(BaseModel):
     save_debug_frames: bool = False
     diamond_guard_enabled: Literal[True] = True
     stamina_policy: Literal["stop"] = "stop"
+    daily: DailyRoutineConfig = Field(default_factory=DailyRoutineConfig)
 
 
 @dataclass
@@ -291,6 +319,12 @@ class RunStats:
     clicks_executed: int = 0
     clicks_dry_run: int = 0
     safety_blocks: int = 0
+    sweeps_completed: int = 0
+    arena_wins: int = 0
+    arena_losses: int = 0
+    rewards_claimed_count: int = 0
+    active_task_key: str = "crusade"
     last_state: ScreenState = ScreenState.UNKNOWN
     stop_reason: StopReason = StopReason.NONE
     recent_events: list[str] = field(default_factory=list)
+    report: ExecutionReport = field(default_factory=ExecutionReport)

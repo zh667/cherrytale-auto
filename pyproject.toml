@@ -4,8 +4,8 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "cherrytale-auto"
-version = "0.1.0"
-description = "Local vision + OCR + state-machine Crusade assistant for Cherry Tale with MAA-style UI and hard diamond spending guard"
+version = "0.3.0"
+description = "Local vision + OCR + state-machine daily routine, universal stage selector, and Crusade assistant for Cherry Tale with MAA-style UI and hard diamond spending guard"
 readme = "README.md"
 license = { file = "LICENSE" }
 requires-python = ">=3.11"

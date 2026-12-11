@@ -1,0 +1,255 @@
+from __future__ import annotations
+
+from .arena_machine import ArenaStateMachine
+from .config_loader import CrusadeRules
+from .daily_models import TASK_TITLES_ZH
+from .farming_machine import FarmingStateMachine
+from .models import ActionKind, ActionPlan, FrameObservation, RunConfig, RunStats, ScreenState, StopReason
+from .navigation import is_on_main_lobby, navigate_back_to_lobby, try_dismiss_reward_or_popup
+from .rewards_machine import RewardsStateMachine
+from .safety import DiamondSafetyGuard
+from .state_machine import CrusadeStateMachine
+
+
+class DailySuiteStateMachine:
+    """MAA-style multi-task queue coordinator over Crusade, Material, Relic, Arena, Awards & Universal Queue.
+
+    Preserves 100% drop-in compatibility with `CrusadeStateMachine` (`.guard`, `.stats`, `.decide(obs)`)
+    when running pure Crusade, while seamlessly sequencing all checked daily tasks in user-defined order.
+    """
+
+    def __init__(self, rules: CrusadeRules, config: RunConfig) -> None:
+        self._rules = rules
+        self._config = config
+        self._crusade = CrusadeStateMachine(rules, config)
+        self._queue: list[str] = list(config.daily.ordered_active_tasks())
+        if not self._queue:
+            self._queue = ["crusade"]
+
+        self._pure_crusade_only = set(self._queue) <= {"wakeup", "crusade"}
+        self._task_idx: int = 0
+        self._active_handler: object | None = None
+        self._wakeup_ticks: int = 0
+
+    @property
+    def guard(self) -> DiamondSafetyGuard:
+        return self._crusade.guard
+
+    @property
+    def stats(self) -> RunStats:
+        return self._crusade.stats
+
+    def current_task_key(self) -> str:
+        if self._pure_crusade_only:
+            return "crusade"
+        if self._task_idx < len(self._queue):
+            return self._queue[self._task_idx]
+        return self._queue[-1]
+
+    def decide(self, observation: FrameObservation) -> ActionPlan:
+        # Fast-path: pure Crusade run behaves identically to CrusadeStateMachine + populates ExecutionReport!
+        if self._pure_crusade_only:
+            self.stats.active_task_key = "crusade"
+            plan = self._crusade.decide(observation)
+            self._sync_crusade_report(plan)
+            return plan
+
+        self.stats.ticks += 1
+
+        # 0. Browser WebGL native Out-of-Memory / crash alert guard (always highest priority)
+        if observation.browser_alert_text:
+            self.stats.stop_reason = StopReason.WEBGL_CRASH
+            self.stats.report.is_alert = True
+            self.stats.report.record_task(
+                self.current_task_key(),
+                status="failed",
+                skip_reason=f"网页版 WebGL 内存溢出崩溃：{observation.browser_alert_text}",
+            )
+            return ActionPlan(
+                kind=ActionKind.STOP,
+                state=ScreenState.UNKNOWN,
+                reason=f"检测到浏览器 WebGL 崩溃弹窗（{observation.browser_alert_text}），已安全停机",
+                stop_reason=StopReason.WEBGL_CRASH,
+            )
+
+        # 1. Layer 1 global safety inspection (stamina exhausted / diamond spend modal / promo popup)
+        finding = self.guard.inspect_screen(observation)
+        if finding.blocking_state == ScreenState.SPEND_MODAL_BLOCKED:
+            self.stats.safety_blocks += 1
+            self.stats.stop_reason = StopReason.DIAMOND_GUARD
+            self.stats.report.is_alert = True
+            self.stats.report.record_task(
+                self.current_task_key(),
+                status="failed",
+                skip_reason=f"触发钻石消费护栏拦截：{finding.reason}",
+            )
+            return ActionPlan(
+                kind=ActionKind.STOP,
+                state=ScreenState.SPEND_MODAL_BLOCKED,
+                reason=finding.reason,
+                stop_reason=StopReason.DIAMOND_GUARD,
+            )
+
+        if finding.blocking_state == ScreenState.STAMINA_EXHAUSTED:
+            cur_key = self.current_task_key()
+            # If stamina runs out during Relic / Crusade / Universal farming, we can STILL run 0-stamina
+            # tail tasks like `awards` (claiming daily mission boxes & mail)!
+            if cur_key in ("relic", "crusade", "universal_stages") and self._has_zero_stamina_tail_tasks():
+                self.stats.report.record_task(
+                    cur_key,
+                    status="partial",
+                    skip_reason="体力已耗尽（按安全策略不买钻/不吃药），自动结束耗体刷图并前往领取日常奖励",
+                )
+                self._advance_to_next_zero_stamina_task()
+                return navigate_back_to_lobby(observation, self.guard, purpose_zh="体力耗尽后前往收尾领奖")
+
+            self.stats.stop_reason = StopReason.STAMINA_EXHAUSTED
+            self.stats.report.record_task(
+                cur_key,
+                status="partial",
+                skip_reason="体力不足，已按安全策略自动停机（不买钻、不自动喝药）",
+            )
+            return ActionPlan(
+                kind=ActionKind.STOP,
+                state=ScreenState.STAMINA_EXHAUSTED,
+                reason=finding.reason,
+                stop_reason=StopReason.STAMINA_EXHAUSTED,
+            )
+
+        if finding.blocking_state == ScreenState.PROMO_POPUP:
+            # Delegate promo safe-close search to CrusadeStateMachine
+            return self._crusade.decide(observation)
+
+        # 2. Dispatch active task in queue
+        return self._dispatch_queue(observation)
+
+    def _has_zero_stamina_tail_tasks(self) -> bool:
+        zero_stamina = {"banquet_idle", "material", "arena", "awards"}
+        return any(t in zero_stamina for t in self._queue[self._task_idx + 1 :])
+
+    def _advance_to_next_zero_stamina_task(self) -> None:
+        zero_stamina = {"banquet_idle", "material", "arena", "awards"}
+        self._active_handler = None
+        self._task_idx += 1
+        while self._task_idx < len(self._queue) and self._queue[self._task_idx] not in zero_stamina:
+            skipped_k = self._queue[self._task_idx]
+            self.stats.report.record_task(
+                skipped_k,
+                status="skipped",
+                skip_reason="因体力已耗尽，跳过此耗体任务",
+            )
+            self._task_idx += 1
+
+    def _advance_task(self) -> None:
+        self._active_handler = None
+        self._task_idx += 1
+
+    def _instantiate_handler(self, task_key: str) -> object | None:
+        if task_key == "banquet_idle":
+            return RewardsStateMachine(self._config, self.guard, "banquet_idle", self.stats.report)
+        if task_key == "awards":
+            return RewardsStateMachine(self._config, self.guard, "awards", self.stats.report)
+        if task_key in ("material", "relic", "universal_stages"):
+            return FarmingStateMachine(
+                self._config,
+                self.guard,
+                self._crusade,
+                task_key,  # type: ignore[arg-type]
+                self.stats.report,
+            )
+        if task_key == "arena":
+            return ArenaStateMachine(self._config, self.guard, self.stats.report)
+        return None
+
+    def _dispatch_queue(self, obs: FrameObservation) -> ActionPlan:
+        while self._task_idx < len(self._queue):
+            t_key = self._queue[self._task_idx]
+            self.stats.active_task_key = t_key
+
+            if t_key == "wakeup":
+                plan = self._decide_wakeup(obs)
+                if plan is not None:
+                    self.stats.last_state = plan.state
+                    return plan
+                self._advance_task()
+                continue
+
+            if t_key == "crusade":
+                # Undo outer tick increment since CrusadeStateMachine increments stats.ticks internally
+                self.stats.ticks = max(self.stats.ticks - 1, 0)
+                plan = self._crusade.decide(obs)
+                self._sync_crusade_report(plan)
+                if plan.kind == ActionKind.STOP and plan.stop_reason in (
+                    StopReason.MAX_STAGES_REACHED,
+                    StopReason.TARGET_STAGE_REACHED,
+                    StopReason.CHAPTER_END,
+                ):
+                    # Natural completion of Crusade -> proceed to remaining tasks (like `awards`!)
+                    if self._task_idx + 1 < len(self._queue):
+                        self._advance_task()
+                        self.stats.stop_reason = StopReason.NONE
+                        return navigate_back_to_lobby(obs, self.guard, purpose_zh="主线讨伐完成，前往下一项任务")
+                return plan
+
+            if self._active_handler is None:
+                self._active_handler = self._instantiate_handler(t_key)
+
+            handler = self._active_handler
+            if handler is None:
+                self._advance_task()
+                continue
+
+            plan = handler.decide(obs)  # type: ignore[attr-defined]
+            if plan is not None:
+                self.stats.last_state = plan.state
+                if plan.kind == ActionKind.STOP:
+                    self.stats.stop_reason = plan.stop_reason
+                return plan
+
+            # Current task completed all its sub-items!
+            self._advance_task()
+
+        self.stats.stop_reason = StopReason.ALL_TASKS_DONE
+        self.stats.last_state = ScreenState.LOBBY_NAV
+        return ActionPlan(
+            kind=ActionKind.STOP,
+            state=ScreenState.LOBBY_NAV,
+            reason=f"已按顺序完成全部 {len(self._queue)} 项已勾选任务",
+            stop_reason=StopReason.ALL_TASKS_DONE,
+        )
+
+    def _decide_wakeup(self, obs: FrameObservation) -> ActionPlan | None:
+        self._wakeup_ticks += 1
+        pop = try_dismiss_reward_or_popup(obs, self.guard, state=ScreenState.LOBBY_NAV)
+        if pop is not None and self._wakeup_ticks <= 6:
+            return pop
+        if is_on_main_lobby(obs) or self._wakeup_ticks >= 4:
+            self.stats.report.record_task(
+                "wakeup",
+                status="completed",
+                action="已定位游戏画面并清理开屏弹窗",
+            )
+            return None
+        return navigate_back_to_lobby(obs, self.guard, purpose_zh="唤醒定位游戏大厅", step_count=self._wakeup_ticks)
+
+    def _sync_crusade_report(self, plan: ActionPlan) -> None:
+        s = self._crusade.stats
+        if s.stages_cleared > 0:
+            self.stats.report.record_task(
+                "crusade",
+                status="completed",
+                action=f"主线讨伐累计通关 {s.stages_cleared} 关（跳过已满三星 {s.skipped_three_star_stages} 关，自动换阵 {s.team_swaps} 次）",
+                reward=f"主线通关奖励（领取章节星数宝箱 {s.star_chests_claimed} 个）" if s.star_chests_claimed > 0 else "主线关卡通关掉落",
+            )
+        if plan.kind == ActionKind.STOP and plan.stop_reason not in (
+            StopReason.NONE,
+            StopReason.ALL_TASKS_DONE,
+            StopReason.MAX_STAGES_REACHED,
+            StopReason.TARGET_STAGE_REACHED,
+        ):
+            st_kind = "paused" if plan.stop_reason == StopReason.THREE_STAR_INCOMPLETE else "partial"
+            self.stats.report.record_task(
+                "crusade",
+                status=st_kind,
+                skip_reason=f"{plan.stop_reason.zh_label}（{TASK_TITLES_ZH['crusade']}）",
+            )

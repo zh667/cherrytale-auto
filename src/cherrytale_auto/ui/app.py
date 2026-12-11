@@ -12,60 +12,40 @@ from PIL import Image, ImageTk
 
 from cherrytale_auto import __version__
 from cherrytale_auto.application import (
-    CrusadeRunner,
-    capture_window_snapshot,
-    create_live_runner,
-    get_captures_dir,
-    get_logs_dir,
-    list_candidate_windows,
-    probe_windows,
+    CrusadeRunner, capture_window_snapshot, create_live_runner, get_captures_dir,
+    get_logs_dir, list_candidate_windows, probe_windows, trigger_test_windows_toast,
+)
+from cherrytale_auto.domain.daily_models import (
+    DEFAULT_DAILY_TASK_ORDER, DailyRoutineConfig, ExecutionReport, StageQueueItem,
 )
 from cherrytale_auto.domain.models import ActionPlan, RunConfig, RunStats, StopReason
 from cherrytale_auto.ui.catalog_panel import StageCatalogPanel
+from cherrytale_auto.ui.daily_task_panels import DailyTaskSettingsState
 from cherrytale_auto.ui.queue_view import POST_ACTION_LABELS, TaskQueueViewMixin
+from cherrytale_auto.ui.report_dialog import show_execution_report_dialog
 from cherrytale_auto.ui.settings_panel import SettingsPanel
+from cherrytale_auto.ui.stage_selector_panel import UniversalStageSelectorPanel
 from cherrytale_auto.ui.theme import (
-    BG_ELEVATED,
-    BG_PANEL,
-    BG_ROOT,
-    BORDER,
-    DANGER_HOVER,
-    DANGER_RED,
-    FG_MAIN,
-    FG_MUTED,
-    FONT_FAMILY,
-    INFO_CYAN,
-    MAA_BLUE,
-    MAA_BLUE_HOVER,
-    MAA_BLUE_SOFT,
-    SAFE_BG,
-    SAFE_GREEN,
-    configure_maa_styles,
-    make_flat_button,
+    BG_ELEVATED, BG_PANEL, BG_ROOT, BORDER, DANGER_HOVER, DANGER_RED, FG_MAIN, FG_MUTED,
+    FONT_FAMILY, INFO_CYAN, MAA_BLUE, MAA_BLUE_HOVER, MAA_BLUE_SOFT, SAFE_BG, SAFE_GREEN,
+    configure_maa_styles, make_flat_button,
 )
 from cherrytale_auto.ui.toolbox_panel import ToolboxPanel
 
 
 class CherryTaleAutoApp(TaskQueueViewMixin):
-    """MAA v6.x 4-Tab + 3-Column dark desktop GUI for Cherry Tale Crusade automation."""
+    """MAA v6.x 5-Tab + 3-Column dark desktop GUI for Cherry Tale daily & Crusade automation."""
 
     _LEVEL_LABELS_ZH = {
-        "INFO": "说明",
-        "SCAN": "观察",
-        "GUARD": "护栏",
-        "ACTION": "点击",
-        "DRYRUN": "演练",
-        "SUMMARY": "战报",
-        "WARN": "提醒",
-        "SAFETY": "拦截",
-        "ERROR": "异常",
+        "INFO": "说明", "SCAN": "观察", "GUARD": "护栏", "ACTION": "点击", "DRYRUN": "演练",
+        "SUMMARY": "战报", "WARN": "提醒", "SAFETY": "拦截", "ERROR": "异常",
     }
 
     def __init__(self, root: tk.Tk, *, auto_poll: bool = True) -> None:
         self.root = root
-        self.root.title(f"CherryTale Auto v{__version__} — 讨伐推图助手")
-        self.root.geometry("1220x800")
-        self.root.minsize(1060, 720)
+        self.root.title(f"CherryTale Auto v{__version__} — 日常一条龙 & 总关卡推图助手")
+        self.root.geometry("1260x820")
+        self.root.minsize(1080, 730)
         self.root.configure(bg=BG_ROOT)
 
         self._events: queue.Queue[tuple[str, Any]] = queue.Queue()
@@ -73,12 +53,14 @@ class CherryTaleAutoApp(TaskQueueViewMixin):
         self._runner: CrusadeRunner | None = None
         self._worker: threading.Thread | None = None
         self._preview_photo: ImageTk.PhotoImage | None = None
+        self._last_report: ExecutionReport | None = None
+        self._single_stage_override: list[StageQueueItem] | None = None
         self._is_running = False
         self._is_topmost = False
         self._active_tab = "queue"
         self._active_gear = "crusade"
         self._sub_tab: Literal["basic", "advanced"] = "basic"
-        self._task_order: list[str] = ["wakeup", "crusade", "chests", "guard"]
+        self._task_order: list[str] = list(DEFAULT_DAILY_TASK_ORDER) + ["guard"]
         self._task_status: dict[str, str] = {k: "idle" for k in self._task_order}
         self._log_history: list[tuple[str, str]] = []
 
@@ -96,8 +78,15 @@ class CherryTaleAutoApp(TaskQueueViewMixin):
             self.root.after(80, self._drain_events)
 
     def _init_vars(self) -> None:
+        self.daily_ui = DailyTaskSettingsState()
         self.var_enable_wakeup = tk.BooleanVar(value=True)
+        self.var_task_banquet_idle = tk.BooleanVar(value=True)
+        self.var_task_material = tk.BooleanVar(value=True)
+        self.var_task_relic = tk.BooleanVar(value=False)
+        self.var_task_arena = tk.BooleanVar(value=True)
         self.var_task_crusade = tk.BooleanVar(value=True)
+        self.var_task_universal = tk.BooleanVar(value=False)
+        self.var_task_awards = tk.BooleanVar(value=True)
         self.var_claim_chests = tk.BooleanVar(value=True)
         self.var_guard_locked = tk.BooleanVar(value=True)
 
@@ -134,28 +123,17 @@ class CherryTaleAutoApp(TaskQueueViewMixin):
         tabs_host.pack(side="left", fill="y", padx=(12, 0))
 
         self._tab_widgets: dict[str, tuple[tk.Button, tk.Frame]] = {}
-        for key, title in (
-            ("queue", "一键讨伐"),
-            ("catalog", "关卡与编队"),
-            ("toolbox", "小工具"),
-            ("settings", "设置"),
-        ):
+        tab_defs = (
+            ("queue", "一键日常 / 讨伐"), ("selector", "总关卡选择器"),
+            ("catalog", "关卡与编队"), ("toolbox", "小工具"), ("settings", "设置"),
+        )
+        for key, title in tab_defs:
             cell = tk.Frame(tabs_host, bg=BG_PANEL)
             cell.pack(side="left", fill="y", padx=2)
             btn = tk.Button(
-                cell,
-                text=title,
-                command=lambda k=key: self.switch_tab(k),
-                bg=BG_PANEL,
-                fg=FG_MAIN,
-                activebackground=BG_ELEVATED,
-                activeforeground=FG_MAIN,
-                relief="flat",
-                bd=0,
-                cursor="hand2",
-                font=(FONT_FAMILY, 10, "bold"),
-                padx=16,
-                pady=10,
+                cell, text=title, command=lambda k=key: self.switch_tab(k),
+                bg=BG_PANEL, fg=FG_MAIN, activebackground=BG_ELEVATED, activeforeground=FG_MAIN,
+                relief="flat", bd=0, cursor="hand2", font=(FONT_FAMILY, 10, "bold"), padx=16, pady=10,
             )
             btn.pack(side="top", fill="both", expand=True)
             underline = tk.Frame(cell, bg=BG_PANEL, height=3)
@@ -164,18 +142,11 @@ class CherryTaleAutoApp(TaskQueueViewMixin):
 
         right = tk.Frame(bar, bg=BG_PANEL)
         right.pack(side="right", padx=12)
-
         self.status_badge = tk.Label(
-            right,
-            text="● 待机中",
-            bg=MAA_BLUE_SOFT,
-            fg=INFO_CYAN,
-            font=(FONT_FAMILY, 9, "bold"),
-            padx=10,
-            pady=4,
+            right, text="● 待机中", bg=MAA_BLUE_SOFT, fg=INFO_CYAN,
+            font=(FONT_FAMILY, 9, "bold"), padx=10, pady=4,
         )
         self.status_badge.pack(side="left", padx=(0, 8))
-
         self._btn_pin = make_flat_button(right, "📌 置顶", self._toggle_topmost, pady=4)
         self._btn_pin.pack(side="left")
 
@@ -187,6 +158,13 @@ class CherryTaleAutoApp(TaskQueueViewMixin):
         q_page = tk.Frame(self._page_host, bg=BG_ROOT)
         self._build_queue_tab(q_page)
         self._tab_pages["queue"] = q_page
+
+        self.selector_panel = UniversalStageSelectorPanel(
+            self._page_host,
+            on_queue_changed=self._on_universal_queue_updated,
+            on_run_single_now=self._on_run_single_stage_now,
+        )
+        self._tab_pages["selector"] = self.selector_panel
 
         self.catalog_panel = StageCatalogPanel(
             self._page_host,
@@ -244,13 +222,34 @@ class CherryTaleAutoApp(TaskQueueViewMixin):
             text="📌 已置顶" if self._is_topmost else "📌 置顶",
         )
 
-    def _on_catalog_target_picked(self, target_text: str) -> None:
-        if target_text:
-            self._append_log("INFO", f"已设置讨伐终点目标：{target_text}（通关该小章最后一关后自动停机）")
-            self.switch_tab("queue")
-            self.select_task_gear("crusade")
-        else:
-            self._append_log("INFO", "已清除讨伐终点限制，将持续推进直到体力耗尽或停止条件触发")
+    def _get_universal_queue_items(self) -> list[StageQueueItem]:
+        return self.selector_panel.get_queue_items() if hasattr(self, "selector_panel") else []
+
+    def _on_universal_queue_updated(self, items: list[StageQueueItem]) -> None:
+        if items:
+            self.var_task_universal.set(True)
+        if self._active_gear == "universal_stages":
+            self.select_task_gear("universal_stages")
+
+    def _on_run_single_stage_now(self, item: StageQueueItem) -> None:
+        self._single_stage_override = [item]
+        self.switch_tab("queue")
+        self._append_log("INFO", f"已从总关卡选择器启动单独任务：{item.summary_line()}")
+        self._start_run(dry_run=False)
+
+    def _test_windows_toast(self) -> None:
+        res = trigger_test_windows_toast(play_sound=bool(self.daily_ui.var_toast_sound.get()))
+        lvl = "ACTION" if res.delivered else "WARN"
+        self._append_log(lvl, f"Windows 系统通知测试：{res.detail}")
+
+    def _show_last_report_dialog(self) -> None:
+        rep = self._last_report
+        if rep is None:
+            rep = ExecutionReport(
+                headline_status="尚无运行记录（示例战报）",
+                stop_reason_zh="运行一次日常或推图任务后将自动生成真实战报",
+            )
+        show_execution_report_dialog(self.root, rep, on_test_toast=self._test_windows_toast)
 
     def _append_log(self, level: str, message: str) -> None:
         ts = datetime.now().strftime("%H:%M:%S")
@@ -384,6 +383,33 @@ class CherryTaleAutoApp(TaskQueueViewMixin):
 
         threading.Thread(target=_job, daemon=True).start()
 
+    def _on_catalog_target_picked(self, target_text: str) -> None:
+        msg = f"已设置讨伐终点目标：{target_text}" if target_text else "已清除讨伐终点限制"
+        self._append_log("INFO", msg)
+        if target_text:
+            self.switch_tab("queue")
+            self.select_task_gear("crusade")
+
+    def _build_daily_config(self) -> DailyRoutineConfig:
+        if self._single_stage_override is not None:
+            u_items = list(self._single_stage_override)
+            enabled = ["wakeup", "universal_stages"] if self.var_enable_wakeup.get() else ["universal_stages"]
+        else:
+            u_items = self._get_universal_queue_items()
+            enabled = [
+                k for k in self._task_order if k != "guard" and self._task_meta(k)[1].get()
+            ]
+        return DailyRoutineConfig(
+            task_order=[k for k in self._task_order if k != "guard"],
+            enabled_tasks=enabled,
+            banquet_idle=self.daily_ui.build_banquet_config(),
+            material=self.daily_ui.build_material_config(),
+            relic=self.daily_ui.build_relic_config(),
+            arena=self.daily_ui.build_arena_config(),
+            awards=self.daily_ui.build_awards_config(),
+            universal_queue=u_items,
+            notification=self.daily_ui.build_notification_config(),
+        )
     def _parse_config(self, *, dry_run: bool) -> RunConfig:
         part_raw = self.var_crusade_part.get().strip().split()[0]
         crusade_part: Literal["auto", "part1", "part2"] = (
@@ -426,11 +452,13 @@ class CherryTaleAutoApp(TaskQueueViewMixin):
             skip_three_star_stages=bool(self.var_skip_three_star.get()),
             auto_adjust_team=bool(self.var_auto_adjust_team.get()),
             save_debug_frames=bool(self.var_save_debug.get()),
+            daily=self._build_daily_config(),
         )
 
     def _start_run(self, *, dry_run: bool) -> None:
-        if not self.var_task_crusade.get():
-            messagebox.showinfo("提示", "请先在左侧任务列表勾选「主线讨伐」。")
+        daily_cfg = self._build_daily_config()
+        if not daily_cfg.ordered_active_tasks():
+            messagebox.showinfo("提示", "请先在左侧任务列表至少勾选一项要执行的任务。")
             return
         cand = self._selected_candidate()
         if cand is None:
@@ -445,12 +473,14 @@ class CherryTaleAutoApp(TaskQueueViewMixin):
         try:
             config = self._parse_config(dry_run=dry_run)
         except Exception as exc:
+            self._single_stage_override = None
             messagebox.showerror("参数错误", f"请检查参数输入：{exc}")
             return
+        self._single_stage_override = None
 
+        active_set = set(config.daily.ordered_active_tasks())
         for k in self._task_order:
-            _, var, _ = self._task_meta(k)
-            self._task_status[k] = "running" if var.get() else "idle"
+            self._task_status[k] = "running" if k in active_set else "idle"
         self._render_task_rows()
 
         runner, _storage = create_live_runner(
@@ -521,10 +551,12 @@ class CherryTaleAutoApp(TaskQueueViewMixin):
                 elif kind == "run_done":
                     stats = payload
                     self._runner = None
+                    self._last_report = stats.report
                     is_alert = stats.stop_reason in (
                         StopReason.DIAMOND_GUARD,
                         StopReason.STAMINA_EXHAUSTED,
                         StopReason.DEFEAT_LIMIT,
+                        StopReason.THREE_STAR_INCOMPLETE,
                     )
                     row_end = "error" if stats.stop_reason == StopReason.DIAMOND_GUARD else "completed"
                     for k in self._task_order:
@@ -537,6 +569,10 @@ class CherryTaleAutoApp(TaskQueueViewMixin):
                         badge_bg="#450A0A" if is_alert else MAA_BLUE_SOFT,
                         badge_fg="#FCA5A5" if is_alert else INFO_CYAN,
                     )
+                    if self.daily_ui.var_show_report_dlg.get():
+                        show_execution_report_dialog(
+                            self.root, stats.report, on_test_toast=self._test_windows_toast
+                        )
         except queue.Empty:
             pass
         self.root.after(80, self._drain_events)

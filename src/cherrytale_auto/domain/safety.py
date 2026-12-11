@@ -159,6 +159,8 @@ class DiamondSafetyGuard:
     _TOP_CURRENCY_BAR_ROI = (0.26, 0.0, 0.80, 0.10)
     # Benign passive reward phrases that contain "钻石" without representing a spend action
     _BENIGN_DIAMOND_SUBSTRINGS = ("免费钻石",)
+    _BANQUET_INVITE_BLOCK_TERMS = ("一键邀请", "邀请好友")
+    _GUILD_DIAMOND_DONATE_TERMS = ("中级捐献", "高级捐献")
 
     def __init__(self, rules: SafetyRules) -> None:
         self._rules = rules
@@ -318,9 +320,34 @@ class DiamondSafetyGuard:
                     matched_terms=finding.matched_terms,
                 )
 
-        # 3. Check target label itself for forbidden keywords
+        # 3. Banquet friend-invite diamond gate (ExtraEnergyData: 7~31 diamonds)
+        is_banquet_invite_click = any(
+            normalize_text(term) in target_norm for term in self._BANQUET_INVITE_BLOCK_TERMS
+        )
+        if is_banquet_invite_click and not plan.allow_banquet_invite:
+            return GuardVerdict(
+                allowed=False,
+                reason="宴席「一键邀请好友」会消耗 7~31 钻石，当前未开启宴席钻石邀请开关，已拦截",
+                matched_terms=("一键邀请",),
+            )
+
+        # 3b. Hard-block Guild middle/high diamond donations (AllianceDonateData: 50/200 diamonds)
+        for g_term in self._GUILD_DIAMOND_DONATE_TERMS:
+            if normalize_text(g_term) in target_norm:
+                return GuardVerdict(
+                    allowed=False,
+                    reason=f"公会「{g_term}」消耗钻石，仅允许初级金币捐献，已硬拦截",
+                    matched_terms=(g_term,),
+                )
+
+        # 3c. Check target label itself for forbidden keywords
         for raw, norm in self._forbidden_click:
             if norm and norm in target_norm:
+                # Permit explicit free welfare claim ("免费礼包" / "免费领取") when zero price digits exist
+                if "免费" in target_norm and raw in ("礼包", "特惠", "福利"):
+                    continue
+                if plan.allow_banquet_invite and is_banquet_invite_click and raw in ("钻石", "消耗"):
+                    continue
                 return GuardVerdict(
                     allowed=False,
                     reason=f"点击目标文本命中消费禁词 '{raw}'，已拦截",
@@ -348,10 +375,21 @@ class DiamondSafetyGuard:
             box_norm = normalize_text(box.text)
             if not box_norm:
                 continue
+            if "免费" in box_norm and ("免费礼包" in box_norm or "免费领取" in box_norm):
+                continue
             inside = box.bbox.contains(tx, ty)
             near = self._norm_distance(observation, (tx, ty), box) <= radius
             if inside or near:
+                for g_term in self._GUILD_DIAMOND_DONATE_TERMS:
+                    if normalize_text(g_term) in box_norm:
+                        nearby_hits.append(g_term)
+                if not plan.allow_banquet_invite:
+                    for b_term in self._BANQUET_INVITE_BLOCK_TERMS:
+                        if normalize_text(b_term) in box_norm:
+                            nearby_hits.append(b_term)
                 for raw, norm in self._forbidden_click:
+                    if plan.allow_banquet_invite and raw in ("钻石", "消耗"):
+                        continue
                     if norm in box_norm:
                         nearby_hits.append(raw)
 
