@@ -283,6 +283,34 @@ class Win32WindowAdapter:
             pass
         return found[0] if found else None
 
+    def drag(self, x0: int, y0: int, x1: int, y1: int, *, steps: int = 15) -> None:
+        """Press at (x0, y0), move to (x1, y1) in steps, release (background messages).
+
+        Scrolls the WebGL card lists; wheel messages do nothing there (live 2026-12-11).
+        """
+        import win32api
+        import win32con
+        import win32gui
+
+        target_hwnd = self.hwnd
+        a, b = (x0, y0), (x1, y1)
+        if self.kind == "chrome":
+            child = self._resolve_chrome_render_child()
+            if child is not None:
+                target_hwnd = child
+                a = win32gui.ScreenToClient(child, win32gui.ClientToScreen(self.hwnd, (x0, y0)))
+                b = win32gui.ScreenToClient(child, win32gui.ClientToScreen(self.hwnd, (x1, y1)))
+        win32gui.PostMessage(target_hwnd, win32con.WM_MOUSEMOVE, 0, win32api.MAKELONG(*a))
+        time.sleep(0.05)
+        win32gui.PostMessage(target_hwnd, win32con.WM_LBUTTONDOWN, win32con.MK_LBUTTON, win32api.MAKELONG(*a))
+        time.sleep(0.08)
+        for i in range(1, steps + 1):
+            p = (int(a[0] + (b[0] - a[0]) * i / steps), int(a[1] + (b[1] - a[1]) * i / steps))
+            win32gui.PostMessage(target_hwnd, win32con.WM_MOUSEMOVE, win32con.MK_LBUTTON, win32api.MAKELONG(*p))
+            time.sleep(0.03)
+        time.sleep(0.15)
+        win32gui.PostMessage(target_hwnd, win32con.WM_LBUTTONUP, 0, win32api.MAKELONG(*b))
+
     def click(
         self,
         client_x: int,

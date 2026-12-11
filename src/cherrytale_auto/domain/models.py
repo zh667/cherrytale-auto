@@ -222,6 +222,9 @@ class ActionKind(str, Enum):
     CLICK = "click"
     WAIT = "wait"
     STOP = "stop"
+    # Press at `target_px`, move to `drag_to_px`, release: scrolls WebGL lists (the canvas ignores
+    # wheel messages, live 2026-12-11). Both ends pass the same guard check as a click.
+    DRAG = "drag"
 
     @property
     def zh_label(self) -> str:
@@ -229,6 +232,7 @@ class ActionKind(str, Enum):
             ActionKind.CLICK: "点击操作",
             ActionKind.WAIT: "继续等待",
             ActionKind.STOP: "停止运行",
+            ActionKind.DRAG: "拖动列表",
         }[self]
 
 
@@ -290,6 +294,7 @@ class ActionPlan:
     allow_on_promo_dismiss: bool = False
     allow_on_stamina_dismiss: bool = False
     allow_banquet_invite: bool = False
+    drag_to_px: tuple[int, int] | None = None
 
 
 @dataclass(frozen=True)

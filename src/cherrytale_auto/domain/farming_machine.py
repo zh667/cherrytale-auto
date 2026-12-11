@@ -22,6 +22,7 @@ _STAGE_NUM_RE = re.compile(r"(?:关卡|挑战|试炼|第)\s*(\d{1,3})")
 
 _VICTORY_CUES = ("获得经验", "获得道具", "章节完成", "秒后返回")
 _DEFEAT_CUES = ("失败了", "战斗失败", "挑战失败")
+_BATTLE_TIMER_RE = re.compile(r"^\d{1,2}\s*:\s*\d{2}$")
 
 
 def _count_victory_earned_stars(obs: FrameObservation) -> int | None:
@@ -35,6 +36,71 @@ def _count_victory_earned_stars(obs: FrameObservation) -> int | None:
 def _relic_key(text: str) -> str:
     """`火之遗迹（物理）` / `【火之遗迹(物理)】` / `火之遗迹－物理` -> `火之遗迹物理`."""
     return re.sub(r"[()（）【】\[\]－\-\s·]", "", text)
+
+
+# 挑战关卡 left category icons (x 0.085), live 2026-12-11: card tag -> icon y. Names the catalog
+# files under 降临 (英雄降临 / 水晶灵脉) actually live here.
+_CHALLENGE_CATEGORIES = (
+    ("战术关卡", "战术教学", 0.195),
+    ("英雄降临", "常驻降临", 0.269),
+    ("封印的挑战", "常驻降临", 0.269),  # live 2026-12-11: listed after the heroes
+    ("水晶灵脉", "水晶灵脉", 0.341),
+)
+_CARD_TAG_RE = re.compile(r"^(常驻活动|战术教学|常驻降临|水晶灵脉|循环活动|期间活动|限时活动|复刻活动)$")
+
+
+# OCR glyph confusions seen on area titles (live 2026-12-11: `封印的挑战（土）` read as `（士）`).
+# Fuzzy matching is not safe here: `水晶灵脉（火）` / `（水）` differ by exactly the glyph that matters.
+_OCR_CONFUSIONS = str.maketrans({"士": "土"})
+
+
+def _area_title_matches(want: str, got: str) -> bool:
+    """Catalog area name vs OCR'd centre title (`封印的挑战(风) ─【疯帽子】` vs `封印的挑战（风）`)."""
+    want, got = want.translate(_OCR_CONFUSIONS), got.translate(_OCR_CONFUSIONS)
+    return want == got or (len(got) >= 4 and (got in want or want in got))
+
+
+def _challenge_category(area_name: str) -> tuple[str | None, float]:
+    for word, tag, ny in _CHALLENGE_CATEGORIES:
+        if word in area_name:
+            return tag, ny
+    return None, 0.125  # first icon = all categories
+
+
+def _activity_page_for(job: "_FarmJob") -> tuple[str, str]:
+    """(page title, 降临 entrance card) for a universal activity job."""
+    if job.system_key == "challenge" or _challenge_category(job.area_name)[0] is not None:
+        return "挑战关卡", ""
+    if job.system_key == "memory":
+        return "记忆档案馆", "记忆档案馆"
+    return "降临", "降临"
+
+
+def _pick_activity_row(job: "_FarmJob", rows) -> tuple[object | None, str, bool]:
+    """Stage medal for the job: (row, why-not, job-already-done)."""
+    unlocked = [r for r in rows if r.unlocked]
+    if job.target_stage_no > 0:
+        row = next((r for r in rows if r.stage_no == job.target_stage_no), None)
+        if row is None:
+            return None, f"右侧只看得到前 {len(rows)} 关，关卡{job.target_stage_no}在列表下方（暂不支持翻右侧列表）", False
+        if not row.unlocked:
+            return None, f"关卡{job.target_stage_no}还没解锁", False
+        if job.exec_mode == "first_clear" and row.stars == 3:
+            return None, f"关卡{job.target_stage_no}已经三星通关，无需再打", True
+        return row, "", False
+    if job.exec_mode == "first_clear":
+        todo = sorted((r for r in unlocked if r.stars < 3), key=lambda r: r.stage_no)
+        if not todo:
+            return None, "可见关卡都已三星通关", True
+        return todo[0], "", False
+    if job.strategy == "fight_highest" or job.force_manual:
+        pool = unlocked
+    else:
+        pool = [r for r in unlocked if r.stars == 3]
+    if not pool:
+        return None, "还没有满三星的关卡，不能扫荡（可改为「手打最高难度」先开荒）", False
+    pool.sort(key=lambda r: r.stage_no, reverse=True)
+    return pool[min(job.difficulty_offset, len(pool) - 1)], "", False
 
 
 @dataclass
@@ -61,6 +127,23 @@ class _FarmJob:
     tab_clicks: int = 0
     card_idx: int = 0  # 降临 left-hand area card currently being tried
     transition_waits: int = 0  # consecutive title-less (loading / transition) frames
+    # 挑战关卡 / 降临 universal jobs: category tab, cards already tried, titles seen, list drags.
+    category_clicks: int = 0
+    category_ok: bool = False
+    cards_tried: list[float] = field(default_factory=list)
+    seen_titles: list[str] = field(default_factory=list)
+    seen_at_last_drag: int = -1
+    drags: int = 0
+    entry_clicks: int = 0
+    at_top: bool = False  # card list dragged back to its top (the game keeps the last scroll)
+    top_drags: int = 0
+    top_signature: tuple[float, ...] = ()
+    # Card click awaiting its effect: clicks while the list still glides after a drag are
+    # swallowed by the game (live 2026-12-11 skipped 乐佩), so a card counts as tried only
+    # once the centre title changed, or after one retry.
+    pending_card_y: float | None = None
+    title_before: str = ""
+    card_retry: int = 0
 
 
 def _build_jobs_for_task(
@@ -120,10 +203,10 @@ def _job_from_queue_item(item: StageQueueItem) -> _FarmJob:
     route_map: dict[str, tuple[str, ...]] = {
         "crusade": ("冒险", "讨伐"),
         "material": ("冒险", "素材关卡"),
-        "advent": ("冒险", "降临"),
+        "advent": ("降临", "降临"),  # lobby right edge, not 冒险 (live 2026-12-11)
         "challenge": ("冒险", "挑战关卡"),
         "grandline": ("冒险", "辉煌航迹"),
-        "memory": ("冒险", "降临", "记忆档案馆"),
+        "memory": ("降临", "记忆档案馆"),
         "purify": ("黑森林净化",),
     }
     sub_hint = item.sub_label.split("（")[0]
@@ -285,6 +368,20 @@ class FarmingStateMachine:
                 return None
             return navigate_back_to_lobby(obs, self.guard, purpose_zh=f"前往{self._jobs[self._idx].area_name}")
 
+        # 2c. Battle pause menu (`继续` / `重新挑战` / `离开`): the bot never pauses on purpose -> resume.
+        pause = {normalize_text(b.text): b for b in obs.ocr_boxes if b.norm_y >= 0.75}
+        if all(k in pause for k in ("继续", "重新挑战", "离开")):
+            self._in_active_battle = True
+            return ActionPlan(
+                kind=ActionKind.CLICK,
+                state=ScreenState.BATTLE_ACTIVE,
+                reason=f"【{job.area_name}】战斗被暂停（关卡提示菜单），点击「继续」恢复战斗",
+                target_px=pause["继续"].bbox.center,
+                target_label="继续",
+                matched_box=pause["继续"],
+                wait_sec=1.2,
+            )
+
         # 3. Delegate active combat, story skip, team prep, victory & defeat screens!
         if self._is_combat_or_prep_screen(obs, joined):
             return self._handle_combat_or_prep(job, obs, joined, state_enum)
@@ -352,6 +449,17 @@ class FarmingStateMachine:
     def _is_combat_or_prep_screen(self, obs: FrameObservation, joined: str) -> bool:
         if obs.story_skip_icon_px is not None:
             return True
+        # Battle HUD without any cue word (live 2026-12-11, 战术关卡 fight): `Auto` bottom-left or the
+        # `2:57` countdown top-left. Missing this sent the bot "back to lobby" mid-fight, which
+        # pressed the top-left pause button.
+        if obs.battle_auto_px is not None:
+            return True
+        for b in obs.ocr_boxes:
+            bn = normalize_text(b.text)
+            if bn.startswith("auto") and len(bn) <= 5 and b.norm_x <= 0.22 and b.norm_y >= 0.72:
+                return True
+            if _BATTLE_TIMER_RE.match(b.text.strip()) and b.norm_x <= 0.15 and b.norm_y <= 0.07:
+                return True
         combat_cues = (
             "队伍总战斗力",
             "一键组队",
@@ -519,6 +627,8 @@ class FarmingStateMachine:
         # Relics live on the 降临 activity page: pick the area by its centre title, the stage by its medal.
         if job.task_key == "relic":
             return self._navigate_relic(job, obs, joined, state_enum)
+        if job.task_key == "universal_stages" and job.system_key in ("advent", "challenge", "memory"):
+            return self._navigate_activity(job, obs, joined, state_enum)
 
         # Step B: Is a difficulty list (`挑战1..4` / `关卡1..6` / `简单/一般/困难`) visible inside the area?
         area_norm = normalize_text(job.area_name.split("（")[0])
@@ -719,6 +829,191 @@ class FarmingStateMachine:
         job.transition_waits = 0
 
         # 5. Anything else (stage detail left behind, other pages): back to the lobby first.
+        self._nav_back_ticks += 1
+        return navigate_back_to_lobby(obs, self.guard, purpose_zh=f"前往{job.area_name}", step_count=self._nav_back_ticks)
+
+    def _skip_job(self, job: _FarmJob, obs: FrameObservation, state_enum: ScreenState, why: str, *, done: bool = False) -> ActionPlan:
+        self.report.record_task(
+            self.task_key,
+            status="completed" if done else ("partial" if job.runs_done > 0 else "skipped"),
+            **({"action": why} if done else {"skip_reason": why}),
+        )
+        self._next_job()
+        if self._finished:
+            return ActionPlan(kind=ActionKind.WAIT, state=state_enum, reason="关卡清单执行完毕", wait_sec=0.5)
+        return self.decide(obs) or ActionPlan(kind=ActionKind.WAIT, state=state_enum, reason="切换下一项", wait_sec=0.5)
+
+    def _navigate_activity(
+        self, job: _FarmJob, obs: FrameObservation, joined: str, state_enum: ScreenState
+    ) -> ActionPlan:
+        """Universal 挑战关卡 / 降临 / 记忆档案馆 jobs (same ActivityArea page as relics, live 2026-12-11).
+
+        Area cards carry no name: pick the category tab, click cards one by one until the centre
+        title matches, dragging the list when every visible card was tried; the stage is a medal
+        of the right-hand `通关奖励` column.
+        """
+        title = next((normalize_text(b.text) for b in obs.ocr_boxes if b.norm_x < 0.16 and b.norm_y < 0.07), "")
+        if title:
+            job.transition_waits = 0
+        page, card_word = _activity_page_for(job)
+        want = _relic_key(job.area_name)
+
+        if obs.activity_stage_rows and title == page:
+            # 1. Category tab (挑战关卡 only): its cards all carry the category tag.
+            tags = [
+                b for b in obs.ocr_boxes
+                if 0.10 <= b.norm_x <= 0.22 and 0.12 <= b.norm_y <= 0.97 and _CARD_TAG_RE.match(normalize_text(b.text))
+            ]
+            if page == "挑战关卡" and not job.category_ok:
+                tag, icon_ny = _challenge_category(job.area_name)
+                if tag is None or (tags and all(normalize_text(t.text) == tag for t in tags)):
+                    if tag is None and job.category_clicks == 0:
+                        job.category_clicks += 1
+                        return ActionPlan(
+                            kind=ActionKind.CLICK, state=state_enum, reason=f"【{job.area_name}】选择左侧「全部」分类",
+                            target_px=obs.viewport.to_px(0.085, icon_ny), target_label="分类", wait_sec=1.3,
+                        )
+                    job.category_ok = True
+                    job.cards_tried.clear()
+                else:
+                    if job.category_clicks >= 3:
+                        return self._skip_job(job, obs, state_enum, f"「{job.area_name}」切不到「{tag}」分类，已跳过")
+                    job.category_clicks += 1
+                    return ActionPlan(
+                        kind=ActionKind.CLICK, state=state_enum, reason=f"【{job.area_name}】切换左侧「{tag}」分类",
+                        target_px=obs.viewport.to_px(0.085, icon_ny), target_label="分类", wait_sec=1.3,
+                    )
+
+            # 2. Is the wanted area selected (centre title)?
+            centre = next(
+                (b for b in obs.ocr_boxes if 0.38 <= b.norm_x <= 0.66 and 0.16 <= b.norm_y <= 0.23 and len(b.text) >= 3),
+                None,
+            )
+            got = _relic_key(centre.text) if centre is not None else ""
+            if got and got not in job.seen_titles:
+                job.seen_titles.append(got)
+                job.ticks_without_progress = 0  # scanning cards is progress: keep the watchdog off
+            if not got or not _area_title_matches(want, got):
+                # The list keeps its last scroll position: pull it back to the top first, until the
+                # card tags stop moving (live 2026-12-11 a scan started mid-list and missed the top).
+                if not job.at_top:
+                    sig = tuple(round(t.norm_y, 2) for t in sorted(tags, key=lambda b: b.norm_y))
+                    if (job.top_drags > 0 and sig == job.top_signature) or job.top_drags >= 8:
+                        job.at_top = True
+                        job.cards_tried.clear()
+                    else:
+                        job.top_signature = sig
+                        job.top_drags += 1
+                        return ActionPlan(
+                            kind=ActionKind.DRAG,
+                            state=state_enum,
+                            reason=f"【{job.area_name}】先把卡片列表拉回顶部再逐张查找",
+                            target_px=obs.viewport.to_px(0.23, 0.30),
+                            drag_to_px=obs.viewport.to_px(0.23, 0.85),
+                            target_label="卡片列表",
+                            wait_sec=2.5,
+                        )
+                if job.pending_card_y is not None:
+                    py = job.pending_card_y
+                    if got == job.title_before and job.card_retry < 1:
+                        job.card_retry += 1
+                        return ActionPlan(
+                            kind=ActionKind.CLICK,
+                            state=state_enum,
+                            reason=f"【{job.area_name}】卡片没反应（列表可能还在滑动），再点一次",
+                            target_px=obs.viewport.to_px(0.25, py + 0.07),
+                            target_label="区域卡片",
+                            wait_sec=1.2,
+                        )
+                    job.cards_tried.append(py)
+                    job.pending_card_y, job.card_retry = None, 0
+                fresh = [
+                    t for t in sorted(tags, key=lambda b: b.norm_y)
+                    if t.norm_y + 0.07 <= 0.93 and all(abs(t.norm_y - y) > 0.03 for y in job.cards_tried)
+                ]
+                if fresh:
+                    t = fresh[0]
+                    job.pending_card_y, job.title_before, job.card_retry = t.norm_y, got, 0
+                    return ActionPlan(
+                        kind=ActionKind.CLICK,
+                        state=state_enum,
+                        reason=f"【{job.area_name}】当前是「{centre.text if centre else '?'}」，点左侧下一张卡片",
+                        target_px=obs.viewport.to_px(0.25, t.norm_y + 0.07),
+                        target_label="区域卡片",
+                        wait_sec=1.2,
+                    )
+                # Every visible card tried: drag the list up for more; stop when nothing new shows.
+                if len(job.seen_titles) == job.seen_at_last_drag or job.drags >= 15:
+                    return self._skip_job(
+                        job, obs, state_enum, f"「{job.area_name}」在「{page}」页的卡片里没找到（看过 {len(job.seen_titles)} 个），已跳过"
+                    )
+                job.seen_at_last_drag = len(job.seen_titles)
+                job.drags += 1
+                job.cards_tried.clear()
+                job.pending_card_y = None
+                return ActionPlan(
+                    kind=ActionKind.DRAG,
+                    state=state_enum,
+                    reason=f"【{job.area_name}】可见卡片都不是，往下翻卡片列表",
+                    target_px=obs.viewport.to_px(0.23, 0.85),
+                    drag_to_px=obs.viewport.to_px(0.23, 0.30),
+                    target_label="卡片列表",
+                    wait_sec=2.5,  # let the list stop gliding before clicking a card
+                )
+
+            # 3. Right area: choose the stage medal.
+            job.in_area = True
+            row, why, done = _pick_activity_row(job, obs.activity_stage_rows)
+            if row is None:
+                return self._skip_job(job, obs, state_enum, f"「{job.area_name}」{why}", done=done)
+            return ActionPlan(
+                kind=ActionKind.CLICK,
+                state=state_enum,
+                reason=f"【{job.area_name}】选择关卡{row.stage_no}（{row.stars}/3 星）",
+                target_px=row.px,
+                target_label=f"关卡{row.stage_no}",
+                wait_sec=1.4,
+            )
+
+        # 4. Entry pages.
+        if job.entry_clicks > 8:
+            return self._skip_job(job, obs, state_enum, f"「{job.area_name}」进不去「{page}」页，已跳过")
+        if page != "挑战关卡" and title == "降临":
+            card = next((b for b in obs.ocr_boxes if normalize_text(b.text) == card_word and b.norm_y > 0.6), None)
+            if card is not None:
+                job.entry_clicks += 1
+                return ActionPlan(
+                    kind=ActionKind.CLICK, state=state_enum, reason=f"【{job.area_name}】进入「{card_word}」",
+                    target_px=obs.viewport.to_px(card.norm_x, card.norm_y - 0.04), target_label=card.text,
+                    matched_box=card, wait_sec=1.6,
+                )
+        if page == "挑战关卡" and title == "冒险":
+            entry = find_box(obs, ("挑战关卡",), exact=True)
+            if entry is not None:
+                job.entry_clicks += 1
+                return ActionPlan(
+                    kind=ActionKind.CLICK, state=state_enum, reason=f"【{job.area_name}】进入「挑战关卡」",
+                    target_px=entry.bbox.center, target_label=entry.text, matched_box=entry, wait_sec=1.6,
+                )
+        if is_on_main_lobby(obs):
+            job.entry_clicks += 1
+            if page == "挑战关卡":
+                entry = find_box(obs, ("冒险",), exact=True, roi=(0.85, 0.85, 1.0, 1.0))
+                px = entry.bbox.center if entry is not None else obs.viewport.to_px(0.939, 0.966)
+                label = "冒险"
+            else:
+                entry = find_box(obs, ("降临",), exact=True, roi=(0.85, 0.65, 1.0, 0.88))
+                px = entry.bbox.center if entry is not None else obs.viewport.to_px(0.950, 0.760)
+                label = "降临"
+            return ActionPlan(
+                kind=ActionKind.CLICK, state=state_enum, reason=f"【{job.area_name}】从大厅点击「{label}」",
+                target_px=px, target_label=label, matched_box=entry, wait_sec=1.6,
+            )
+        if not title or title == page:
+            job.transition_waits += 1
+            if job.transition_waits <= 5:
+                return ActionPlan(kind=ActionKind.WAIT, state=state_enum, reason=f"【{job.area_name}】页面切换中...", wait_sec=1.2)
+        job.transition_waits = 0
         self._nav_back_ticks += 1
         return navigate_back_to_lobby(obs, self.guard, purpose_zh=f"前往{job.area_name}", step_count=self._nav_back_ticks)
 

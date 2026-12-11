@@ -3,6 +3,7 @@ from __future__ import annotations
 import threading
 import time
 import traceback
+from dataclasses import replace
 from collections.abc import Callable
 from typing import Literal, Protocol
 
@@ -40,6 +41,7 @@ class WindowController(Protocol):
         mode: Literal["background", "foreground"] = "background",
         jitter_px: int = 4,
     ) -> tuple[int, int]: ...
+    def drag(self, x0: int, y0: int, x1: int, y1: int, *, steps: int = 15) -> None: ...
 
 
 class OcrProvider(Protocol):
@@ -254,6 +256,31 @@ class CrusadeRunner:
                         f"等待 {plan.wait_sec:.1f} 秒观察界面切换"
                     ),
                     click_px=list(actual),
+                )
+        elif plan.kind == ActionKind.DRAG:
+            # Both ends must pass the click guard (the release lands on whatever is under the end).
+            assert plan.target_px is not None and plan.drag_to_px is not None
+            refused = next(
+                (
+                    v
+                    for v in (
+                        self._machine.guard.verify_click(observation, replace(plan, kind=ActionKind.CLICK, target_px=pt))
+                        for pt in (plan.target_px, plan.drag_to_px)
+                    )
+                    if not v.allowed
+                ),
+                None,
+            )
+            if refused is not None:
+                self.stats.safety_blocks += 1
+                self._emit_log("SAFETY", f"【{plan.state.zh_label}】拖动被护栏拒绝：{refused.reason}（未拖动）")
+            elif self._config.dry_run:
+                self._emit_log("DRYRUN", f"【{plan.state.zh_label}】{plan.reason} → 只读演练不实际拖动")
+            else:
+                self._window.drag(*plan.target_px, *plan.drag_to_px)
+                self._emit_log(
+                    "ACTION",
+                    f"【{plan.state.zh_label}】{plan.reason} → 已从 {plan.target_px} 拖到 {plan.drag_to_px}",
                 )
         elif plan.kind == ActionKind.STOP:
             level = (

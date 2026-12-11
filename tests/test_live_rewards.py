@@ -891,3 +891,148 @@ class WelfareGuardTest(unittest.TestCase):
 
     def test_real_buy_stamina_wording_still_stops(self) -> None:
         self.assertIsNotNone(self.guard.inspect_screen(_obs(_box("是否购买体力？", 0.5, 0.4, w=200))).blocking_state)
+
+
+# 冒险 → 挑战关卡, live 2026-12-11 (ct-poke-cat-* captures).
+ADVENTURE_PAGE = (_box("冒险", 0.062, 0.033), _box("挑战关卡", 0.565, 0.305), _box("讨伐", 0.220, 0.555), _box("素材关卡", 0.453, 0.883))
+TAG_YS = (0.155, 0.314, 0.475, 0.636, 0.795)
+
+
+def _challenge_page(centre: str, tag: str, rows) -> FrameObservation:
+    from cherrytale_auto.domain.models import ActivityStageRow
+
+    boxes = [
+        _box("挑战关卡", 0.084, 0.033),
+        _box("依开始时间", 0.207, 0.100),
+        _box("难度", 0.651, 0.186),
+        _box(centre, 0.525, 0.197, w=160),
+        _box("通关奖励", 0.805, 0.220),
+    ] + [_box(tag, 0.158, y) for y in TAG_YS]
+    stage_rows = tuple(
+        ActivityStageRow(stage_no=i + 1, px=(880, int(640 * ny)), unlocked=u, stars=st)
+        for i, ((u, st), ny) in enumerate(zip(rows, (0.328, 0.453, 0.578)))
+    )
+    return FrameObservation.from_boxes(
+        timestamp=100.0, image_width=1136, image_height=640, ocr_boxes=boxes, activity_stage_rows=stage_rows
+    )
+
+
+class ChallengeStageTest(unittest.TestCase):
+    def _machine(self, area: str, system: str = "challenge", stage_no: int = 0, mode: str = "first_clear"):
+        from cherrytale_auto.domain import DailySuiteStateMachine
+        from cherrytale_auto.domain.daily_models import StageQueueItem
+
+        item = StageQueueItem(
+            system_key=system, system_label="挑战关卡", sub_key="x", sub_label="战术教学（0体力首通战术关卡）",
+            area_name=area, stage_no=stage_no, exec_mode=mode, run_count=1, clear_strategy="push_only",
+        )
+        cfg = RunConfig(daily=DailyRoutineConfig(enabled_tasks=["universal_stages"], universal_queue=[item]))
+        return DailySuiteStateMachine(RULES, cfg)
+
+    def test_route_category_then_lowest_unfinished_stage(self) -> None:
+        m = self._machine("战术关卡【初阶战策】")
+        self.assertEqual(m.decide(_obs(*LIVE_LOBBY)).target_label, "冒险")
+        self.assertEqual(m.decide(_obs(*ADVENTURE_PAGE)).target_label, "挑战关卡")
+        plan = m.decide(_challenge_page("修炼之间【佐佐木小次郎】", "常驻活动", ((True, 0), (False, 0), (False, 0))))
+        self.assertEqual(plan.target_label, "分类")
+        self.assertAlmostEqual(plan.target_px[1] / 640, 0.195, places=2)
+        plan = m.decide(_challenge_page("战术关卡【初阶战策】", "战术教学", ((True, 1), (True, 3), (True, 3))))
+        self.assertEqual(plan.target_label, "关卡1")
+
+    def test_catalog_advent_hero_area_is_found_on_challenge_page(self) -> None:
+        m = self._machine("英雄降临【加百列】", system="advent", stage_no=5, mode="daily_farm")
+        self.assertEqual(m.decide(_obs(*LIVE_LOBBY)).target_label, "冒险")  # not the lobby 降临 entry
+        m.decide(_obs(*ADVENTURE_PAGE))
+        plan = m.decide(_challenge_page("修炼之间【佐佐木小次郎】", "常驻活动", ((True, 0),) * 3))
+        self.assertAlmostEqual(plan.target_px[1] / 640, 0.269, places=2)
+        plan = m.decide(_challenge_page("英雄降临【加百列】", "常驻降临", ((True, 3),) * 3))
+        self.assertIn("右侧只看得到前 3 关", m.stats.report.to_detailed_markdown())
+
+    def test_cards_are_tried_then_list_dragged_then_skipped_when_nothing_new(self) -> None:
+        m = self._machine("战术关卡【决战指挥】")
+        m.decide(_obs(*LIVE_LOBBY))
+        m.decide(_obs(*ADVENTURE_PAGE))
+        m.decide(_challenge_page("修炼之间【佐佐木小次郎】", "常驻活动", ((True, 0),) * 3))
+        # The list may be scrolled from last time: first a drag back to the top, repeated until
+        # the cards stop moving.
+        top = m.decide(_challenge_page("战术关卡【初阶战策】", "战术教学", ((True, 0),) * 3))
+        self.assertEqual(top.kind, ActionKind.DRAG)
+        self.assertGreater(top.drag_to_px[1], top.target_px[1])
+        titles = ("战术关卡【初阶战策】", "战术关卡【精密对抗】", "战术关卡【战场应对】", "战术关卡【初阶战策】", "战术关卡【精密对抗】")
+        clicked = []
+        for t in titles:
+            plan = m.decide(_challenge_page(t, "战术教学", ((True, 0),) * 3))
+            clicked.append(round(plan.target_px[1] / 640, 2))
+            self.assertEqual(plan.target_label, "区域卡片")
+        self.assertEqual(len(set(clicked)), 5)  # each visible card once
+        plan = m.decide(_challenge_page("战术关卡【初阶战策】", "战术教学", ((True, 0),) * 3))
+        self.assertEqual(plan.kind, ActionKind.DRAG)
+        # After the drag only known areas show (each card clicked, title unchanged -> one retry each):
+        # nothing new -> honest skip, never a second drag.
+        drags = 0
+        for _ in range(20):
+            plan = m.decide(_challenge_page("战术关卡【战场应对】", "战术教学", ((True, 0),) * 3))
+            if plan is None or plan.target_label not in ("区域卡片", "卡片列表"):
+                break
+            drags += plan.kind == ActionKind.DRAG
+        self.assertEqual(drags, 0)
+        self.assertIn("没找到", m.stats.report.to_detailed_markdown())
+
+
+# Live 2026-12-11 战术关卡 fight: HUD frames carry no cue word, then the pause menu the bot caused.
+BATTLE_HUD = (_box("2:57", 0.10, 0.03, w=40), _box("战术关卡【初阶战策】关卡1", 0.21, 0.03, w=200), _box("暴击", 0.83, 0.20), _box("Auto)", 0.08, 0.88, w=40))
+PAUSE_MENU = (
+    _box("完成1次风系的追击", 0.447, 0.195, w=200),
+    _box("关卡提示", 0.264, 0.489),
+    _box("继续", 0.333, 0.856, w=40),
+    _box("重新挑战", 0.504, 0.856),
+    _box("离开", 0.674, 0.856, w=40),
+)
+
+
+class CardClickRetryTest(unittest.TestCase):
+    def test_swallowed_card_click_is_retried_once_before_moving_on(self) -> None:
+        m = ChallengeStageTest()._machine("战术关卡【决战指挥】")
+        m.decide(_obs(*LIVE_LOBBY))
+        m.decide(_obs(*ADVENTURE_PAGE))
+        m.decide(_challenge_page("修炼之间【佐佐木小次郎】", "常驻活动", ((True, 0),) * 3))
+        m.decide(_challenge_page("战术关卡【初阶战策】", "战术教学", ((True, 0),) * 3))  # drag to top
+        first = m.decide(_challenge_page("战术关卡【初阶战策】", "战术教学", ((True, 0),) * 3))
+        again = m.decide(_challenge_page("战术关卡【初阶战策】", "战术教学", ((True, 0),) * 3))
+        self.assertEqual(again.target_px, first.target_px)
+        self.assertIn("再点一次", again.reason)
+        nxt = m.decide(_challenge_page("战术关卡【初阶战策】", "战术教学", ((True, 0),) * 3))
+        self.assertNotEqual(nxt.target_px, first.target_px)
+
+
+class FarmBattleScreenTest(unittest.TestCase):
+    def _in_stage(self):
+        m = ChallengeStageTest()._machine("战术关卡【初阶战策】")
+        m.decide(_obs(*LIVE_LOBBY))
+        m.decide(_obs(*ADVENTURE_PAGE))
+        m.decide(_challenge_page("修炼之间【佐佐木小次郎】", "常驻活动", ((True, 0),) * 3))
+        m.decide(_challenge_page("战术关卡【初阶战策】", "战术教学", ((True, 1), (True, 3), (True, 3))))
+        return m
+
+    def test_battle_hud_is_never_navigated_away_from(self) -> None:
+        m = self._in_stage()
+        for _ in range(6):
+            plan = m.decide(_obs(*BATTLE_HUD))
+            if plan is not None and plan.kind == ActionKind.CLICK:
+                self.assertNotIn("返回", plan.reason)
+                self.assertNotIn("主页", plan.reason)
+
+    def test_pause_menu_resumes_the_fight(self) -> None:
+        m = self._in_stage()
+        plan = m.decide(_obs(*PAUSE_MENU))
+        self.assertEqual(plan.target_label, "继续")
+
+
+class AreaTitleMatchTest(unittest.TestCase):
+    def test_known_misread_matches_but_element_difference_does_not(self) -> None:
+        from cherrytale_auto.domain.farming_machine import _area_title_matches, _relic_key
+
+        self.assertTrue(_area_title_matches(_relic_key("封印的挑战(土) ─【加西莫多】"), _relic_key("封印的挑战（士）")))
+        self.assertTrue(_area_title_matches(_relic_key("封印的挑战(风) ─【疯帽子】"), _relic_key("封印的挑战（风）")))
+        self.assertFalse(_area_title_matches(_relic_key("水晶灵脉(火)"), _relic_key("水晶灵脉（水）")))
+        self.assertFalse(_area_title_matches(_relic_key("英雄降临【加百列】"), _relic_key("英雄降临【碧丝】")))

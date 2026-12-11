@@ -633,6 +633,13 @@ def extract_activity_stage_rows(
     rows: list[ActivityStageRow] = []
     for i, ny in enumerate(_STAGE_ROW_NY):
         cx, cy = int(_STAGE_MEDAL_NX * cw), int(ny * ch)
+        # Areas with fewer stages (挑战关卡 often has 3) leave the slot as flat near-white
+        # background (std <= 4); a real row panel, locked or not, has std >= 7 (live 2026-12-11).
+        ex = int(0.745 * cw)
+        edge = cropped_rgb[cy - int(20 * sy) : cy + int(20 * sy), ex - int(6 * sx) : ex + int(6 * sx)]
+        edge = edge.reshape(-1, 3).astype(np.float32)
+        if edge.size and float(edge.std(axis=0).mean()) < 5.0 and float(edge.mean()) > 190:
+            continue
         medal = cropped_rgb[cy - int(18 * sy) : cy + int(12 * sy), cx - int(15 * sx) : cx + int(15 * sx)]
         medal = medal.reshape(-1, 3).astype(np.int16)
         if medal.size == 0:
