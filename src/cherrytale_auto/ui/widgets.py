@@ -4,31 +4,17 @@ from collections.abc import Callable
 
 from PIL import Image
 from PySide6.QtCore import Property, QEasingCurve, QPropertyAnimation, QSize, Qt, Signal
-from PySide6.QtGui import QColor, QImage, QPainter, QPen, QPixmap
-from PySide6.QtWidgets import (
-    QFrame,
-    QHBoxLayout,
-    QLabel,
-    QLineEdit,
-    QPushButton,
-    QSizePolicy,
-    QVBoxLayout,
-    QWidget,
-)
+from PySide6.QtGui import QColor, QImage, QPainter, QPixmap
+from PySide6.QtWidgets import QFrame, QHBoxLayout, QLabel, QLineEdit, QPushButton, QSizePolicy, QVBoxLayout, QWidget
 
 from cherrytale_auto.ui.theme import DARK_TOKENS, ThemeTokens, codex_icon, codex_pixmap
 
 
 def pil_to_qpixmap(pil_img: Image.Image, max_w: int, max_h: int) -> QPixmap:
     rgb = pil_img.convert("RGB")
-    data = rgb.tobytes("raw", "RGB")
-    qimg = QImage(data, rgb.width, rgb.height, rgb.width * 3, QImage.Format.Format_RGB888).copy()
-    pix = QPixmap.fromImage(qimg)
-    return pix.scaled(
-        max_w,
-        max_h,
-        Qt.AspectRatioMode.KeepAspectRatio,
-        Qt.TransformationMode.SmoothTransformation,
+    qimg = QImage(rgb.tobytes("raw", "RGB"), rgb.width, rgb.height, rgb.width * 3, QImage.Format.Format_RGB888).copy()
+    return QPixmap.fromImage(qimg).scaled(
+        max_w, max_h, Qt.AspectRatioMode.KeepAspectRatio, Qt.TransformationMode.SmoothTransformation
     )
 
 
@@ -353,7 +339,7 @@ class SettingsGroupCard(QFrame):
         self._vbox = QVBoxLayout(self)
         self._vbox.setContentsMargins(0, 2, 0, 2)
         self._vbox.setSpacing(0)
-        self._row_count = 0
+        self._entries: list[tuple[QFrame | None, QWidget]] = []
 
     def add_row(
         self,
@@ -363,7 +349,8 @@ class SettingsGroupCard(QFrame):
         *,
         tokens: ThemeTokens = DARK_TOKENS,
     ) -> QWidget:
-        if self._row_count > 0:
+        line: QFrame | None = None
+        if self._entries:
             line = QFrame(self)
             line.setObjectName("Hairline")
             self._vbox.addWidget(line)
@@ -392,11 +379,12 @@ class SettingsGroupCard(QFrame):
             lay.addWidget(control, 0, Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter)
 
         self._vbox.addWidget(row)
-        self._row_count += 1
+        self._entries.append((line, row))
         return row
 
     def add_block(self, widget: QWidget) -> QWidget:
-        if self._row_count > 0:
+        line: QFrame | None = None
+        if self._entries:
             line = QFrame(self)
             line.setObjectName("Hairline")
             self._vbox.addWidget(line)
@@ -407,8 +395,21 @@ class SettingsGroupCard(QFrame):
         lay.addWidget(widget)
         wrap.setMinimumHeight(widget.sizeHint().height() + 24)
         self._vbox.addWidget(wrap)
-        self._row_count += 1
+        self._entries.append((line, wrap))
         return wrap
+
+    def set_row_visible(self, target_row: QWidget, visible: bool) -> None:
+        """Show or hide a row while keeping 1px internal hairlines clean without double lines."""
+        target_row.setVisible(visible)
+        seen_visible = False
+        for line, row in self._entries:
+            row_vis = not row.isHidden()
+            if line is not None:
+                line.setVisible(row_vis and seen_visible)
+            if row_vis:
+                seen_visible = True
+        self._vbox.activate()
+        self.updateGeometry()
 
 
 class ActivityRailButton(QPushButton):

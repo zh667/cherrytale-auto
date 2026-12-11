@@ -29,7 +29,20 @@ from cherrytale_auto.domain.daily_models import (
     StageQueueItem,
 )
 from cherrytale_auto.domain.models import ActionPlan, RunConfig, RunStats, StopReason
-from cherrytale_auto.ui.daily_task_panels import POST_ACTION_LABELS, DailyTaskSettingsState, ValueBox
+from cherrytale_auto.ui.daily_task_panels import (
+    CRUSADE_INCOMP_OPTS,
+    CRUSADE_PART_OPTS,
+    CRUSADE_START_OPTS,
+    CRUSADE_STRAT_OPTS,
+    CRUSADE_TEAM_OPTS,
+    POST_ACTION_LABELS,
+    DailyTaskSettingsState,
+    ValueBox,
+    is_player_custom_text,
+    is_push_only_text,
+    is_skip_next_text,
+    is_sweep_from_start_text,
+)
 from cherrytale_auto.ui.home_page import HomePage
 from cherrytale_auto.ui.inspector_page import InspectorPage
 from cherrytale_auto.ui.report_dialog import show_execution_report_dialog
@@ -105,11 +118,11 @@ class CherryTaleAutoApp(QMainWindow, ShellChromeMixin):
         self.var_input_mode = ValueBox("background")
         self.var_click_jitter = ValueBox("4")
 
-        self.var_crusade_part = ValueBox("auto (自动：优先第一部)", cb)
-        self.var_sweep_mode = ValueBox("normal (推进当前/最新主线)", cb)
-        self.var_clear_strategy = ValueBox("three_star (三星优先)", cb)
-        self.var_incomplete_action = ValueBox("pause (直接暂停，推荐)", cb)
-        self.var_team_build_mode = ValueBox("auto_power (一键组队：战力优先)", cb)
+        self.var_crusade_part = ValueBox(CRUSADE_PART_OPTS[0], cb)
+        self.var_sweep_mode = ValueBox(CRUSADE_START_OPTS[0], cb)
+        self.var_clear_strategy = ValueBox(CRUSADE_STRAT_OPTS[0], cb)
+        self.var_incomplete_action = ValueBox(CRUSADE_INCOMP_OPTS[0], cb)
+        self.var_team_build_mode = ValueBox(CRUSADE_TEAM_OPTS[0], cb)
         self.var_target_area = ValueBox("", cb)
         self.var_max_stages = ValueBox("0")
         self.var_max_defeats = ValueBox("2")
@@ -360,21 +373,25 @@ class CherryTaleAutoApp(QMainWindow, ShellChromeMixin):
         )
 
     def _parse_config(self, *, dry_run: bool) -> RunConfig:
-        part_raw = str(self.var_crusade_part.get()).strip().split()[0]
-        crusade_part: Literal["auto", "part1", "part2"] = (
-            part_raw if part_raw in ("auto", "part1", "part2") else "auto"  # type: ignore[assignment]
-        )
-        sweep_from_start = str(self.var_sweep_mode.get()).strip().startswith("sweep")
+        p_txt = str(self.var_crusade_part.get()).strip()
+        if p_txt.startswith("part1") or "只推第一部" in p_txt:
+            crusade_part: Literal["auto", "part1", "part2"] = "part1"
+        elif p_txt.startswith("part2") or "只推第二部" in p_txt:
+            crusade_part = "part2"
+        else:
+            crusade_part = "auto"
+
+        sweep_from_start = is_sweep_from_start_text(str(self.var_sweep_mode.get()))
         clear_strategy: Literal["three_star", "push_only"] = (
-            "push_only" if str(self.var_clear_strategy.get()).strip().startswith("push_only") else "three_star"
+            "three_star"
+            if sweep_from_start
+            else ("push_only" if is_push_only_text(str(self.var_clear_strategy.get())) else "three_star")
         )
         incomplete_action: Literal["pause", "skip_next"] = (
-            "skip_next" if str(self.var_incomplete_action.get()).strip().startswith("skip_next") else "pause"
+            "skip_next" if is_skip_next_text(str(self.var_incomplete_action.get())) else "pause"
         )
         team_build_mode: Literal["auto_power", "player_custom"] = (
-            "player_custom"
-            if str(self.var_team_build_mode.get()).strip().startswith("player_custom")
-            else "auto_power"
+            "player_custom" if is_player_custom_text(str(self.var_team_build_mode.get())) else "auto_power"
         )
         post_code = POST_ACTION_LABELS.get(str(self.var_post_action.get()), "none")
         return RunConfig(

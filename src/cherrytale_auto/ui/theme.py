@@ -423,14 +423,17 @@ def build_app_stylesheet(t: ThemeTokens) -> str:
         width: 24px;
     }}
     QComboBox QAbstractItemView {{
-        background-color: {t.surface_raised};
+        background-color: {t.surface_bg};
         color: {t.text_primary};
         border: 1px solid {t.border_strong};
-        border-radius: 8px;
-        padding: 4px;
+        padding: 0px;
         outline: 0;
         selection-background-color: {t.surface_active};
         selection-color: {t.text_primary};
+    }}
+    QComboBox QAbstractItemView::item {{
+        min-height: 30px;
+        padding: 3px 10px;
     }}
     QListWidget {{
         background-color: {t.surface_bg};

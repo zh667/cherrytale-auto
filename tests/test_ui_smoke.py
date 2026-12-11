@@ -41,22 +41,38 @@ class TestCodexGuiSmoke(unittest.TestCase):
             app.apply_theme("dark")
             self.assertEqual(app._tokens.name, "dark")
 
+            # Case A: Normal push + push_only -> clear_strategy is push_only, incomplete row auto-hides
             app.var_target_area.set("第一部 3-6")
-            app.var_sweep_mode.set("sweep (从头查漏补星 1-1起)")
-            app.var_clear_strategy.set("push_only (推图优先：过关就行)")
-            app.var_incomplete_action.set("skip_next (本轮跳过找下一关)")
-            app.var_team_build_mode.set("player_custom (玩家自选固定阵容)")
+            app.var_sweep_mode.set("推进当前 / 最新主线")
+            app.var_clear_strategy.set("推图优先（过关就行）")
+            app.var_incomplete_action.set("本轮跳过继续下一关")
+            app.var_team_build_mode.set("玩家自选固定阵容")
+            app.select_task_gear("crusade")
+            self._qt_app.processEvents()
+            cfg_push = app._parse_config(dry_run=True)
+            self.assertTrue(cfg_push.dry_run)
+            self.assertEqual(cfg_push.target_area_code, "第一部 3-6")
+            self.assertFalse(cfg_push.sweep_from_start)
+            self.assertEqual(cfg_push.clear_strategy, "push_only")
+            self.assertEqual(cfg_push.incomplete_three_star_action, "skip_next")
+            self.assertEqual(cfg_push.team_build_mode, "player_custom")
+
+            # Case B: Sweep from start (从头补星) -> forces clear_strategy="three_star" (no push_only conflict!)
+            app.var_sweep_mode.set("从头查漏补星（1-1 起）")
             cfg = app._parse_config(dry_run=True)
-            self.assertTrue(cfg.dry_run)
-            self.assertEqual(cfg.target_area_code, "第一部 3-6")
             self.assertTrue(cfg.sweep_from_start)
-            self.assertEqual(cfg.clear_strategy, "push_only")
-            self.assertEqual(cfg.incomplete_three_star_action, "skip_next")
-            self.assertEqual(cfg.team_build_mode, "player_custom")
+            self.assertEqual(cfg.clear_strategy, "three_star")
             self.assertTrue(cfg.claim_star_chests)
             self.assertTrue(cfg.enable_wakeup_nav)
             self.assertTrue(cfg.diamond_guard_enabled)
             self.assertEqual(cfg.stamina_policy, "stop")
+
+            # Universal Stage Selector first_clear push_only also hides row_fc_incomplete
+            sel = app.selector_panel
+            sel.cb_fc_strategy.setCurrentText("推图优先（过关就行）")
+            self.assertTrue(sel.row_fc_incomplete.isHidden())
+            sel.cb_fc_strategy.setCurrentText("三星优先（达成全部三星条件）")
+            self.assertFalse(sel.row_fc_incomplete.isHidden())
 
             # Report modal smoke test
             rep = ExecutionReport(headline_status="已完成", stop_reason_zh="全部任务执行完毕", elapsed_sec=65)

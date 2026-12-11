@@ -173,54 +173,64 @@ class UniversalStageSelectorPanel(QWidget):
         self.mode_stack = QStackedWidget(self._left_host)
 
         # Page 0: First Clear
-        fc_card = SettingsGroupCard(self.mode_stack)
-        self.cb_fc_strategy = QComboBox(fc_card)
+        self.fc_card = SettingsGroupCard(self.mode_stack)
+        self.cb_fc_strategy = QComboBox(self.fc_card)
         self.cb_fc_strategy.setFixedWidth(285)
         self.cb_fc_strategy.addItems(["三星优先（达成全部三星条件）", "推图优先（过关就行）"])
-        fc_card.add_row("开荒目标", "三星优先会核对元素属性要求并追踪结算星数。", self.cb_fc_strategy, tokens=self._tokens)
+        self.fc_card.add_row(
+            "开荒目标", "选择「推图优先」时过关即继续，不检查结算星数。", self.cb_fc_strategy, tokens=self._tokens
+        )
 
-        self.cb_fc_incomplete = QComboBox(fc_card)
+        self.cb_fc_incomplete = QComboBox(self.fc_card)
         self.cb_fc_incomplete.setFixedWidth(285)
         self.cb_fc_incomplete.addItems(["立刻暂停（推荐：前面拿不到三星后面更难）", "跳过此关继续打下一关"])
-        fc_card.add_row("未满三星处理", "结算未拿到满星时的后续动作。", self.cb_fc_incomplete, tokens=self._tokens)
+        self.row_fc_incomplete = self.fc_card.add_row(
+            "未满三星处理", "仅在「三星优先」模式下生效。", self.cb_fc_incomplete, tokens=self._tokens
+        )
 
-        self.cb_fc_team = QComboBox(fc_card)
+        self.cb_fc_team = QComboBox(self.fc_card)
         self.cb_fc_team.setFixedWidth(285)
         self.cb_fc_team.addItems(["一键组队（最高战力 + 按条件自动换属性）", "玩家自选阵容（保留当前编队）"])
-        fc_card.add_row("出战阵容", "出战准备界面的配队策略。", self.cb_fc_team, tokens=self._tokens)
-        self.mode_stack.addWidget(fc_card)
+        self.fc_card.add_row("出战阵容", "出战准备界面的配队策略。", self.cb_fc_team, tokens=self._tokens)
+        self.mode_stack.addWidget(self.fc_card)
 
         # Page 1: Daily Farm
-        df_card = SettingsGroupCard(self.mode_stack)
-        self.cb_df_strategy = QComboBox(df_card)
+        self.df_card = SettingsGroupCard(self.mode_stack)
+        self.cb_df_strategy = QComboBox(self.df_card)
         self.cb_df_strategy.setFixedWidth(285)
         self.cb_df_strategy.addItems([
             "一键扫荡已三星的最高难度",
             "打能打过的最高难度优先（已通未三星则手打）",
             "锁定上方所选的具体小关",
         ])
-        df_card.add_row("刷取方式", "日常快速清体或手打推进更高难度层。", self.cb_df_strategy, tokens=self._tokens)
+        self.df_card.add_row("刷取方式", "日常快速清体或手打推进更高难度层。", self.cb_df_strategy, tokens=self._tokens)
 
-        self.sp_df_count = QSpinBox(df_card)
+        self.sp_df_count = QSpinBox(self.df_card)
         self.sp_df_count.setRange(0, 99)
         self.sp_df_count.setValue(5)
         self.sp_df_count.setSuffix(" 次")
         self.sp_df_count.setSpecialValueText("0 (刷满/清体)")
         self.sp_df_count.setFixedWidth(135)
-        df_card.add_row("刷取次数", "设为 0 表示刷完今日限次或直至体力耗尽。", self.sp_df_count, tokens=self._tokens)
+        self.df_card.add_row("刷取次数", "设为 0 表示刷完今日限次或直至体力耗尽。", self.sp_df_count, tokens=self._tokens)
 
-        self.cb_df_no_ticket = QComboBox(df_card)
+        self.cb_df_no_ticket = QComboBox(self.df_card)
         self.cb_df_no_ticket.setFixedWidth(285)
         self.cb_df_no_ticket.addItems(["安全跳过并记入战报（推荐）", "自动转为进图手打完成剩余次数"])
-        self.row_ticket_policy = df_card.add_row(
-            "无扫荡券处理", "仅消耗扫荡券的副本生效；免券副本自动隐藏。", self.cb_df_no_ticket, tokens=self._tokens
+        self.row_ticket_policy = self.df_card.add_row(
+            "无扫荡券处理", "仅消耗扫荡券的一键扫荡模式生效。", self.cb_df_no_ticket, tokens=self._tokens
         )
 
-        self.cb_df_team = QComboBox(df_card)
+        self.cb_df_team = QComboBox(self.df_card)
         self.cb_df_team.setFixedWidth(285)
         self.cb_df_team.addItems(["一键组队（最高战力 + 按条件自动换属性）", "玩家自选阵容（保留当前编队）"])
-        df_card.add_row("手打时阵容", "需要进图作战时的队伍配置。", self.cb_df_team, tokens=self._tokens)
-        self.mode_stack.addWidget(df_card)
+        self.row_df_team = self.df_card.add_row(
+            "手打时阵容", "需要进图作战时的队伍配置。", self.cb_df_team, tokens=self._tokens
+        )
+        self.mode_stack.addWidget(self.df_card)
+
+        self.cb_fc_strategy.currentTextChanged.connect(lambda _: self._refresh_scenario_visibility())
+        self.cb_df_strategy.currentTextChanged.connect(lambda _: self._refresh_scenario_visibility())
+        self.cb_df_no_ticket.currentTextChanged.connect(lambda _: self._refresh_scenario_visibility())
 
         left.addWidget(self.mode_stack)
 
@@ -414,9 +424,20 @@ class UniversalStageSelectorPanel(QWidget):
         else:
             self.segmented_mode.set_option_enabled("daily_farm", True)
             self.lbl_mode_notice.setVisible(False)
-            self.row_ticket_policy.setVisible(area.uses_sweep_ticket)
             self.segmented_mode.set_current(self._exec_mode)
             self._on_mode_switched(self._exec_mode)
+        self._refresh_scenario_visibility()
+
+    def _refresh_scenario_visibility(self) -> None:
+        fc_three_star = "推图优先" not in self.cb_fc_strategy.currentText()
+        self.fc_card.set_row_visible(self.row_fc_incomplete, fc_three_star)
+
+        is_sweep = "一键扫荡" in self.cb_df_strategy.currentText()
+        uses_ticket = bool(self._selected_area and self._selected_area.uses_sweep_ticket)
+        show_ticket = is_sweep and uses_ticket
+        self.df_card.set_row_visible(self.row_ticket_policy, show_ticket)
+        may_fight = (not is_sweep) or (show_ticket and "转" in self.cb_df_no_ticket.currentText())
+        self.df_card.set_row_visible(self.row_df_team, may_fight)
 
     def _on_mode_switched(self, key: str) -> None:
         if key == "daily_farm" and self._selected_area and not self._selected_area.supports_sweep:
@@ -546,21 +567,15 @@ class UniversalStageSelectorPanel(QWidget):
         self._refresh_queue_ui()
 
     def _move_queue(self, delta: int) -> None:
-        row = self._queue_list.currentRow()
-        target = row + delta
+        row, target = self._queue_list.currentRow(), self._queue_list.currentRow() + delta
         if 0 <= row < len(self._queue_items) and 0 <= target < len(self._queue_items):
-            self._queue_items[row], self._queue_items[target] = (
-                self._queue_items[target],
-                self._queue_items[row],
-            )
+            self._queue_items[row], self._queue_items[target] = self._queue_items[target], self._queue_items[row]
             self._refresh_queue_ui()
             self._queue_list.setCurrentRow(target)
 
     def set_tokens(self, tokens: ThemeTokens) -> None:
         self._tokens = tokens
-        self.lbl_title.setStyleSheet(
-            f"font-size: 21px; font-weight: 700; color: {tokens.text_primary};"
-        )
+        self.lbl_title.setStyleSheet(f"font-size: 21px; font-weight: 700; color: {tokens.text_primary};")
         self.lbl_subtitle.setStyleSheet(f"font-size: 12.5px; color: {tokens.text_muted};")
         self.search_input.set_tokens(tokens)
         self.segmented_mode.set_tokens(tokens)
@@ -569,20 +584,14 @@ class UniversalStageSelectorPanel(QWidget):
         self.lbl_sec_mode.setStyleSheet(sec_css)
         self.lbl_area_meta.setStyleSheet(f"font-size: 12px; color: {tokens.text_muted};")
         self.lbl_mode_notice.setStyleSheet(
-            f"background-color: {tokens.warning_soft}; color: {tokens.warning}; "
-            "border-radius: 8px; padding: 7px 12px; font-size: 12px;"
+            f"background-color: {tokens.warning_soft}; color: {tokens.warning}; border-radius: 8px; padding: 7px 12px; font-size: 12px;"
         )
         self.btn_add.setIcon(codex_icon("plus", "#FFFFFF", 14))
         self.btn_run_now.setIcon(codex_icon("play", tokens.text_primary, 12))
-        self.lbl_q_title.setStyleSheet(
-            f"font-size: 13px; font-weight: 600; color: {tokens.text_primary};"
-        )
+        self.lbl_q_title.setStyleSheet(f"font-size: 13px; font-weight: 600; color: {tokens.text_primary};")
         self.lbl_q_badge.setStyleSheet(
-            f"background-color: {tokens.surface_raised}; color: {tokens.text_muted}; "
-            "border-radius: 9px; padding: 2px 8px; font-size: 11.5px;"
+            f"background-color: {tokens.surface_raised}; color: {tokens.text_muted}; border-radius: 9px; padding: 2px 8px; font-size: 11.5px;"
         )
         self._q_empty_icon.setPixmap(codex_pixmap("layers", tokens.text_muted, 26))
-        self._q_empty_title.setStyleSheet(
-            f"font-size: 13.5px; font-weight: 600; color: {tokens.text_secondary};"
-        )
+        self._q_empty_title.setStyleSheet(f"font-size: 13.5px; font-weight: 600; color: {tokens.text_secondary};")
         self._q_empty_sub.setStyleSheet(f"font-size: 12px; color: {tokens.text_muted};")

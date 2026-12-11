@@ -117,14 +117,25 @@ class SettingsPanel(QWidget):
         lay = self._make_section_header("连接与输入", "游戏窗口绑定与后台投递", page)
 
         card = SettingsGroupCard(page)
+        target_map = [
+            ("自动识别（优先网页端）", "auto"),
+            ("仅网页端 Chrome", "chrome"),
+            ("仅本地 PC 客户端", "pc_client"),
+        ]
         cb_target = QComboBox(card)
-        cb_target.setFixedWidth(185)
-        cb_target.addItems(["auto", "chrome", "pc_client"])
-        cb_target.setCurrentText(str(self._app.var_target_type.get()))
-        cb_target.currentTextChanged.connect(self._on_target_type_changed)
+        cb_target.setFixedWidth(210)
+        cb_target.addItems([lbl for lbl, _ in target_map])
+        cur_t = str(self._app.var_target_type.get())
+        for idx_t, (_, code_t) in enumerate(target_map):
+            if code_t == cur_t:
+                cb_target.setCurrentIndex(idx_t)
+                break
+        cb_target.currentIndexChanged.connect(
+            lambda i: self._on_target_type_changed(target_map[i][1])
+        )
         card.add_row(
             "目标客户端优先级",
-            "auto 优先匹配独立游戏专用 Chrome（1136×640 WebGL）及本地 PC 客户端。",
+            "默认自动匹配独立游戏专用 Chrome（1136×640 WebGL）及本地 PC 客户端。",
             cb_target,
             tokens=self._tokens,
         )
@@ -148,14 +159,21 @@ class SettingsPanel(QWidget):
             tokens=self._tokens,
         )
 
+        input_map = [
+            ("后台静默点击（不抢鼠标）", "background"),
+            ("前台焦点模拟点击", "foreground"),
+        ]
         cb_input = QComboBox(card)
-        cb_input.setFixedWidth(185)
-        cb_input.addItems(["background", "foreground"])
-        cb_input.setCurrentText(str(self._app.var_input_mode.get()))
-        cb_input.currentTextChanged.connect(self._app.var_input_mode.set)
+        cb_input.setFixedWidth(210)
+        cb_input.addItems([lbl for lbl, _ in input_map])
+        cur_in = str(self._app.var_input_mode.get())
+        cb_input.setCurrentIndex(1 if cur_in == "foreground" else 0)
+        cb_input.currentIndexChanged.connect(
+            lambda i: self._app.var_input_mode.set(input_map[i][1])
+        )
         card.add_row(
             "鼠标点击投递方式",
-            "background 通过后台窗口消息静默点击，不抢占你当前使用的鼠标焦点。",
+            "后台静默点击通过窗口消息直接投递，挂机时不抢占你正在使用的鼠标焦点。",
             cb_input,
             tokens=self._tokens,
         )
@@ -216,12 +234,14 @@ class SettingsPanel(QWidget):
 
         sw_snd = CodexSwitch(bool(du.var_toast_sound.get()), tokens=self._tokens, parent=n_card)
         sw_snd.toggled.connect(du.var_toast_sound.set)
-        n_card.add_row(
+        row_snd = n_card.add_row(
             "通知伴随系统提示音",
             "推送桌面通知时同步播放轻提示音。",
             sw_snd,
             tokens=self._tokens,
         )
+        sw_toast.toggled.connect(lambda on: n_card.set_row_visible(row_snd, on))
+        n_card.set_row_visible(row_snd, sw_toast.isChecked())
 
         sw_dlg = CodexSwitch(bool(du.var_show_report_dlg.get()), tokens=self._tokens, parent=n_card)
         sw_dlg.toggled.connect(du.var_show_report_dlg.set)
