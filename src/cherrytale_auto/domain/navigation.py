@@ -224,6 +224,40 @@ def navigate_back_to_lobby(
     )
 
 
+# `Global_TextDialog` (系统讯息) has a pure-icon close button at the right end of its title bar.
+# Measured on a live 1136x640 WebGL frame: title centre (0.501, 0.331), close icon (0.750, 0.310).
+_TEXT_DIALOG_CLOSE_OFFSET = (0.249, -0.021)
+
+
+def dismiss_stamina_popup(obs: FrameObservation) -> ActionPlan | None:
+    """Plan a click that only closes a stamina / buy-stamina dialog (never `购买体力` / `使用道具`)."""
+    close_btn = find_box(obs, ("关闭", "取消"), roi=(0.10, 0.10, 0.95, 0.95), exact=True)
+    if close_btn is not None:
+        return ActionPlan(
+            kind=ActionKind.CLICK,
+            state=ScreenState.STAMINA_EXHAUSTED,
+            reason=f"体力已耗尽：点击「{close_btn.text}」收起体力弹窗（不买体力、不喝药）",
+            target_px=close_btn.bbox.center,
+            target_label=close_btn.text,
+            matched_box=close_btn,
+            allow_on_stamina_dismiss=True,
+            wait_sec=1.0,
+        )
+    title = find_box(obs, ("系统讯息",), exact=True)
+    if title is not None and abs(title.norm_x - 0.5) <= 0.08 and 0.20 <= title.norm_y <= 0.45:
+        dx, dy = _TEXT_DIALOG_CLOSE_OFFSET
+        return ActionPlan(
+            kind=ActionKind.CLICK,
+            state=ScreenState.STAMINA_EXHAUSTED,
+            reason="体力已耗尽：点击「系统讯息」弹窗右上角的关闭图标（不买体力、不喝药）",
+            target_px=obs.viewport.to_px(title.norm_x + dx, title.norm_y + dy),
+            target_label="关闭",
+            allow_on_stamina_dismiss=True,
+            wait_sec=1.0,
+        )
+    return None
+
+
 def extract_remaining_attempts(
     obs: FrameObservation,
     *,

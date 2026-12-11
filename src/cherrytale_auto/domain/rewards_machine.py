@@ -4,7 +4,7 @@ from dataclasses import dataclass, field
 from typing import Literal
 
 from .daily_models import ExecutionReport
-from .models import ActionKind, ActionPlan, FrameObservation, RunConfig, ScreenState
+from .models import ActionKind, ActionPlan, FrameObservation, OcrBox, RunConfig, ScreenState
 from .navigation import (
     find_box,
     is_on_main_lobby,
@@ -26,6 +26,12 @@ class _SubStep:
     claimed: bool = False
     invited_banquet: bool = False
     sub_tab_idx: int = 0
+    wait_ticks: int = 0
+
+
+def _find_entry(obs: FrameObservation, label: str) -> OcrBox | None:
+    """Prefer an exact label (lobby has both `任务` and `征途任务`), then fall back to substring."""
+    return find_box(obs, (label,), exact=True) or find_box(obs, (label,))
 
 
 @dataclass
@@ -103,12 +109,13 @@ class RewardsStateMachine:
         popup = try_dismiss_reward_or_popup(obs, self.guard, state=state_enum)
         if popup is not None:
             cur = self._steps[self._idx]
-            self.report.record_task(
-                self.mode,
-                status="completed",
-                action=f"已完成「{cur.title}」领取交互",
-                reward=f"「{cur.title}」奖励已入账",
-            )
+            if cur.claimed:
+                self.report.record_task(
+                    self.mode,
+                    status="completed",
+                    action=f"已完成「{cur.title}」领取交互",
+                    reward=f"「{cur.title}」奖励已入账",
+                )
             return popup
 
         step = self._steps[self._idx]
@@ -135,12 +142,18 @@ class RewardsStateMachine:
     def _navigate_into_route(
         self, step: _SubStep, obs: FrameObservation, state_enum: ScreenState
     ) -> ActionPlan | None:
-        """Navigate from lobby through `step.route` (e.g. `('冒险', '辉煌航迹')`)."""
+        """Navigate from lobby through `step.route` (e.g. `('冒险', '辉煌航迹')`).
+
+        Returns None only when the entry cannot be found (the skip is recorded in the report);
+        after an entry was clicked it keeps waiting for the target page instead of treating
+        a still-loading frame as "step finished" (bounded by `step.max_ticks`).
+        """
         # Check if a direct shortcut exists on screen (e.g. "宴席" directly on lobby!)
         last_target = step.route[-1]
-        direct = find_box(obs, (last_target,))
+        direct = _find_entry(obs, last_target)
         if direct is not None and step.route_idx < len(step.route):
             step.route_idx = len(step.route)
+            step.wait_ticks = 0
             return ActionPlan(
                 kind=ActionKind.CLICK,
                 state=state_enum,
@@ -159,9 +172,10 @@ class RewardsStateMachine:
 
         if step.route_idx < len(step.route):
             hop = step.route[step.route_idx]
-            hop_box = find_box(obs, (hop,))
+            hop_box = _find_entry(obs, hop)
             if hop_box is not None:
                 step.route_idx += 1
+                step.wait_ticks = 0
                 return ActionPlan(
                     kind=ActionKind.CLICK,
                     state=state_enum,
@@ -176,6 +190,7 @@ class RewardsStateMachine:
                 alt = find_box(obs, ("征途", "冒险里程", "盛典", "嘉年华", "在线奖励"))
                 if alt is not None:
                     step.route_idx = len(step.route)
+                    step.wait_ticks = 0
                     return ActionPlan(
                         kind=ActionKind.CLICK,
                         state=state_enum,
@@ -185,7 +200,27 @@ class RewardsStateMachine:
                         matched_box=alt,
                         wait_sec=1.3,
                     )
-        return None
+
+        if step.route_idx == 0:
+            self.report.record_task(
+                self.mode,
+                status="partial",
+                skip_reason=f"{step.title}：在大厅上没找到「{step.route[0]}」入口，已跳过",
+            )
+            return None
+
+        # An entry was clicked but the target page is not recognised yet: wait for it.
+        step.wait_ticks += 1
+        if is_on_main_lobby(obs) and step.wait_ticks >= 3:
+            # The click did not take effect (still on lobby) -> retry from the first hop.
+            step.route_idx = 0
+            step.wait_ticks = 0
+        return ActionPlan(
+            kind=ActionKind.WAIT,
+            state=state_enum,
+            reason=f"【{step.title}】已点击入口，等待页面加载...",
+            wait_sec=1.0,
+        )
 
     def _handle_step(
         self, step: _SubStep, obs: FrameObservation, state_enum: ScreenState
@@ -228,15 +263,7 @@ class RewardsStateMachine:
             k in joined for k in ("开动", "免费开动", "已完成当前宴席", "下次宴席", "下次开动", "非宴席时间", "一键邀请")
         )
         if not in_banquet:
-            nav = self._navigate_into_route(step, obs, state_enum)
-            if nav is not None:
-                return nav
-            return ActionPlan(
-                kind=ActionKind.WAIT,
-                state=state_enum,
-                reason="正在等待宴席页面加载...",
-                wait_sec=1.0,
-            )
+            return self._navigate_into_route(step, obs, state_enum)
 
         if any(k in joined for k in ("已完成当前宴席", "非宴席时间", "下次宴席开启时间", "下次开动")):
             if not step.claimed:

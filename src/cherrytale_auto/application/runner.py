@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import threading
 import time
+import traceback
 from collections.abc import Callable
 from typing import Literal, Protocol
 
@@ -385,8 +386,11 @@ class CrusadeRunner:
             try:
                 plan = self.step_once()
             except Exception as exc:
-                self.stats.stop_reason = StopReason.WINDOW_LOST
-                self._emit_log("ERROR", f"运行中发生意外异常，为保证安全已立刻停机：{exc}")
+                self.stats.stop_reason = StopReason.INTERNAL_ERROR
+                self._emit_log(
+                    "ERROR",
+                    f"运行中发生意外异常，为保证安全已立刻停机：{exc!r}\n{traceback.format_exc()}",
+                )
                 break
 
             if plan.kind == ActionKind.STOP:
@@ -441,6 +445,7 @@ class CrusadeRunner:
             StopReason.DEFEAT_LIMIT,
             StopReason.WEBGL_CRASH,
             StopReason.WINDOW_LOST,
+            StopReason.INTERNAL_ERROR,
         )
         if self.stats.stop_reason in (
             StopReason.ALL_TASKS_DONE,

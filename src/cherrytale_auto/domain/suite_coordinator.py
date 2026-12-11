@@ -5,10 +5,18 @@ from .config_loader import CrusadeRules
 from .daily_models import TASK_TITLES_ZH
 from .farming_machine import FarmingStateMachine
 from .models import ActionKind, ActionPlan, FrameObservation, RunConfig, RunStats, ScreenState, StopReason
-from .navigation import is_on_main_lobby, navigate_back_to_lobby, try_dismiss_reward_or_popup
+from .navigation import (
+    dismiss_stamina_popup,
+    is_on_main_lobby,
+    navigate_back_to_lobby,
+    try_dismiss_reward_or_popup,
+)
 from .rewards_machine import RewardsStateMachine
 from .safety import DiamondSafetyGuard
 from .state_machine import CrusadeStateMachine
+
+_STAMINA_TASKS = ("relic", "crusade", "universal_stages")
+_ZERO_STAMINA_TASKS = frozenset({"banquet_idle", "material", "arena", "awards"})
 
 
 class DailySuiteStateMachine:
@@ -30,6 +38,8 @@ class DailySuiteStateMachine:
         self._task_idx: int = 0
         self._active_handler: object | None = None
         self._wakeup_ticks: int = 0
+        self._stamina_drained: bool = False
+        self._stamina_dismiss_attempts: int = 0
 
     @property
     def guard(self) -> DiamondSafetyGuard:
@@ -92,16 +102,23 @@ class DailySuiteStateMachine:
 
         if finding.blocking_state == ScreenState.STAMINA_EXHAUSTED:
             cur_key = self.current_task_key()
-            # If stamina runs out during Relic / Crusade / Universal farming, we can STILL run 0-stamina
-            # tail tasks like `awards` (claiming daily mission boxes & mail)!
-            if cur_key in ("relic", "crusade", "universal_stages") and self._has_zero_stamina_tail_tasks():
+            # Stamina ran out while farming: close the dialog and continue with 0-stamina tail
+            # tasks (e.g. `awards`). The dialog only offers 购买体力 / 使用道具 plus a close
+            # icon, so we never click anything but the close control.
+            if not self._stamina_drained and cur_key in _STAMINA_TASKS and self._has_zero_stamina_tail_tasks():
+                self._stamina_drained = True
                 self.stats.report.record_task(
                     cur_key,
                     status="partial",
                     skip_reason="体力已耗尽（按安全策略不买钻/不吃药），自动结束耗体刷图并前往领取日常奖励",
                 )
                 self._advance_to_next_zero_stamina_task()
-                return navigate_back_to_lobby(observation, self.guard, purpose_zh="体力耗尽后前往收尾领奖")
+            if self._stamina_drained and self._stamina_dismiss_attempts < 3:
+                plan = dismiss_stamina_popup(observation)
+                if plan is not None:
+                    self._stamina_dismiss_attempts += 1
+                    self.stats.last_state = plan.state
+                    return plan
 
             self.stats.stop_reason = StopReason.STAMINA_EXHAUSTED
             self.stats.report.record_task(
@@ -109,12 +126,14 @@ class DailySuiteStateMachine:
                 status="partial",
                 skip_reason="体力不足，已按安全策略自动停机（不买钻、不自动喝药）",
             )
+            self._record_remaining_tasks_skipped("体力耗尽停机，未执行", include_current=self._stamina_drained)
             return ActionPlan(
                 kind=ActionKind.STOP,
                 state=ScreenState.STAMINA_EXHAUSTED,
                 reason=finding.reason,
                 stop_reason=StopReason.STAMINA_EXHAUSTED,
             )
+        self._stamina_dismiss_attempts = 0
 
         if finding.blocking_state == ScreenState.PROMO_POPUP:
             # Delegate promo safe-close search to CrusadeStateMachine
@@ -124,14 +143,18 @@ class DailySuiteStateMachine:
         return self._dispatch_queue(observation)
 
     def _has_zero_stamina_tail_tasks(self) -> bool:
-        zero_stamina = {"banquet_idle", "material", "arena", "awards"}
-        return any(t in zero_stamina for t in self._queue[self._task_idx + 1 :])
+        return any(t in _ZERO_STAMINA_TASKS for t in self._queue[self._task_idx + 1 :])
+
+    def _record_remaining_tasks_skipped(self, reason: str, *, include_current: bool = False) -> None:
+        start = self._task_idx if include_current else self._task_idx + 1
+        for k in self._queue[start:]:
+            if k != "wakeup":
+                self.stats.report.record_task(k, status="skipped", skip_reason=reason)
 
     def _advance_to_next_zero_stamina_task(self) -> None:
-        zero_stamina = {"banquet_idle", "material", "arena", "awards"}
         self._active_handler = None
         self._task_idx += 1
-        while self._task_idx < len(self._queue) and self._queue[self._task_idx] not in zero_stamina:
+        while self._task_idx < len(self._queue) and self._queue[self._task_idx] not in _ZERO_STAMINA_TASKS:
             skipped_k = self._queue[self._task_idx]
             self.stats.report.record_task(
                 skipped_k,

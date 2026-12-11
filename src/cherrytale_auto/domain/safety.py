@@ -293,21 +293,29 @@ class DiamondSafetyGuard:
                 matched_terms=("top_currency_bar",),
             )
 
-        # 1. Re-run Layer 1 screen check (defends against stale or synthetic plans)
+        target_norm = normalize_text(plan.target_label or "")
+        if plan.matched_box is not None and not target_norm:
+            target_norm = normalize_text(plan.matched_box.text)
+
+        # 1. Re-run Layer 1 screen check (defends against stale or synthetic plans).
+        # The only click ever allowed on a stamina / buy-stamina dialog is an explicit
+        # dismiss (`关闭` / `取消` / the title-bar close icon) flagged by the planner;
+        # it still has to pass every proximity check below.
         finding = self.inspect_screen(observation)
-        if finding.blocking_state in (
-            ScreenState.STAMINA_EXHAUSTED,
-            ScreenState.SPEND_MODAL_BLOCKED,
+        stamina_dismiss = (
+            finding.blocking_state == ScreenState.STAMINA_EXHAUSTED
+            and plan.allow_on_stamina_dismiss
+            and target_norm in self._SAFE_DISMISS_EXACT
+        )
+        if (
+            finding.blocking_state in (ScreenState.STAMINA_EXHAUSTED, ScreenState.SPEND_MODAL_BLOCKED)
+            and not stamina_dismiss
         ):
             return GuardVerdict(
                 allowed=False,
                 reason=f"二次护栏拒绝点击：{finding.reason}",
                 matched_terms=finding.matched_terms,
             )
-
-        target_norm = normalize_text(plan.target_label or "")
-        if plan.matched_box is not None and not target_norm:
-            target_norm = normalize_text(plan.matched_box.text)
 
         # 2. If screen is a promo/gift popup, strictly allow ONLY explicit safe dismiss buttons
         if finding.blocking_state == ScreenState.PROMO_POPUP:

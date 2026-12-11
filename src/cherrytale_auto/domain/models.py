@@ -217,6 +217,7 @@ class StopReason(str, Enum):
     STUCK_TIMEOUT = "stuck_timeout"
     WEBGL_CRASH = "webgl_crash"
     WINDOW_LOST = "window_lost"
+    INTERNAL_ERROR = "internal_error"
 
     @property
     def zh_label(self) -> str:
@@ -239,6 +240,7 @@ _STOP_REASON_ZH: dict[StopReason, str] = {
     StopReason.STUCK_TIMEOUT: "画面长时间静止或无响应，已自动防卡死停机",
     StopReason.WEBGL_CRASH: "网页版 Unity WebGL 内存溢出弹窗（请按 F5 刷新网页或改用本地客户端）",
     StopReason.WINDOW_LOST: "目标游戏窗口已关闭、失效或被最小化",
+    StopReason.INTERNAL_ERROR: "程序内部异常（已停机，详情见日志）",
 }
 
 
@@ -255,6 +257,7 @@ class ActionPlan:
     stop_reason: StopReason = StopReason.NONE
     matched_box: OcrBox | None = None
     allow_on_promo_dismiss: bool = False
+    allow_on_stamina_dismiss: bool = False
     allow_banquet_invite: bool = False
 
 

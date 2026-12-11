@@ -345,16 +345,17 @@ class CherryTaleAutoApp(QMainWindow, ShellChromeMixin):
                 self._append_log("WARN", "未发现可见的游戏窗口（请确认 Chrome 或客户端未最小化）。")
 
     def _sync_window_badge(self) -> None:
+        if not hasattr(self, "home_page"):  # saved prefs load before `_build_shell()`
+            return
         cand = self._selected_candidate()
-        t = self._tokens
         if cand is not None:
             short = cand.display_label()
             short = short[:30] + "…" if len(short) > 31 else short
             self.home_page.lbl_window_pill.setText(short)
-            self._conn_dot.setStyleSheet(f"background-color: {t.success}; border-radius: 4px;")
+            self._conn_dot.setStyleSheet(f"background-color: {self._tokens.success}; border-radius: 4px;")
         else:
             self.home_page.lbl_window_pill.setText("未检测到游戏窗口")
-            self._conn_dot.setStyleSheet(f"border: 1.5px solid {t.text_muted}; border-radius: 4px;")
+            self._conn_dot.setStyleSheet(f"border: 1.5px solid {self._tokens.text_muted}; border-radius: 4px;")
 
     def _selected_candidate(self) -> Any | None:
         chosen = str(self.var_window_choice.get())

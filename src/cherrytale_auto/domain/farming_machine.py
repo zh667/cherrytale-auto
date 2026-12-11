@@ -20,6 +20,17 @@ from .state_machine import CrusadeStateMachine
 
 _STAGE_NUM_RE = re.compile(r"(?:关卡|挑战|试炼|第)\s*(\d{1,3})")
 
+_VICTORY_CUES = ("获得经验", "获得道具", "章节完成", "秒后返回")
+_DEFEAT_CUES = ("失败了", "战斗失败", "挑战失败")
+
+
+def _count_victory_earned_stars(obs: FrameObservation) -> int | None:
+    """Lit stars on `BattleResult_Main`, or None when the 3 star rows were not detected."""
+    stars = obs.star_conditions
+    if len(stars) != 3:
+        return None
+    return sum(1 for c in stars if c.achieved)
+
 
 @dataclass
 class _FarmJob:
@@ -138,6 +149,9 @@ class FarmingStateMachine:
     _nav_back_ticks: int = 0
     _in_active_battle: bool = False
     _last_sweep_batch: int = 1
+    # A settlement screen stays visible for several ticks; count each appearance once.
+    _sweep_counted: bool = False
+    _result_counted: bool = False
     _finished: bool = False
 
     def __post_init__(self) -> None:
@@ -177,20 +191,27 @@ class FarmingStateMachine:
         state_enum = self._state_tag()
         joined = screen_joined_norm(obs)
 
+        if not any(normalize_text(c) in joined for c in _VICTORY_CUES + _DEFEAT_CUES):
+            self._result_counted = False
+
         # 1. Check sweep completion popup ("扫荡完成" / "已成功扫荡")
         if "扫荡完成" in joined or "已成功扫荡" in joined:
-            job.runs_done += self._last_sweep_batch
-            job.ticks_without_progress = 0
-            self.combat_helper.stats.sweeps_completed += self._last_sweep_batch
-            self.report.record_task(
-                self.task_key,
-                status="completed",
-                action=f"「{job.area_name}」完成扫荡（累计 {job.runs_done} 次）",
-                reward=f"「{job.area_name}」扫荡掉落素材",
-            )
+            if not self._sweep_counted:
+                self._sweep_counted = True
+                job.runs_done += self._last_sweep_batch
+                job.ticks_without_progress = 0
+                self.combat_helper.stats.sweeps_completed += self._last_sweep_batch
+                self.report.record_task(
+                    self.task_key,
+                    status="completed",
+                    action=f"「{job.area_name}」完成扫荡（累计 {job.runs_done} 次）",
+                    reward=f"「{job.area_name}」扫荡掉落素材",
+                )
             pop = try_dismiss_reward_or_popup(obs, self.guard, state=state_enum)
             if pop is not None:
                 return pop
+        else:
+            self._sweep_counted = False
 
         # 2. Check sweep error toasts / dialogs
         if "扫荡所需道具不足" in joined:
@@ -296,15 +317,18 @@ class FarmingStateMachine:
         self, job: _FarmJob, obs: FrameObservation, joined: str, state_enum: ScreenState
     ) -> ActionPlan | None:
         # Sync team_build_mode & clear_strategy temporarily onto combat_helper context
-        is_victory = any(k in joined for k in ("获得经验", "获得道具", "章节完成", "秒后返回"))
-        is_defeat = any(k in joined for k in ("失败了", "战斗失败", "挑战失败"))
+        is_victory = any(k in joined for k in _VICTORY_CUES)
+        is_defeat = any(k in joined for k in _DEFEAT_CUES)
 
+        if is_victory and self._result_counted:
+            return self._leave_victory_screen(job, obs)
         if is_victory:
+            self._result_counted = True
             self._in_active_battle = False
             job.runs_done += 1
             job.ticks_without_progress = 0
             self.combat_helper.stats.stages_cleared += 1
-            stars = self.combat_helper._count_victory_earned_stars(obs)
+            stars = _count_victory_earned_stars(obs)
             star_desc = f"（{stars}星）" if stars is not None else ""
             self.report.record_task(
                 self.task_key,
@@ -341,31 +365,12 @@ class FarmingStateMachine:
             if stars == 3 and job.exec_mode == "daily_farm":
                 job.force_manual = False
 
-            # In first_clear mode, prefer clicking "下一关" if more runs remain; in daily_farm, return to stage panel
-            if job.exec_mode == "first_clear" and (job.target_runs == 0 or job.runs_done < job.target_runs):
-                nxt = find_box(obs, ("下一关", "章节完成"))
-                if nxt is not None:
-                    return ActionPlan(
-                        kind=ActionKind.CLICK,
-                        state=ScreenState.BATTLE_VICTORY,
-                        reason=f"【{job.area_name}】开荒胜利，点击「{nxt.text}」继续推进",
-                        target_px=nxt.bbox.center,
-                        target_label=nxt.text,
-                        matched_box=nxt,
-                        wait_sec=1.5,
-                    )
-            leave_btn = find_box(obs, ("离开", "返回", "确定", "章节完成"))
-            target_px = leave_btn.bbox.center if leave_btn is not None else obs.viewport.to_px(0.735, 0.945)
-            return ActionPlan(
-                kind=ActionKind.CLICK,
-                state=ScreenState.BATTLE_VICTORY,
-                reason=f"【{job.area_name}】战斗胜利结算完成，返回副本选关页继续",
-                target_px=target_px,
-                target_label=leave_btn.text if leave_btn else "返回选关",
-                wait_sec=1.5,
-            )
+            return self._leave_victory_screen(job, obs)
 
+        if is_defeat and self._result_counted:
+            return self._leave_defeat_screen(job, obs)
         if is_defeat:
+            self._result_counted = True
             self._in_active_battle = False
             self.combat_helper.stats.total_defeats += 1
             job.difficulty_offset += 1
@@ -383,20 +388,48 @@ class FarmingStateMachine:
                     status="partial",
                     action=f"「{job.area_name}」当前最高难度战败，自动降一档挑战次高难度",
                 )
-            exit_btn = find_box(obs, ("EXIT", "离开", "返回"))
-            t_px = exit_btn.bbox.center if exit_btn is not None else obs.viewport.to_px(0.39, 0.87)
-            return ActionPlan(
-                kind=ActionKind.CLICK,
-                state=ScreenState.BATTLE_DEFEAT,
-                reason=f"【{job.area_name}】战斗失利，点击退出结算页（绝不死磕）",
-                target_px=t_px,
-                target_label="退出战斗",
-                wait_sec=1.5,
-            )
+            return self._leave_defeat_screen(job, obs)
 
         # Delegate Stage Prep (auto team swap by star conditions + 一键组队/自选阵容) & Active Battle / Story Skip!
         self._in_active_battle = True
         return self.combat_helper.decide(obs)
+
+    def _leave_victory_screen(self, job: _FarmJob, obs: FrameObservation) -> ActionPlan:
+        # In first_clear mode, prefer clicking "下一关" if more runs remain; in daily_farm, return to stage panel
+        if job.exec_mode == "first_clear" and (job.target_runs == 0 or job.runs_done < job.target_runs):
+            nxt = find_box(obs, ("下一关", "章节完成"))
+            if nxt is not None:
+                return ActionPlan(
+                    kind=ActionKind.CLICK,
+                    state=ScreenState.BATTLE_VICTORY,
+                    reason=f"【{job.area_name}】开荒胜利，点击「{nxt.text}」继续推进",
+                    target_px=nxt.bbox.center,
+                    target_label=nxt.text,
+                    matched_box=nxt,
+                    wait_sec=1.5,
+                )
+        leave_btn = find_box(obs, ("离开", "返回", "确定", "章节完成"))
+        target_px = leave_btn.bbox.center if leave_btn is not None else obs.viewport.to_px(0.735, 0.945)
+        return ActionPlan(
+            kind=ActionKind.CLICK,
+            state=ScreenState.BATTLE_VICTORY,
+            reason=f"【{job.area_name}】战斗胜利结算完成，返回副本选关页继续",
+            target_px=target_px,
+            target_label=leave_btn.text if leave_btn else "返回选关",
+            wait_sec=1.5,
+        )
+
+    def _leave_defeat_screen(self, job: _FarmJob, obs: FrameObservation) -> ActionPlan:
+        exit_btn = find_box(obs, ("EXIT", "离开", "返回"))
+        t_px = exit_btn.bbox.center if exit_btn is not None else obs.viewport.to_px(0.39, 0.87)
+        return ActionPlan(
+            kind=ActionKind.CLICK,
+            state=ScreenState.BATTLE_DEFEAT,
+            reason=f"【{job.area_name}】战斗失利，点击退出结算页（绝不死磕）",
+            target_px=t_px,
+            target_label="退出战斗",
+            wait_sec=1.5,
+        )
 
     def _delegate_crusade_first_clear(self, job: _FarmJob, obs: FrameObservation) -> ActionPlan:
         plan = self.combat_helper.decide(obs)

@@ -45,6 +45,8 @@ class ArenaStateMachine:
     _idx: int = 0
     _nav_back_ticks: int = 0
     _cached_self_power: int | None = None
+    # The settlement screen stays visible for several ticks; count each fight once.
+    _result_counted: bool = False
     _finished: bool = False
 
     def __post_init__(self) -> None:
@@ -143,26 +145,30 @@ class ArenaStateMachine:
         # Battle victory / defeat settlement
         is_win = any(k in joined for k in ("胜利", "战斗胜利", "挑战成功", "排名提升", "获得积分"))
         is_loss = any(k in joined for k in ("失败", "战斗失败", "挑战失败"))
+        if not (is_win or is_loss):
+            self._result_counted = False
         if is_win or is_loss:
-            job.fights_done += 1
-            job.refreshes_done = 0
-            job.one_touch_clicked = False
-            job.ticks_idle = 0
-            if is_win and not is_loss:
-                job.wins += 1
-                self.report.record_task(
-                    "arena",
-                    status="completed",
-                    action=f"「{job.title}」完成第 {job.fights_done} 场挑战：胜利（累计 {job.wins}胜 {job.losses}负）",
-                    reward=f"「{job.title}」挑战积分与代币奖励",
-                )
-            else:
-                job.losses += 1
-                self.report.record_task(
-                    "arena",
-                    status="completed",
-                    action=f"「{job.title}」完成第 {job.fights_done} 场挑战：结束（累计 {job.wins}胜 {job.losses}负，已计入日常次数）",
-                )
+            if not self._result_counted:
+                self._result_counted = True
+                job.fights_done += 1
+                job.refreshes_done = 0
+                job.one_touch_clicked = False
+                job.ticks_idle = 0
+                if is_win and not is_loss:
+                    job.wins += 1
+                    self.report.record_task(
+                        "arena",
+                        status="completed",
+                        action=f"「{job.title}」完成第 {job.fights_done} 场挑战：胜利（累计 {job.wins}胜 {job.losses}负）",
+                        reward=f"「{job.title}」挑战积分与代币奖励",
+                    )
+                else:
+                    job.losses += 1
+                    self.report.record_task(
+                        "arena",
+                        status="completed",
+                        action=f"「{job.title}」完成第 {job.fights_done} 场挑战：结束（累计 {job.wins}胜 {job.losses}负，已计入日常次数）",
+                    )
             btn = find_box(obs, ("确定", "确认", "离开", "返回", "继续"))
             t_px = btn.bbox.center if btn is not None else obs.viewport.to_px(0.50, 0.86)
             return ActionPlan(
