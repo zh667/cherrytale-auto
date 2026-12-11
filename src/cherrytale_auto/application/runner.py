@@ -17,6 +17,7 @@ from cherrytale_auto.adapters.windows_notifier import (
 )
 from cherrytale_auto.domain.config_loader import CrusadeRules
 from cherrytale_auto.domain.daily_models import TASK_TITLES_ZH
+from cherrytale_auto.domain.debug_snapshot import format_snapshot, machine_snapshot
 from cherrytale_auto.domain.models import (
     ActionKind,
     ActionPlan,
@@ -107,6 +108,48 @@ class CrusadeRunner:
             return self._stop_event.is_set()
         return self._stop_event.wait(timeout=seconds)
 
+    def _log_decision_detail(self, tick_no: int, obs: FrameObservation, plan: ActionPlan) -> dict:
+        """Per-tick DEBUG line (log files only, not the UI): machine state, plan target, signals.
+
+        Lets a run be diagnosed afterwards: which sub-step/counters the machine was in, where it
+        meant to click, and which 领取 buttons were lit/grey and where reward badges were seen.
+        """
+        snap = machine_snapshot(self._machine)
+        vp = obs.viewport
+
+        def norm(px: tuple[int, int] | None) -> list[float] | None:
+            if px is None or vp.width <= 0 or vp.height <= 0:
+                return None
+            return [round((px[0] - vp.left) / vp.width, 3), round((px[1] - vp.top) / vp.height, 3)]
+
+        buttons = [[round(x, 3), round(y, 3), bool(lit)] for x, y, lit in obs.claim_buttons]
+        badges = [[round(x, 3), round(y, 3)] for x, y in obs.reward_badges]
+        meta = {
+            "machine": snap,
+            "plan_kind": plan.kind.value,
+            "plan_label": plan.target_label,
+            "plan_target_norm": norm(plan.target_px),
+            "plan_drag_to_norm": norm(plan.drag_to_px),
+            "claim_buttons": buttons,
+            "reward_badges": badges,
+        }
+        if self._storage is not None:
+            tgt = meta["plan_target_norm"]
+            sig = []
+            if buttons:
+                sig.append("领取按钮=" + " ".join(f"({x:.2f},{y:.2f}){'亮' if lit else '灰'}" for x, y, lit in buttons))
+            if badges:
+                sig.append("角标=" + " ".join(f"({x:.2f},{y:.2f})" for x, y in badges))
+            line = (
+                f"第 {tick_no} 轮决策 | {plan.kind.value}"
+                + (f"「{plan.target_label}」" if plan.target_label else "")
+                + (f"@({tgt[0]:.3f},{tgt[1]:.3f})" if tgt else "")
+                + (f" | {format_snapshot(snap)}" if snap else "")
+                + (f" | {' | '.join(sig)}" if sig else "")
+            )
+            self._storage.append_log("DEBUG", line, tick=tick_no, **meta)
+        return meta
+
     def _format_ocr_preview(self, observation: FrameObservation, limit: int = 8) -> str:
         if not observation.ocr_boxes:
             return "（当前画面未识别到清晰文字）"
@@ -190,6 +233,8 @@ class CrusadeRunner:
             state=plan.state.value,
             ocr_count=len(observation.ocr_boxes),
         )
+
+        debug_meta = self._log_decision_detail(tick_no, observation, plan)
 
         guard_blocked = False
         if plan.kind == ActionKind.CLICK:
@@ -329,7 +374,7 @@ class CrusadeRunner:
                     image,
                     annotated_image=annotated,
                     observation=observation,
-                    extra_meta={"kind": plan.kind.value, "reason": plan.reason},
+                    extra_meta={"kind": plan.kind.value, "reason": plan.reason, **debug_meta},
                 )
 
         if self._on_state is not None:

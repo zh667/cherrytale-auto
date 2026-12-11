@@ -213,6 +213,46 @@ class AwardsOrderTest(unittest.TestCase):
         self.assertEqual(m._steps[-1].key, "mail")
 
 
+# New-day activity ad carousel over the lobby (live 2026-12-12 00:05, tick 11).
+AD_POPUP = (
+    _box("冒险里程", 0.38, 0.34), _box("梦勾50连召唤", 0.65, 0.34), _box("通关主线故事", 0.37, 0.43),
+    _box("周年庆超值召唤活动", 0.63, 0.45), _box("免费获得", 0.35, 0.48), _box("必得5名SSR角色", 0.62, 0.50),
+    _box("织女与丰富奖励", 0.38, 0.53), _box("梦幻50连召唤", 0.41, 0.78), _box("友情羁绊", 0.59, 0.78),
+    _box("今日不再显示", 0.21, 0.86),
+)
+
+
+class AdPopupTest(unittest.TestCase):
+    def test_ad_carousel_is_closed_by_its_cross(self) -> None:
+        from cherrytale_auto.domain.navigation import try_dismiss_reward_or_popup
+        from cherrytale_auto.domain.safety import DiamondSafetyGuard
+        from test_live_rewards import RULES
+
+        guard = DiamondSafetyGuard(RULES.safety)
+        obs = _obs(*AD_POPUP)
+        plan = try_dismiss_reward_or_popup(obs, guard)
+        self.assertIsNotNone(plan)
+        x, y = _norm(plan)
+        self.assertAlmostEqual(x, 0.857, places=2)
+        self.assertAlmostEqual(y, 0.209, places=2)
+        self.assertTrue(guard.verify_click(obs, plan).allowed)
+
+    def test_banquet_step_closes_ad_instead_of_waiting(self) -> None:
+        from cherrytale_auto.domain.daily_models import BanquetIdleConfig, DailyRoutineConfig
+        from cherrytale_auto.domain.daily_models import ExecutionReport
+        from cherrytale_auto.domain.models import RunConfig
+        from cherrytale_auto.domain.rewards_machine import RewardsStateMachine
+        from cherrytale_auto.domain.safety import DiamondSafetyGuard
+        from test_live_rewards import RULES
+
+        cfg = RunConfig(daily=DailyRoutineConfig(banquet_idle=BanquetIdleConfig(
+            eat_banquet=True, claim_training_dummy=False, claim_grandline_supply=False, claim_top_pvp_orb=False)))
+        m = RewardsStateMachine(cfg, DiamondSafetyGuard(RULES.safety), "banquet_idle", ExecutionReport())
+        m.decide(_obs(*LIVE_LOBBY))  # clicks 福利
+        plan = m.decide(_obs(*AD_POPUP))
+        self.assertEqual(plan.target_label, "关闭")
+
+
 class ClaimPixelDetectorTest(unittest.TestCase):
     def _canvas(self) -> np.ndarray:
         a = np.zeros((640, 1136, 3), np.uint8)

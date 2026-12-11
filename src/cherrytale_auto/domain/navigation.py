@@ -141,6 +141,20 @@ def try_dismiss_reward_or_popup(
     state: ScreenState = ScreenState.REWARD_OR_CONTINUE,
 ) -> ActionPlan | None:
     """Safely dismiss reward splash / '请点击任一处' / non-spend confirmation dialogs."""
+    # Activity ad carousel ("冒险里程 / 梦幻50连召唤", "今日不再显示" bottom-left) that pops up on the
+    # first visit of a new day. Its × has no text, so it sits at a measured spot (1136x640 canvas,
+    # live 2026-12-12 00:05: the 宴席 step took it for a loading 福利 page and waited 9 frames).
+    ad = find_box(obs, ("今日不再显示",), roi=(0.05, 0.75, 0.45, 0.95))
+    if ad is not None:
+        return ActionPlan(
+            kind=ActionKind.CLICK,
+            state=state,
+            reason="检测到活动广告弹窗（左下角有「今日不再显示」），点击右上角 × 关闭",
+            target_px=obs.viewport.to_px(0.857, 0.209),
+            target_label="关闭",
+            allow_on_promo_dismiss=True,
+            wait_sec=1.0,
+        )
     joined = screen_joined_norm(obs)
     if any(normalize_text(cue) in joined for cue in _REWARD_POPUP_CUES):
         # First check explicit safe close / confirm button if zero spend terms exist on screen
