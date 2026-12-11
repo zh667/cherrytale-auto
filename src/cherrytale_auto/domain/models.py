@@ -52,6 +52,12 @@ class OcrBox:
     norm_rect: tuple[float, float, float, float]
 
 
+
+# Left tab column of the 福利 page, top to bottom (live 2026-12-11).
+WELFARE_TABS: tuple[str, ...] = (
+    "新手返利", "VIP特权", "期间登入奖励", "成长应援", "冒险里程", "宴席", "15日签到", "7日登入", "友情羁绊",
+)
+
 @dataclass(frozen=True)
 class ActivityStageRow:
     """One stage row of the 降临/挑战关卡 right-hand list (`通关奖励`): medal click point, lock, stars."""
@@ -102,6 +108,8 @@ class FrameObservation:
     battle_auto_px: tuple[int, int] | None = None
     battle_auto_brightness: float = -1.0
     activity_stage_rows: tuple[ActivityStageRow, ...] = ()
+    # 福利 page tabs whose top-right corner shows the orange "reward ready" badge.
+    welfare_badges: tuple[str, ...] = ()
 
     @classmethod
     def from_boxes(
@@ -122,6 +130,7 @@ class FrameObservation:
         battle_auto_px: tuple[int, int] | None = None,
         battle_auto_brightness: float = -1.0,
         activity_stage_rows: tuple[ActivityStageRow, ...] = (),
+        welfare_badges: tuple[str, ...] = (),
     ) -> FrameObservation:
         vp = viewport or Rect(0, 0, image_width, image_height)
         return cls(
@@ -140,6 +149,7 @@ class FrameObservation:
             battle_auto_px=battle_auto_px,
             battle_auto_brightness=battle_auto_brightness,
             activity_stage_rows=tuple(activity_stage_rows),
+            welfare_badges=tuple(welfare_badges),
         )
 
 

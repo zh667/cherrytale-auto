@@ -10,6 +10,7 @@ from PIL import Image, ImageDraw
 from cherrytale_auto.domain.models import (
     ActionPlan,
     ActivityStageRow,
+    WELFARE_TABS,
     FrameObservation,
     HeroCardSlot,
     OcrBox,
@@ -653,6 +654,39 @@ def extract_activity_stage_rows(
             )
         )
     return tuple(rows)
+
+
+def extract_welfare_tab_badges(
+    cropped_rgb: np.ndarray,
+    viewport: Rect,
+    ocr_boxes: tuple[OcrBox, ...],
+) -> tuple[str, ...]:
+    """Names of the 福利 tabs showing the orange "reward ready" badge at their top-right corner.
+
+    Badge pixels ~(225-255, 115-160, 85-130): 0.09 of the patch above the label when lit,
+    <= 0.001 on every unlit tab, selected or not (live frames 2026-12-11).
+    """
+    ch, cw, _ = cropped_rgb.shape
+    if cw < 300 or ch < 200:
+        return ()
+    names = {normalize_text(t): t for t in WELFARE_TABS}
+    labels = [
+        b for b in ocr_boxes if b.norm_x < 0.20 and b.norm_y > 0.09 and normalize_text(b.text) in names
+    ]
+    if len({normalize_text(b.text) for b in labels}) < 3:
+        return ()
+    lit: list[str] = []
+    x1, x2 = int(0.115 * cw), int(0.150 * cw)
+    for b in labels:
+        y1, y2 = max(int((b.norm_y - 0.06) * ch), 0), int(b.norm_y * ch)
+        patch = cropped_rgb[y1:y2, x1:x2].reshape(-1, 3).astype(np.int16)
+        if patch.size == 0:
+            continue
+        r, g, bl = patch[:, 0], patch[:, 1], patch[:, 2]
+        frac = float(((r > 205) & (g > 95) & (g < 175) & (bl > 60) & (bl < 145) & (r - g > 55)).mean())
+        if frac > 0.03:
+            lit.append(names[normalize_text(b.text)])
+    return tuple(dict.fromkeys(lit))
 
 
 def extract_battle_auto_toggle(

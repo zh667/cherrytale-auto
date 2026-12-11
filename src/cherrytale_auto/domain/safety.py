@@ -5,7 +5,7 @@ import re
 from dataclasses import dataclass
 
 from .config_loader import SafetyRules
-from .models import ActionKind, ActionPlan, FrameObservation, GuardVerdict, OcrBox, ScreenState
+from .models import ActionKind, ActionPlan, FrameObservation, GuardVerdict, OcrBox, ScreenState, WELFARE_TABS
 
 # Focused Traditional -> Simplified mapping covering verified Cherry Tale UI/safety terms
 # so OCR glitches or zh-TW variants never slip past matching or spending guards.
@@ -161,6 +161,9 @@ class DiamondSafetyGuard:
     _TOP_CURRENCY_BAR_ROI = (0.26, 0.0, 0.80, 0.10)
     # Benign passive reward phrases that contain "钻石" without representing a spend action
     _BENIGN_DIAMOND_SUBSTRINGS = ("免费钻石",)
+    # Privilege descriptions, not a purchase prompt: the 福利 → VIP特权 page lists
+    # "每日可购买体力上限提升至2次" (live 2026-12-11) and used to hard-stop the whole run.
+    _BENIGN_STAMINA_SUBSTRINGS = ("购买体力上限", "购买金币上限")
     _BANQUET_INVITE_BLOCK_TERMS = ("一键邀请", "邀请好友")
     _GUILD_DIAMOND_DONATE_TERMS = ("中级捐献", "高级捐献")
 
@@ -191,9 +194,19 @@ class DiamondSafetyGuard:
         )
 
     def _find_screen_matches(
-        self, observation: FrameObservation, terms: tuple[tuple[str, str], ...]
+        self,
+        observation: FrameObservation,
+        terms: tuple[tuple[str, str], ...],
+        *,
+        benign: tuple[str, ...] = (),
     ) -> tuple[str, ...]:
-        joined = " ".join(normalize_text(b.text) for b in observation.ocr_boxes)
+        parts = []
+        for b in observation.ocr_boxes:
+            norm = normalize_text(b.text)
+            for phrase in benign:
+                norm = norm.replace(phrase, "")
+            parts.append(norm)
+        joined = " ".join(parts)
         matched: list[str] = []
         for raw, norm in terms:
             if norm in joined:
@@ -206,6 +219,19 @@ class DiamondSafetyGuard:
             return False
         hits = self._find_screen_matches(observation, self._lobby_markers)
         return len(hits) >= 2
+
+    # Left tab column of the 福利 page (live 2026-12-11). Its VIP特权 tab permanently shows
+    # "VIP1专属礼包" as page content, which is not a popup to dismiss.
+    _WELFARE_TABS = WELFARE_TABS
+
+    def _looks_like_welfare_page(self, observation: FrameObservation) -> bool:
+        tabs = {normalize_text(t) for t in self._WELFARE_TABS}
+        hits = {
+            normalize_text(b.text)
+            for b in observation.ocr_boxes
+            if b.norm_x < 0.20 and normalize_text(b.text) in tabs
+        }
+        return len(hits) >= 3
 
     def screen_has_any_spend_keyword(self, observation: FrameObservation) -> tuple[str, ...]:
         """Return any forbidden spend/currency keywords present anywhere on screen."""
@@ -230,7 +256,9 @@ class DiamondSafetyGuard:
 
     def inspect_screen(self, observation: FrameObservation) -> ScreenSafetyFinding:
         """Layer 1: classify hard-stop stamina/spend modals or promo popups."""
-        stamina_hits = self._find_screen_matches(observation, self._stamina_terms)
+        stamina_hits = self._find_screen_matches(
+            observation, self._stamina_terms, benign=self._BENIGN_STAMINA_SUBSTRINGS
+        )
         if stamina_hits:
             return ScreenSafetyFinding(
                 blocking_state=ScreenState.STAMINA_EXHAUSTED,
@@ -253,7 +281,7 @@ class DiamondSafetyGuard:
                 matched_terms=spend_hits,
             )
 
-        if not self._looks_like_lobby(observation):
+        if not self._looks_like_lobby(observation) and not self._looks_like_welfare_page(observation):
             promo_hits = self._find_screen_matches(observation, self._promo_terms)
             if promo_hits:
                 return ScreenSafetyFinding(

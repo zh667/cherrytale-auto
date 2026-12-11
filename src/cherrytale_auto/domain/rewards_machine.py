@@ -6,7 +6,7 @@ from dataclasses import dataclass, field
 from typing import Literal
 
 from .daily_models import ExecutionReport
-from .models import ActionKind, ActionPlan, FrameObservation, OcrBox, RunConfig, ScreenState
+from .models import WELFARE_TABS, ActionKind, ActionPlan, FrameObservation, OcrBox, RunConfig, ScreenState
 from .navigation import (
     find_box,
     is_on_main_lobby,
@@ -65,6 +65,73 @@ _ZERO_FRIENDS_RE = re.compile(r"我的好友\s*[（(]\s*0\s*/")
 _BACK_ARROW = (0.045, 0.056)
 
 
+# 福利 tabs whose reward cells this bot knows how to locate (layouts measured live 2026-12-11).
+_WELFARE_AUTO_TABS = ("15日签到", "7日登入", "期间登入奖励", "成长应援", "冒险里程", "新手返利")
+_WELFARE_OTHER_TABS = {
+    "宴席": "宴席由「宴席体力餐」一项负责",
+    "VIP特权": "VIP 页只有付费礼包",
+    "友情羁绊": "友情羁绊码奖励需要别人输入邀请码",
+}
+_DAY_LABEL_RE = re.compile(r"^第([一二三四五六七八九十]|\d{1,2})天$")
+_CN_DIGITS = {"一": 1, "二": 2, "三": 3, "四": 4, "五": 5, "六": 6, "七": 7, "八": 8, "九": 9, "十": 10}
+_LEVEL_HEADER_RE = re.compile(r"^lv\.?\d+$", re.IGNORECASE)
+_STAGE_HEADER_RE = re.compile(r"^\d+-\d+-\d+$")
+
+
+def _welfare_cell(tab: str, obs: FrameObservation) -> tuple[float, float, str] | None:
+    """First reward cell of `tab` not yet stamped `GET` (rewards are claimed in order).
+
+    Only called while the tab's badge is lit, so that cell is the claimable one.
+    """
+    gets = [b for b in obs.ocr_boxes if normalize_text(b.text) == "get"]
+
+    def stamped(x: float, y: float) -> bool:
+        return any(abs(g.norm_x - x) < 0.035 and abs(g.norm_y - y) < 0.06 for g in gets)
+
+    if tab == "15日签到":
+        # Fixed 5x3 grid; day headers are often hidden by the stamps, so use positions.
+        for n in range(15):
+            x, y = 0.269 + 0.0985 * (n % 5), 0.408 + 0.178 * (n // 5)
+            if not stamped(x, y):
+                return x, y, f"第{n + 1}天"
+        return None
+    if tab in ("7日登入", "期间登入奖励"):
+        days: list[tuple[int, OcrBox]] = []
+        for b in obs.ocr_boxes:
+            m = _DAY_LABEL_RE.match(normalize_text(b.text))
+            if m and b.norm_y > 0.5 and b.norm_x > 0.2:
+                days.append((_CN_DIGITS.get(m.group(1)) or int(m.group(1)), b))
+        for n, b in sorted(days, key=lambda d: d[0]):
+            # Stamp sits ~0.09 under the label; click the icon's upper half so the item name
+            # under it (e.g. `钻石`) stays outside the guard's proximity radius.
+            if not stamped(b.norm_x, b.norm_y + 0.09):
+                return b.norm_x, b.norm_y + 0.07, f"第{n}天"
+        return None
+    if tab in ("成长应援", "冒险里程"):
+        free = find_box(obs, ("免费",), roi=(0.2, 0.3, 0.33, 0.8), exact=True)
+        if free is None:
+            return None
+        header_re = _LEVEL_HEADER_RE if tab == "成长应援" else _STAGE_HEADER_RE
+        headers = sorted(
+            (b for b in obs.ocr_boxes if header_re.match(b.text.strip()) and 0.33 <= b.norm_x <= 0.78 and b.norm_y < free.norm_y),
+            key=lambda b: b.norm_x,
+        )
+        # 成长应援: one free cell per level column; 冒险里程: two per stage column.
+        offsets = (0.0,) if tab == "成长应援" else (-0.027, 0.027)
+        dy = 0.0 if tab == "成长应援" else 0.014
+        for h in headers:
+            for dx in offsets:
+                x, y = h.norm_x + dx, free.norm_y + dy
+                if not stamped(x, y):
+                    return x, y, f"{h.text.strip()} 免费档"
+        return None
+    if tab == "新手返利":
+        btn = find_box(obs, ("领取",), roi=(0.7, 0.3, 0.95, 0.95), exact=True)
+        if btn is not None:
+            return btn.norm_x, btn.norm_y, "「领取」"
+    return None
+
+
 def _find_entry(obs: FrameObservation, label: str) -> OcrBox | None:
     """Prefer an exact label (lobby has both `任务` and `征途任务`), then fall back to substring."""
     return find_box(obs, (label,), exact=True) or find_box(obs, (label,))
@@ -85,6 +152,12 @@ class RewardsStateMachine:
 
     def __post_init__(self) -> None:
         self._steps = self._build_steps()
+        if self.mode == "awards" and self.config.daily.awards.claim_free_gift_pack:
+            self.report.record_task(
+                self.mode,
+                status="skipped",
+                skip_reason="商城每日免费特惠礼：还没做自动领取，未点击（请手动领取）",
+            )
         if not self._steps:
             self._finished = True
             self.report.record_task(
@@ -116,8 +189,8 @@ class RewardsStateMachine:
                 steps.append(_SubStep("missions", "日常/周常任务与成就宝箱", ("任务",), max_ticks=40, tabs=tabs))
             if acfg.claim_mail:
                 steps.append(_SubStep("mail", "信箱邮件一键领取", ("信箱",), max_ticks=10))
-            if acfg.claim_welfare_checkins or acfg.claim_free_gift_pack:
-                steps.append(_SubStep("welfare", "福利签到与在线/免费礼", ("福利",), max_ticks=14))
+            if acfg.claim_welfare_checkins:
+                steps.append(_SubStep("welfare", "福利页签到/登入/成长奖励", ("福利",), max_ticks=30))
             if acfg.claim_friend_gifts:
                 steps.append(_SubStep("friends", "好友一键收送礼", ("好友",), max_ticks=10))
             if acfg.claim_guild_signin or acfg.claim_guild_gold_donate or acfg.claim_guild_mining:
@@ -661,17 +734,102 @@ class RewardsStateMachine:
     def _decide_welfare(
         self, step: _SubStep, obs: FrameObservation, joined: str, state_enum: ScreenState
     ) -> ActionPlan | None:
-        # Live check 2026-12-11: every 福利 tab (15日签到 / 7日登入 / 期间登入奖励 / 冒险里程 …) is claimed
-        # by clicking a glowing reward icon; there is no text button for OCR to find.
-        self._record(
-            step,
-            status="skipped",
-            skip_reason=(
-                f"{step.title}：福利页各页签是点亮起的奖励图标领取，没有文字按钮，"
-                "当前版本还不能自动识别，已跳过（未点击）"
-            ),
+        """Visit every 福利 tab with a lit badge and claim its next reward cell.
+
+        Cells are icons without text: the badge says something is ready, the first cell not
+        stamped `GET` is the one; a claim only counts once the reward popup shows (handled in
+        `decide`). No popup -> report and leave the tab, never click further cells blindly.
+        """
+        tab_boxes = {
+            normalize_text(b.text): b
+            for b in obs.ocr_boxes
+            if b.norm_x < 0.20 and b.norm_y > 0.09 and normalize_text(b.text) in {normalize_text(t) for t in WELFARE_TABS}
+        }
+        title = find_box(obs, WELFARE_TABS, roi=(0.0, 0.0, 0.22, 0.09), exact=True)
+        if title is None or len(tab_boxes) < 3:
+            return self._navigate_into_route(step, obs, state_enum)
+        shown = next(t for t in WELFARE_TABS if normalize_text(t) == normalize_text(title.text))
+
+        if step.pending is not None:
+            step.wait_ticks += 1
+            if step.wait_ticks <= 2:
+                return ActionPlan(
+                    kind=ActionKind.WAIT, state=state_enum, reason=f"【福利】等待「{step.cur_tab}」领取结果...", wait_sec=1.0
+                )
+            label = step.pending[0]
+            step.pending = None
+            self._record(
+                step,
+                status="partial",
+                skip_reason=f"福利「{step.cur_tab}」：点了{label}的奖励格但没有弹出获得奖励，已离开该页签（未重复点击）",
+            )
+            step.done_tabs.append(step.cur_tab)
+            step.cur_tab = ""
+
+        if step.cur_tab and step.cur_tab == shown and step.cur_tab not in obs.welfare_badges:
+            step.done_tabs.append(step.cur_tab)  # badge gone: everything there is claimed
+            step.cur_tab = ""
+
+        while not step.cur_tab:
+            nxt = next((t for t in obs.welfare_badges if t not in step.done_tabs), None)
+            if nxt is None:
+                if not step.reported:
+                    self._record(
+                        step,
+                        status="completed",
+                        action="检查福利页：没有亮角标的页签（签到、登入等奖励今天都已领过）",
+                    )
+                return None
+            if nxt not in _WELFARE_AUTO_TABS:
+                step.done_tabs.append(nxt)
+                self._record(
+                    step,
+                    status="partial",
+                    skip_reason=f"福利「{nxt}」亮着角标，但{_WELFARE_OTHER_TABS.get(nxt, '这个页签还不能自动领取')}，未点击",
+                )
+                continue
+            step.cur_tab, step.sub_tab_idx, step.tab_claims = nxt, 0, 0
+
+        if shown != step.cur_tab:
+            step.sub_tab_idx += 1
+            box = tab_boxes.get(normalize_text(step.cur_tab))
+            if box is None or step.sub_tab_idx > 3:
+                self._record(step, status="partial", skip_reason=f"福利「{step.cur_tab}」：切换不到这个页签，未领取")
+                step.done_tabs.append(step.cur_tab)
+                step.cur_tab = ""
+                return self._decide_welfare(step, obs, joined, state_enum)
+            # The tab's hit area sits a little above its label (clicking 期间登入奖励 dead centre misses).
+            return ActionPlan(
+                kind=ActionKind.CLICK,
+                state=state_enum,
+                reason=f"【福利】「{step.cur_tab}」亮着可领取角标，切换到该页签",
+                target_px=obs.viewport.to_px(box.norm_x, box.norm_y - 0.025),
+                target_label=step.cur_tab,
+                wait_sec=1.3,
+            )
+
+        cell = _welfare_cell(step.cur_tab, obs) if step.tab_claims < 8 else None
+        if cell is None:
+            self._record(
+                step,
+                status="partial",
+                skip_reason=f"福利「{step.cur_tab}」亮着角标，但没认出可领取的奖励格，未点击",
+            )
+            step.done_tabs.append(step.cur_tab)
+            step.cur_tab = ""
+            return self._decide_welfare(step, obs, joined, state_enum)
+        nx, ny, what = cell
+        step.tab_claims += 1
+        step.wait_ticks = 0
+        step.pending = (what, nx, ny, f"领取福利「{step.cur_tab}」{what}奖励", f"福利「{step.cur_tab}」奖励")
+        return ActionPlan(
+            kind=ActionKind.CLICK,
+            state=state_enum,
+            reason=f"【福利】「{step.cur_tab}」点击{what}的奖励格领取",
+            target_px=obs.viewport.to_px(nx, ny),
+            target_label=f"{step.cur_tab}{what}",
+            wait_sec=1.5,
         )
-        return None
 
     def _decide_friends(
         self, step: _SubStep, obs: FrameObservation, joined: str, state_enum: ScreenState

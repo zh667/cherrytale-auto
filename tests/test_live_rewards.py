@@ -169,10 +169,10 @@ class HonestSkipTest(unittest.TestCase):
         self.assertIsNone(m.decide(_obs(*FRIENDS_EMPTY)))
         self.assertIn("0 位好友", report.to_detailed_markdown())
 
-    def test_welfare_is_skipped_without_clicking(self) -> None:
-        m, report = _machine(claim_welfare_checkins=True)
-        self.assertIsNone(m.decide(_obs(*LIVE_LOBBY)))
-        self.assertIn("还不能自动识别", report.to_detailed_markdown())
+    def test_free_gift_pack_is_reported_not_silently_dropped(self) -> None:
+        m, report = _machine(claim_free_gift_pack=True)
+        self.assertTrue(m.is_finished)
+        self.assertIn("免费特惠礼：还没做自动领取", report.to_detailed_markdown())
 
     def test_step_never_ends_silently(self) -> None:
         m, report = _machine(claim_ceremony_pass=True)
@@ -741,3 +741,153 @@ class RelicSweepOnceTest(unittest.TestCase):
             plan = m.decide(_obs(*RELIC_DETAIL, stars=stars))
             self.assertFalse(plan is not None and plan.target_label in ("扫荡五次", "扫荡"))
         self.assertIn("一直没看到「扫荡完成」", m.stats.report.to_detailed_markdown())
+
+
+# 福利 page, live 2026-12-11 (left tab column + per-tab OCR).
+WELFARE_COL = (
+    _box("5d16:00:03", 0.077, 0.108),
+    _box("新手返利", 0.076, 0.145),
+    _box("VIP特权", 0.073, 0.239),
+    _box("4d12:31:23", 0.076, 0.292),
+    _box("期间登入奖励", 0.090, 0.331, w=100),
+    _box("成长应援", 0.077, 0.422),
+    _box("冒险里程", 0.077, 0.514),
+    _box("宴席", 0.062, 0.608, w=40),
+    _box("15日签到", 0.077, 0.698),
+    _box("7日登入", 0.073, 0.791),
+    _box("18d12:31:23", 0.077, 0.845),
+    _box("友情羁绊", 0.077, 0.884),
+)
+MILEAGE = (
+    _box("完成冒险，获得SSR-织女", 0.511, 0.325, w=200),
+    _box("第一部", 0.374, 0.369),
+    _box("总进度73/179", 0.665, 0.369),
+    _box("5-1-3", 0.400, 0.441, w=40),
+    _box("5-1-6", 0.526, 0.441, w=40),
+    _box("5-2-1", 0.652, 0.441, w=40),
+    _box("免费", 0.284, 0.511, w=40),
+    _box("x50", 0.555, 0.548, w=30),
+    _box("X20000", 0.626, 0.550, w=50),
+    _box("高档", 0.286, 0.703, w=40),
+)
+MILEAGE_CLAIMED = MILEAGE + (_box("GET", 0.371, 0.525, w=40), _box("GET", 0.426, 0.525, w=40))
+SIGNIN15 = (
+    _box("每日出席活动", 0.460, 0.234),
+    _box("3", 0.467, 0.333, w=12),
+    _box("GET", 0.268, 0.406, w=40),
+    _box("GET", 0.367, 0.406, w=40),
+    _box("x1", 0.268, 0.434, w=20),
+    _box("X100000", 0.369, 0.433, w=50),
+    _box("1", 0.466, 0.433, w=10),  # day 3's `x1` misread: must not be taken for day 1
+    _box("6", 0.270, 0.511, w=12),
+)
+LOGIN7 = (
+    _box("七天连续登入奖励", 0.434, 0.287),
+    _box("钻石【英雄】召唤SSR英雄随机箱", 0.417, 0.480, w=300),
+    _box("钻石", 0.891, 0.572, w=40),
+    _box("第一天", 0.270, 0.669, w=50),
+    _box("第二天", 0.374, 0.669, w=50),
+    _box("第三天", 0.476, 0.667, w=50),
+    _box("第四天", 0.580, 0.669, w=50),
+    _box("GET", 0.270, 0.760, w=40),
+    _box("GET", 0.374, 0.760, w=40),
+    _box("钻石", 0.476, 0.851, w=40),  # item name under the day-3 cell
+)
+REWARD_POPUP = (_box("Congratulations", 0.501, 0.064, w=200), _box("X100000", 0.392, 0.586), _box("请点击任一处", 0.502, 0.975))
+
+
+def _welfare(title: str, *content: OcrBox, badges: tuple[str, ...] = ()) -> FrameObservation:
+    return FrameObservation.from_boxes(
+        timestamp=100.0,
+        image_width=1136,
+        image_height=640,
+        ocr_boxes=[_box(title, 0.085, 0.033), *WELFARE_COL, *content],
+        welfare_badges=badges,
+    )
+
+
+class WelfareBadgeTest(unittest.TestCase):
+    def test_lit_mileage_tab_is_opened_and_its_cell_claimed_once(self) -> None:
+        m, report = _machine(claim_welfare_checkins=True)
+        self.assertEqual(m.decide(_obs(*LIVE_LOBBY)).target_label, "福利")
+        plan = m.decide(_welfare("新手返利", badges=("冒险里程",)))
+        self.assertEqual(plan.target_label, "冒险里程")
+        self.assertAlmostEqual((plan.target_px[1]) / 640, 0.514 - 0.025, places=2)
+        plan = m.decide(_welfare("冒险里程", *MILEAGE, badges=("冒险里程",)))
+        self.assertEqual(plan.kind, ActionKind.CLICK)
+        self.assertAlmostEqual(plan.target_px[0] / 1136, 0.373, places=2)
+        self.assertAlmostEqual(plan.target_px[1] / 640, 0.525, places=2)
+        self.assertEqual(m.decide(_obs(*REWARD_POPUP)).kind, ActionKind.CLICK)  # dismiss popup
+        self.assertIsNone(m.decide(_welfare("冒险里程", *MILEAGE_CLAIMED)))
+        md = report.to_detailed_markdown()
+        self.assertIn("领取福利「冒险里程」5-1-3 免费档奖励", md)
+
+    def test_no_lit_tab_reports_nothing_to_claim(self) -> None:
+        m, report = _machine(claim_welfare_checkins=True)
+        m.decide(_obs(*LIVE_LOBBY))
+        self.assertIsNone(m.decide(_welfare("冒险里程", *MILEAGE_CLAIMED)))
+        self.assertIn("没有亮角标的页签", report.to_detailed_markdown())
+
+    def test_15_day_signin_picks_first_unstamped_day_by_position(self) -> None:
+        m, _ = _machine(claim_welfare_checkins=True)
+        m.decide(_obs(*LIVE_LOBBY))
+        plan = m.decide(_welfare("15日签到", *SIGNIN15, badges=("15日签到",)))
+        self.assertEqual(plan.target_label, "15日签到第3天")
+        self.assertAlmostEqual(plan.target_px[0] / 1136, 0.466, places=2)
+        self.assertAlmostEqual(plan.target_px[1] / 640, 0.408, places=2)
+
+    def test_7_day_login_cell_click_clears_the_diamond_item_name(self) -> None:
+        m, _ = _machine(claim_welfare_checkins=True)
+        m.decide(_obs(*LIVE_LOBBY))
+        obs = _welfare("7日登入", *LOGIN7, badges=("7日登入",))
+        plan = m.decide(obs)
+        self.assertEqual(plan.target_label, "7日登入第3天")
+        self.assertTrue(DiamondSafetyGuard(RULES.safety).verify_click(obs, plan).allowed)
+
+    def test_no_reward_popup_leaves_tab_without_clicking_again(self) -> None:
+        m, report = _machine(claim_welfare_checkins=True)
+        m.decide(_obs(*LIVE_LOBBY))
+        frame = _welfare("15日签到", *SIGNIN15, badges=("15日签到",))
+        self.assertEqual(m.decide(frame).kind, ActionKind.CLICK)
+        clicks = 0
+        for _ in range(5):
+            plan = m.decide(frame)
+            if plan is None:
+                break
+            clicks += plan.kind == ActionKind.CLICK
+        self.assertEqual(clicks, 0)
+        self.assertIn("没有弹出获得奖励", report.to_detailed_markdown())
+
+    def test_lit_tab_without_free_claims_is_reported_not_clicked(self) -> None:
+        m, report = _machine(claim_welfare_checkins=True)
+        m.decide(_obs(*LIVE_LOBBY))
+        self.assertIsNone(m.decide(_welfare("冒险里程", *MILEAGE_CLAIMED, badges=("友情羁绊",))))
+        self.assertIn("福利「友情羁绊」亮着角标", report.to_detailed_markdown())
+
+
+# 福利 → VIP特权 page (live 2026-12-11): privilege text, not a buy dialog or a popup.
+VIP_PAGE = (
+    _box("VIP特权", 0.077, 0.033),
+    _box("特权项目包含VIPO所有内容。", 0.570, 0.239, w=200),
+    _box("每日可购买体力上限提升至2次。", 0.581, 0.298, w=220),
+    _box("每日可购买金币上限提升至6次。", 0.580, 0.356, w=220),
+    _box("VIP1专属礼包", 0.348, 0.388, w=100),
+    _box("49", 0.713, 0.473, w=20),
+    _box("购买", 0.780, 0.473, w=40),
+) + tuple(b for b in WELFARE_COL if b.text != "VIP特权")
+
+
+class WelfareGuardTest(unittest.TestCase):
+    guard = DiamondSafetyGuard(RULES.safety)
+
+    def test_vip_tab_is_neither_a_stamina_stop_nor_a_promo_popup(self) -> None:
+        self.assertIsNone(self.guard.inspect_screen(_obs(*VIP_PAGE)).blocking_state)
+
+    def test_vip_buy_button_still_blocked(self) -> None:
+        plan = ActionPlan(
+            kind=ActionKind.CLICK, state=ScreenState.DAILY_REWARDS, reason="t", target_px=(int(1136 * 0.78), int(640 * 0.473)), target_label="x"
+        )
+        self.assertFalse(self.guard.verify_click(_obs(*VIP_PAGE), plan).allowed)
+
+    def test_real_buy_stamina_wording_still_stops(self) -> None:
+        self.assertIsNotNone(self.guard.inspect_screen(_obs(_box("是否购买体力？", 0.5, 0.4, w=200))).blocking_state)
