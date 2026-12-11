@@ -115,6 +115,59 @@ class CrusadeCatalog:
                 return idx
         return -1
 
+    def parse_area_spec(self, spec: str) -> tuple[CrusadeAreaInfo, ...]:
+        """Parse a single target or BAAS-style comma/range task list (e.g. `'3-6'`, `'1-2..2-6'`, `'1-4, 2-6'`)."""
+        raw = spec.strip()
+        if not raw:
+            return ()
+        import re
+
+        default_part = "part2" if "第二部" in raw else ("part1" if "第一部" in raw else "")
+        results: list[CrusadeAreaInfo] = []
+        seen_ids: set[int] = set()
+
+        for token in re.split(r"[,，;；]+", raw):
+            tok = token.strip()
+            if not tok:
+                continue
+            if default_part and "第一部" not in tok and "第二部" not in tok:
+                prefix = "第二部 " if default_part == "part2" else "第一部 "
+            else:
+                prefix = ""
+
+            range_parts = re.split(r"\.\.|~|～", tok, maxsplit=1)
+            if len(range_parts) == 2:
+                left_q = range_parts[0].strip()
+                right_q = range_parts[1].strip()
+                if prefix and "第一部" not in left_q and "第二部" not in left_q:
+                    left_q = prefix + left_q
+                if "第一部" not in right_q and "第二部" not in right_q:
+                    inferred = (
+                        "第二部 "
+                        if "第二部" in left_q
+                        else ("第一部 " if "第一部" in left_q else prefix)
+                    )
+                    right_q = inferred + right_q
+                a_start = self.find_area(left_q)
+                a_end = self.find_area(right_q)
+                if a_start is not None and a_end is not None:
+                    i0 = self.area_order_index(a_start)
+                    i1 = self.area_order_index(a_end)
+                    if 0 <= i0 <= i1:
+                        for item in self.areas[i0 : i1 + 1]:
+                            if item.area_id not in seen_ids:
+                                seen_ids.add(item.area_id)
+                                results.append(item)
+                    continue
+
+            q = (prefix + tok) if (prefix and "第一部" not in tok and "第二部" not in tok) else tok
+            matched = self.find_area(q)
+            if matched is not None and matched.area_id not in seen_ids:
+                seen_ids.add(matched.area_id)
+                results.append(matched)
+
+        return tuple(results)
+
     def match_screen_stage_to_area(
         self, stage_title_text: str, current_part_zh: str = ""
     ) -> tuple[CrusadeAreaInfo | None, int]:

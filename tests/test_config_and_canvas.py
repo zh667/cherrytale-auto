@@ -227,6 +227,12 @@ class TestConfigAndVisionUtils(unittest.TestCase):
         assert hero is not None
         self.assertEqual(hero.element, "风")
 
+        # BAAS-style chapter list & range spec parser
+        q_range = cat.parse_area_spec("1-2..1-5")
+        self.assertEqual([a.code for a in q_range], ["1-2", "1-3", "1-4", "1-5"])
+        q_list = cat.parse_area_spec("第一部 1-4, 2-6")
+        self.assertEqual([a.code for a in q_list], ["1-4", "2-6"])
+
     def test_ocr_replace_and_claimable_star_chest_red_dot_outside_red_lid(self) -> None:
         rules = load_crusade_rules()
         eng = OcrEngine(ocr_replace=rules.ocr_replace)

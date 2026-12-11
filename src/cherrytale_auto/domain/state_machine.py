@@ -68,6 +68,7 @@ class CrusadeStateMachine:
 
     _TOP_LEFT_HEADER_ROI = (0.0, 0.0, 0.26, 0.12)
     _TOP_CURRENCY_BAR_ROI = (0.26, 0.0, 0.80, 0.10)
+    _BACKTRACK_CHAPTER_ICON_YS = (0.391, 0.297)
 
     def __init__(
         self,
@@ -79,16 +80,19 @@ class CrusadeStateMachine:
         self._rules = rules
         self._config = config
         self._catalog = catalog if catalog is not None else load_crusade_catalog()
+        parsed_targets = self._catalog.parse_area_spec(config.target_area_code)
+        self._area_queue: list[CrusadeAreaInfo] = list(parsed_targets)
         self._target_area: CrusadeAreaInfo | None = (
-            self._catalog.find_area(config.target_area_code)
-            if config.target_area_code.strip()
-            else None
+            self._area_queue[-1] if self._area_queue else None
         )
+        self._completed_areas: set[str] = set()
         self._guard = DiamondSafetyGuard(rules.safety)
         self.stats = RunStats()
 
         self._last_frame_hash: str = ""
         self._last_progress_ts: float | None = None
+        self._last_click_sig: tuple[ScreenState, str, str] | None = None
+        self._last_click_ts: float = -999.0
         self._victory_counted_for_screen: bool = False
         self._defeat_counted_for_screen: bool = False
 
@@ -961,25 +965,22 @@ class CrusadeStateMachine:
         stars = observation.star_conditions
         earned_count = sum(1 for c in stars if c.achieved)
         if self._config.skip_three_star_stages and len(stars) == 3 and earned_count == 3:
-            if (
-                self._target_area is not None
-                and matched_area is not None
-                and matched_area.area_id == self._target_area.area_id
-                and matched_stage_no >= self._target_area.stage_count
-            ):
-                return ActionPlan(
-                    kind=ActionKind.STOP,
-                    state=ScreenState.STAGE_DETAIL,
-                    reason=f"目标章节「{self._target_area.display_name}」末关已满 3/3 星，目标达成停机",
-                    stop_reason=StopReason.TARGET_STAGE_REACHED,
-                )
-
             max_area_stages = matched_area.stage_count if matched_area is not None else 6
-            if (
+            at_area_end = (
                 self._stage_detail_next_clicks >= max_area_stages
                 or (matched_stage_no > 0 and matched_stage_no >= max_area_stages)
                 or (stage_title and stage_title == self._last_skipped_3star_title)
-            ):
+            )
+            if at_area_end and matched_area is not None:
+                if self._mark_area_completed(matched_area):
+                    return ActionPlan(
+                        kind=ActionKind.STOP,
+                        state=ScreenState.STAGE_DETAIL,
+                        reason=f"设定目标章节「{matched_area.display_name}」已全部满 3 星，目标队列完成并安全停机",
+                        stop_reason=StopReason.TARGET_STAGE_REACHED,
+                    )
+
+            if at_area_end:
                 self._last_skipped_3star_title = ""
                 self._stage_detail_next_clicks = 0
                 self._advance_to_next_area = True
@@ -1149,6 +1150,45 @@ class CrusadeStateMachine:
                         return title
         return self._active_part_choice
 
+    @staticmethod
+    def _area_key(area: CrusadeAreaInfo) -> str:
+        return f"{area.part}:{area.code}"
+
+    def _mark_area_completed(self, area: CrusadeAreaInfo | None) -> bool:
+        """Record an area as completed for this run; returns True if the user's target queue is now done."""
+        if area is None:
+            return False
+        self._completed_areas.add(self._area_key(area))
+        if not self._area_queue:
+            return False
+        self._area_queue = [a for a in self._area_queue if a.area_id != area.area_id]
+        if not self._area_queue:
+            return True
+        self._target_area = self._area_queue[-1]
+        return False
+
+    def _detect_crusade_map_area(
+        self, observation: FrameObservation, current_part: str
+    ) -> CrusadeAreaInfo | None:
+        """BAAS `to_region`-style map reader: identify the active small-chapter from the golden ribbon banner."""
+        banner_tokens = [
+            b.text.strip()
+            for b in observation.ocr_boxes
+            if 0.16 <= b.norm_x <= 0.56 and 0.63 <= b.norm_y <= 0.80 and b.text.strip()
+        ]
+        if not banner_tokens:
+            return None
+        combined = " ".join(banner_tokens)
+        matched, _ = self._catalog.match_screen_stage_to_area(combined, current_part)
+        if matched is not None:
+            return matched
+        part_prefix = f"{current_part} " if current_part in ("第一部", "第二部") else ""
+        for tok in banner_tokens:
+            found = self._catalog.find_area(part_prefix + tok)
+            if found is not None:
+                return found
+        return None
+
     def _decide_crusade_map(self, observation: FrameObservation, joined: str) -> ActionPlan:
         """Select an unlocked `< 3`-star or frontier stage on `Level_return_Main_new` (`< 讨伐`)."""
         vp = observation.viewport
@@ -1213,9 +1253,8 @@ class CrusadeStateMachine:
 
             # Backtrack up the left chapter column (`x=0.025`, `y=0.391`, `0.297`) to check
             # earlier unlocked chapters for `< 3`-star stages before stopping
-            backtrack_ys = (0.391, 0.297)
-            if self._locked_chapter_backtracks < len(backtrack_ys):
-                ny = backtrack_ys[self._locked_chapter_backtracks]
+            if self._locked_chapter_backtracks < len(self._BACKTRACK_CHAPTER_ICON_YS):
+                ny = self._BACKTRACK_CHAPTER_ICON_YS[self._locked_chapter_backtracks]
                 self._locked_chapter_backtracks += 1
                 self._area_tab_cursor = 0
                 lv_note = (
@@ -1260,7 +1299,24 @@ class CrusadeStateMachine:
                 wait_sec=self._rules.timings.post_click_delay_sec,
             )
 
-        # 0.5 If `< 关卡` reported all stages in current small-chapter are 3/3 stars, click next area circle
+        # 0.3 BAAS `to_region` map banner sync & completed 3-star area skip:
+        # Read the active small-chapter ribbon (`4-1 意外的待遇` / `1-4 北风与太阳`) directly from `< 讨伐`
+        map_area = self._detect_crusade_map_area(observation, current_part)
+        if map_area is not None and 1 <= map_area.sub_no <= 6:
+            self._area_tab_cursor = map_area.sub_no
+            has_unplayed_marker = any(
+                (normalize_text(b.text) == "new" and 0.780 <= b.norm_x <= 0.865 and 0.14 <= b.norm_y <= 0.86)
+                or (normalize_text(b.text) == "x50" and b.norm_x >= 0.91 and 0.24 <= b.norm_y <= 0.86 and b.norm_y < (lock_min_y - 0.04))
+                for b in observation.ocr_boxes
+            )
+            if (
+                self._config.skip_three_star_stages
+                and self._area_key(map_area) in self._completed_areas
+                and not has_unplayed_marker
+            ):
+                self._advance_to_next_area = True
+
+        # 0.5 If `< 关卡` (or completed-area memory) reported all stages in current small-chapter are 3/3 stars, click next area circle
         if self._advance_to_next_area:
             self._advance_to_next_area = False
             if self._area_tab_cursor < 6:
@@ -1488,6 +1544,26 @@ class CrusadeStateMachine:
         return (now - self._last_progress_ts) >= self._config.stuck_timeout_sec
 
     def _finalize(self, observation: FrameObservation, plan: ActionPlan) -> ActionPlan:
+        # BAAS `co_detect` same-target click cooldown debounce: avoid double-clicking a button
+        # while Unity WebGL is still awaiting server response on the exact same frame hash (< 1.5s).
+        if (
+            plan.kind == ActionKind.CLICK
+            and observation.frame_hash
+            and self._last_click_sig == (plan.state, plan.target_label, observation.frame_hash)
+            and 0.0 <= (observation.timestamp - self._last_click_ts) < 1.5
+        ):
+            plan = ActionPlan(
+                kind=ActionKind.WAIT,
+                state=plan.state,
+                reason=f"刚刚已点击「{plan.target_label}」，等待游戏响应界面切换",
+                wait_sec=0.8,
+            )
+        elif plan.kind == ActionKind.CLICK:
+            self._last_click_sig = (plan.state, plan.target_label, observation.frame_hash)
+            self._last_click_ts = observation.timestamp
+        elif plan.state != self.stats.last_state:
+            self._last_click_sig = None
+
         if plan.kind != ActionKind.STOP and plan.state != ScreenState.BATTLE_ACTIVE:
             if self._update_stuck_tracker(observation, plan.state):
                 plan = ActionPlan(
@@ -1754,23 +1830,22 @@ class CrusadeStateMachine:
                 self._victory_counted_for_screen = True
 
             if (
-                self._target_area is not None
-                and self._active_stage_area is not None
-                and self._active_stage_area.area_id == self._target_area.area_id
-                and self._active_stage_no >= self._target_area.stage_count
+                self._active_stage_area is not None
+                and self._active_stage_no >= self._active_stage_area.stage_count
             ):
-                return self._finalize(
-                    observation,
-                    ActionPlan(
-                        kind=ActionKind.STOP,
-                        state=ScreenState.BATTLE_VICTORY,
-                        reason=(
-                            f"已成功通关设定目标章节「{self._target_area.display_name}」"
-                            f"第 {self._active_stage_no} 关，安全停止"
+                if self._mark_area_completed(self._active_stage_area):
+                    return self._finalize(
+                        observation,
+                        ActionPlan(
+                            kind=ActionKind.STOP,
+                            state=ScreenState.BATTLE_VICTORY,
+                            reason=(
+                                f"已成功通关设定目标章节「{self._active_stage_area.display_name}」"
+                                f"第 {self._active_stage_no} 关，目标队列全部完成，安全停止"
+                            ),
+                            stop_reason=StopReason.TARGET_STAGE_REACHED,
                         ),
-                        stop_reason=StopReason.TARGET_STAGE_REACHED,
-                    ),
-                )
+                    )
 
             if self._config.max_stages > 0 and self.stats.stages_cleared >= self._config.max_stages:
                 return self._finalize(
@@ -1859,9 +1934,27 @@ class CrusadeStateMachine:
                 ),
             )
 
-        # --- Priority 6: Reward / Level-Up Popup (`Global_CongratulationGet_Frame` / `VipUP`) ---
-        reward_hit = self._has_any_phrase(joined, self._rules.reward_popup_phrases)
+        # --- Priority 6: BAAS `deal_with_pop_ups` Celebration / First-Clear / Level-Up Overlays ---
+        # Filter out top world-broadcast marquee (`SR32将限定SSR...星等提升至6星`) so marquee announcements
+        # on `< 关卡` / `< 组队` never masquerade as a level-up modal!
+        non_marquee_joined = " ".join(
+            normalize_text(b.text)
+            for b in observation.ocr_boxes
+            if "星等提升至" not in normalize_text(b.text)
+            and "契约调教" not in normalize_text(b.text)
+        )
+        is_part_select_overlay = (
+            "第一部" in non_marquee_joined
+            and "第二部" in non_marquee_joined
+            and "空白处关闭" in non_marquee_joined
+        )
+        reward_hit = (
+            None
+            if is_part_select_overlay
+            else self._has_any_phrase(non_marquee_joined, self._rules.reward_popup_phrases)
+        )
         if reward_hit is not None and not self._guard.screen_has_any_spend_keyword(observation):
+            vp = observation.viewport
             ack = self._find_button(
                 observation,
                 self._rules.buttons.confirm_non_spend + self._rules.buttons.continue_or_leave,
@@ -1869,16 +1962,44 @@ class CrusadeStateMachine:
             )
             if ack is not None:
                 box, _ = ack
+                safe_cy = min(max(box.bbox.center[1], vp.top + 14), vp.bottom - 18)
                 return self._finalize(
                     observation,
                     ActionPlan(
                         kind=ActionKind.CLICK,
                         state=ScreenState.REWARD_OR_CONTINUE,
-                        reason=f"检测到奖励/升级弹窗（{reward_hit}），点击 '{box.text}' 继续",
-                        target_px=box.bbox.center,
+                        reason=f"检测到奖励/首通庆祝弹窗（{reward_hit}），点击 '{box.text}' 继续推进",
+                        target_px=(box.bbox.center[0], safe_cy),
                         target_label=box.text,
                         wait_sec=self._rules.timings.post_click_delay_sec,
                         matched_box=box,
+                    ),
+                )
+
+            # BAAS `deal_with_pop_ups` blank-dismiss fallback: on `Global_CongratulationGet_Frame`
+            # (`Congratulations` + `x50`), the bottom `请点击任一处` prompt pulses/blinks on and off;
+            # if we are on a pure overlay (no page back-header or primary stage buttons), tap safe blank `(0.50, 0.88)`!
+            has_primary_page_chrome = any(
+                self._has_top_left_header_word(observation, h)
+                for h in ("讨伐", "关卡", "组队", "冒险")
+            ) or any(
+                k in non_marquee_joined
+                for k in ("战斗开始", "战斗准备", "每日限量", "最新进度", "获得经验")
+            )
+            if not has_primary_page_chrome:
+                blank_px = (
+                    vp.left + int(round(0.50 * vp.width)),
+                    vp.top + int(round(0.88 * vp.height)),
+                )
+                return self._finalize(
+                    observation,
+                    ActionPlan(
+                        kind=ActionKind.CLICK,
+                        state=ScreenState.REWARD_OR_CONTINUE,
+                        reason=f"检测到全屏奖励/庆祝弹层（{reward_hit}），点击底部安全空白处关闭并继续",
+                        target_px=blank_px,
+                        target_label="空白处继续",
+                        wait_sec=self._rules.timings.post_click_delay_sec,
                     ),
                 )
 

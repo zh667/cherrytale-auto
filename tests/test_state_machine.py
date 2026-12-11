@@ -748,6 +748,86 @@ class TestCrusadeStateMachine(unittest.TestCase):
         self.assertAlmostEqual(p_defeat.target_px[0], int(round(0.874 * 1136)), delta=4)
         self.assertAlmostEqual(p_defeat.target_px[1], int(round(0.936 * 640)), delta=4)
 
+    def test_baas_congratulations_popup_blank_dismiss_marquee_filter_map_memory_and_debounce(self) -> None:
+        sm = CrusadeStateMachine(self.rules, RunConfig(target_area_code="1-4, 1-5"))
+
+        # 1a. `Congratulations` + `x50` + bottom-edge `请点击任一处` -> clicks clamped inside canvas
+        tap_box = box("请点击任一处", 500, 625, 136, 15)
+        p_congrats = sm.decide(
+            obs([box("Congratulations", 360, 12, 410, 56), box("x50", 540, 355, 56, 26), tap_box], ts=1.0, h="cg1")
+        )
+        self.assertEqual(p_congrats.state, ScreenState.REWARD_OR_CONTINUE)
+        self.assertEqual(p_congrats.kind, ActionKind.CLICK)
+        assert p_congrats.target_px is not None
+        self.assertLessEqual(p_congrats.target_px[1], 640 - 18)
+
+        # 1b. Blinking frame where `请点击任一处` faded out and OCR saw partial `"naratulations"` + `"x50"`
+        # -> BAAS `deal_with_pop_ups` safe blank dismiss `(568, 563)`!
+        p_blink = sm.decide(
+            obs([box("naratulations", 390, 14, 360, 52), box("x50", 540, 355, 56, 26)], ts=3.0, h="cg2")
+        )
+        self.assertEqual(p_blink.state, ScreenState.REWARD_OR_CONTINUE)
+        self.assertEqual(p_blink.kind, ActionKind.CLICK)
+        self.assertEqual(p_blink.target_label, "空白处继续")
+        self.assertEqual(p_blink.target_px, (568, int(round(0.88 * 640))))
+
+        # 2. World-broadcast marquee (`SR32将限定SSR-仙度瑞拉星等提升至6星`) on `< 关卡` must NOT trigger reward popup!
+        ready_box = box("战斗准备", 965, 502, 92, 32)
+        p_detail = sm.decide(
+            obs(
+                [
+                    box("关卡", 30, 12, 66, 26),
+                    box("SR32将限定SSR-仙度瑞拉星等提升至6星", 420, 42, 340, 22),
+                    box("1-4北风与太阳关卡6", 745, 110, 145, 22),
+                    ready_box,
+                ],
+                ts=5.0,
+                h="st_marquee",
+            )
+        )
+        self.assertEqual(p_detail.state, ScreenState.STAGE_DETAIL)
+        self.assertEqual(p_detail.target_label, "战斗准备")
+
+        # 3. BAAS `co_detect` sub-1.5s duplicate-click debounce on unchanged frame hash
+        start_box = box("战斗开始", 913, 550, 94, 48)
+        p_c1 = sm.decide(obs([start_box], ts=7.0, h="prep_same"))
+        self.assertEqual(p_c1.kind, ActionKind.CLICK)
+        p_c2 = sm.decide(obs([start_box], ts=7.9, h="prep_same"))
+        self.assertEqual(p_c2.kind, ActionKind.WAIT)
+        p_c3 = sm.decide(obs([start_box], ts=9.0, h="prep_same"))
+        self.assertEqual(p_c3.kind, ActionKind.CLICK)
+
+        # 4. Completing `1-4` (first item in `1-4, 1-5` queue) marks `1-4` completed without stopping yet,
+        # and returning to `< 讨伐` with ribbon `1-4 北风与太阳` immediately clicks `小章(5)` (`1-5`)!
+        sec_done = box("章节完成", 950, 565, 130, 42)
+        p_v14 = sm.decide(obs([box("获得经验", 80, 195), sec_done], ts=12.0, h="v14"))
+        self.assertEqual(p_v14.kind, ActionKind.CLICK)
+        self.assertEqual(p_v14.target_label, "章节完成")
+
+        p_map_skip = sm.decide(
+            obs(
+                [
+                    box("讨伐", 30, 12, 66, 26),
+                    box("第一部↓", 12, 124, 64, 24),
+                    box("1-4", 374, 450, 38, 18),
+                    box("北风与太阳", 435, 462, 90, 20),
+                    box("每日限量", 965, 110, 90, 28),
+                ],
+                ts=14.0,
+                h="map14_done",
+            )
+        )
+        self.assertEqual(p_map_skip.state, ScreenState.CRUSADE_MAP)
+        self.assertEqual(p_map_skip.target_label, "小章(5)")
+
+        # Completing `1-5` (final item in `1-4, 1-5` queue) stops with `TARGET_STAGE_REACHED`!
+        sm.decide(
+            obs([box("关卡", 30, 12, 66, 26), box("1-5猫与老鼠关卡6", 745, 110, 145, 22), ready_box], ts=16.0, h="s15")
+        )
+        p_v15 = sm.decide(obs([box("获得经验", 80, 195), sec_done], ts=20.0, h="v15"))
+        self.assertEqual(p_v15.kind, ActionKind.STOP)
+        self.assertEqual(p_v15.stop_reason, StopReason.TARGET_STAGE_REACHED)
+
 
 if __name__ == "__main__":
     unittest.main()

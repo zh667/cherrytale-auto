@@ -15,6 +15,7 @@
 3. **社区开源项目交叉对照（仅取经设计与核验数据真相，零协议发包、零第三方代码拷贝）**：
    - `Cherrytale-Tool-One`：完整交叉核对主线 90 小章 / 537 关结构、星等条件映射、星数宝箱槽位、目标关卡停止及消费失败即停（Fail-Closed）原则；所有数值均以本地 `resources.assets` 反编译表为准独立生成，**不采用任何协议发包逻辑，不复用任何 GPL 代码**。
    - `MaaAssistantArknights`（MAA）：参考声明式 `ocr_replace` 文本纠偏设计，以及 MAA v6.x `RootView` / `TaskQueueView` / `FightTaskUserControl` / `SettingsView` 四标签页 + 三栏任务队列暗色桌面 UI 交互范式。
+   - `blue_archive_auto_script`（BAAS）：参考 `core/picture.py` 的 `deal_with_pop_ups` 过渡庆祝弹层安全空白点击消解、`co_detect` 同帧短时防重复点击消抖、`task_utils.py:to_region` 地图当前章节号实时读取导航、已满三星小章运行期记忆免重进，以及 `explore_task.py` 灵活章节列表/区间队列（如 `1-2..3-6, 4-5`）。
 
 ---
 
@@ -85,6 +86,6 @@
 | `BATTLE_ACTIVE` | `Battle_Main` + `BattleHeroBtn_Root` | 左上 `Stage 1..9`、左下 `Auto`、或 `追击技能`/`中断技能`/`敌方吟唱中`/`自动战斗中无法操作` | 保持等待（战斗专属超时 ≥180s），可选点 `跳过该场次战斗` |
 | `BATTLE_VICTORY` | `BattleResult_Main` | `获得经验` / `获得道具` / `下一关` / `自动进入下一关` | 通关计数 +1，优先点 `下一关`；小章末尾无 `下一关` 时点 `EXIT` 回选关页续推新章 |
 | `BATTLE_DEFEAT` | `BattleFail_Main` | `失败了` / `召唤更多角色` 或底栏 `Redo`+`EXIT`（无胜利文本） | 连续战败计数 +1；未达上限点 `Redo` 重试，达上限立即 `DEFEAT_LIMIT` 停机 |
-| `REWARD_OR_CONTINUE` | `Global_CongratulationGet_Frame`, `Global_VipUP_Frame` | `恭喜获得` / `新获得` / `提升至` / `请点任意处`（整屏无消费禁词） | 点击 `确定` / `OK` / `请点任意处`（抽卡界面的 `购买10个`/`召唤` 会被护栏阻断） |
+| `REWARD_OR_CONTINUE` | `Global_CongratulationGet_Frame`, `Global_VipUP_Frame` | `Congratulations` (`congrat`/`ulations`) / `恭喜获得` / `新获得` / `提升至` / `请点击任一处`（过滤全服跑马灯且整屏无消费禁词） | 优先点击 `请点击任一处` / `确定`（底部安全内缩），若呼吸闪烁帧底部文字隐去则按 BAAS 范式点击底部空白 `(0.50, 0.88)` 秒关 |
 | `STAMINA_EXHAUSTED` | `Global_MainUI_UseEnergy`, `Global_TextDialog` | `体力不足` / `购买体力` / `尚有体力药水还没使用` 或 `使用道具`+`使用`+`关闭` | **立即安全停机**（不花钻石、不自动喝药） |
 | `SPEND_MODAL_BLOCKED` | `Global_TextDialog` (`Btn_diamond`), 礼包/商城页 | `确认消费钻石` / `购买10个` / `以钻石购买` / `是否花费` / 顶部货币加号栏禁区 | **双层硬拦截并立即停机**，保存标注现场截图至 `local_captures/` |

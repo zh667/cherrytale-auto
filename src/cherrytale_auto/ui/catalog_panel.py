@@ -218,11 +218,17 @@ class StageCatalogPanel(tk.Frame):
         val = self._target_area_var.get().strip()
         if not val:
             return (
-                f"当前终点设置：不限（持续推进；注：第二部 1-1 最低需 Lv.{self._catalog.part2_min_unlock_lv} 解锁，"
+                f"当前目标设置：不限（持续推进；注：第二部 1-1 最低需 Lv.{self._catalog.part2_min_unlock_lv} 解锁，"
                 "未满 40 级遇等级锁将自动回溯第一部补满三星）"
             )
-        matched = self._catalog.find_area(val)
-        if matched is not None:
+        parsed = self._catalog.parse_area_spec(val)
+        if len(parsed) > 1:
+            return (
+                f"当前目标队列（BAAS 区间模式）：共 {len(parsed)} 个小章节 "
+                f"（{parsed[0].display_name} → {parsed[-1].display_name}，全部完成后自动停机）"
+            )
+        if len(parsed) == 1:
+            matched = parsed[0]
             part_zh = "第一部" if matched.part == "part1" else "第二部"
             return f"当前终点设置：{part_zh} {matched.code}「{matched.title}」（通关第 {matched.stage_count} 关后自动停机）"
         return f"当前终点设置：{val}"

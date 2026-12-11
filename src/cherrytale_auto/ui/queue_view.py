@@ -393,16 +393,20 @@ class TaskQueueViewMixin:
 
         t_row = tk.Frame(host, bg=BG_PANEL)
         t_row.pack(fill="x", padx=12, pady=4)
-        tk.Label(t_row, text="终点小章节：", bg=BG_PANEL, fg=FG_SUB, font=(FONT_FAMILY, 9)).pack(
-            side="left"
-        )
+        tk.Label(
+            t_row,
+            text="目标章节/区间：",
+            bg=BG_PANEL,
+            fg=FG_SUB,
+            font=(FONT_FAMILY, 9),
+        ).pack(side="left")
         make_flat_button(
             t_row, "从列表选", lambda: self.switch_tab("catalog"), padx=8, pady=2
         ).pack(side="right", padx=(4, 0))
         tk.Entry(
             t_row,
             textvariable=self.var_target_area,
-            width=12,
+            width=13,
             bg=BG_INPUT,
             fg=FG_MAIN,
             insertbackground=FG_MAIN,
@@ -411,6 +415,14 @@ class TaskQueueViewMixin:
             highlightbackground=BORDER,
             font=(FONT_FAMILY, 9),
         ).pack(side="right")
+        tk.Label(
+            host,
+            text="支持留空全推、单章 (3-6) 或 BAAS 式列表/区间 (1-2..3-6, 4-5)",
+            bg=BG_PANEL,
+            fg=FG_MUTED,
+            font=(FONT_FAMILY, 8),
+            anchor="w",
+        ).pack(fill="x", padx=12, pady=(0, 2))
 
         make_labeled_entry(host, "最多通关数 (0=不限)：", self.var_max_stages)
         make_labeled_entry(host, "连续战败停止 (次)：", self.var_max_defeats)
