@@ -332,6 +332,29 @@ class CrusadeStateMachine:
                     return box, header
         return None
 
+    def _detect_new_hero_splash(self, observation: FrameObservation) -> str | None:
+        """Detect full-screen `Gacha` new/milestone hero acquisition splash (e.g. `SSR / New铁钩船长 / 虎克`)."""
+        left_hero_name: str | None = None
+        has_rarity_or_new_title = False
+        for b in observation.ocr_boxes:
+            if b.norm_x > 0.34:
+                continue
+            norm = normalize_text(b.text)
+            if not norm:
+                continue
+            if 0.05 <= b.norm_y <= 0.45 and (
+                norm in {"ssr", "sr", "osr", "ur"}
+                or (norm.startswith("new") and len(norm) >= 4)
+            ):
+                has_rarity_or_new_title = True
+            if 0.25 <= b.norm_y <= 0.55:
+                hero = self._catalog.lookup_hero(b.text)
+                if hero is not None and normalize_text(hero.name) == norm:
+                    left_hero_name = hero.name
+        if left_hero_name and has_rarity_or_new_title:
+            return f"获得英雄展示:{left_hero_name}"
+        return None
+
     def _has_top_left_header_word(self, observation: FrameObservation, word: str) -> bool:
         w_norm = normalize_text(word)
         for box in observation.ocr_boxes:
@@ -2360,7 +2383,10 @@ class CrusadeStateMachine:
         reward_hit = (
             None
             if is_part_select_overlay
-            else self._has_any_phrase(non_marquee_joined, self._rules.reward_popup_phrases)
+            else (
+                self._has_any_phrase(non_marquee_joined, self._rules.reward_popup_phrases)
+                or self._detect_new_hero_splash(observation)
+            )
         )
         if reward_hit is not None and not self._guard.screen_has_any_spend_keyword(observation):
             vp = observation.viewport

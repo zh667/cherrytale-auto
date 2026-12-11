@@ -1099,6 +1099,25 @@ class TestCrusadeStateMachine(unittest.TestCase):
         )
         self.assertEqual(p_direct_start.target_label, "战斗开始")
 
+        # 3. Full-screen New Hero Acquisition Splash (`SSR / New铁钩船长 / 虎克`, no `请点击任一处` text)
+        p_splash = sm_cust.decide(
+            obs(
+                [
+                    box("将限定SSR-小乔星等提升至6星", 420, 38, 320, 22),
+                    box("SSR", 26, 86, 175, 95),
+                    box("New铁钩船长", 14, 212, 130, 24),
+                    box("虎克", 46, 244, 72, 34),
+                    box("范围燃烧，残血收割", 56, 290, 175, 22),
+                ],
+                ts=5.0,
+                h="hook_splash",
+            )
+        )
+        self.assertEqual(p_splash.state, ScreenState.REWARD_OR_CONTINUE)
+        self.assertEqual(p_splash.kind, ActionKind.CLICK)
+        self.assertEqual(p_splash.target_label, "空白处关闭弹层")
+        self.assertEqual(p_splash.target_px, (568, int(round(0.88 * 640))))
+
 
 if __name__ == "__main__":
     unittest.main()
