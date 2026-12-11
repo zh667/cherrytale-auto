@@ -53,6 +53,16 @@ class OcrBox:
 
 
 @dataclass(frozen=True)
+class ActivityStageRow:
+    """One stage row of the 降临/挑战关卡 right-hand list (`通关奖励`): medal click point, lock, stars."""
+
+    stage_no: int
+    px: tuple[int, int]
+    unlocked: bool
+    stars: int
+
+
+@dataclass(frozen=True)
 class StarConditionItem:
     """Single stage star condition parsed from `< 关卡` or `Role0_team` with lit/unlit star state."""
 
@@ -91,6 +101,7 @@ class FrameObservation:
     # (off = opaque grey ~135-145, on = translucent white >= ~165; measured 2026-12-11).
     battle_auto_px: tuple[int, int] | None = None
     battle_auto_brightness: float = -1.0
+    activity_stage_rows: tuple[ActivityStageRow, ...] = ()
 
     @classmethod
     def from_boxes(
@@ -110,6 +121,7 @@ class FrameObservation:
         browser_alert_text: str = "",
         battle_auto_px: tuple[int, int] | None = None,
         battle_auto_brightness: float = -1.0,
+        activity_stage_rows: tuple[ActivityStageRow, ...] = (),
     ) -> FrameObservation:
         vp = viewport or Rect(0, 0, image_width, image_height)
         return cls(
@@ -127,6 +139,7 @@ class FrameObservation:
             browser_alert_text=browser_alert_text,
             battle_auto_px=battle_auto_px,
             battle_auto_brightness=battle_auto_brightness,
+            activity_stage_rows=tuple(activity_stage_rows),
         )
 
 

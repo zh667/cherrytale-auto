@@ -11,6 +11,7 @@ from PIL import Image
 from cherrytale_auto.domain.config_loader import load_crusade_rules
 from cherrytale_auto.domain.models import FrameObservation, OcrBox, Rect
 from cherrytale_auto.vision.frame_utils import (
+    extract_activity_stage_rows,
     extract_battle_auto_toggle,
     compute_frame_hash,
     detect_game_viewport,
@@ -135,6 +136,7 @@ class OcrEngine:
         selected_ch_ny = extract_selected_chapter_norm_y(rgb, box_tuple)
         browser_alert = self._detect_browser_webgl_alert(image, viewport, engine)
         auto_toggle = extract_battle_auto_toggle(rgb, viewport, box_tuple)
+        stage_rows = extract_activity_stage_rows(rgb, viewport, box_tuple)
 
         return FrameObservation(
             timestamp=ts,
@@ -151,6 +153,7 @@ class OcrEngine:
             browser_alert_text=browser_alert,
             battle_auto_px=auto_toggle[0] if auto_toggle else None,
             battle_auto_brightness=auto_toggle[1] if auto_toggle else -1.0,
+            activity_stage_rows=stage_rows,
         )
 
     @staticmethod

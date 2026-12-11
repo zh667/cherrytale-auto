@@ -11,7 +11,7 @@ from cherrytale_auto.domain.daily_models import (
     DailyRoutineConfig,
     ExecutionReport,
 )
-from cherrytale_auto.domain.models import OcrBox, Rect, RunConfig
+from cherrytale_auto.domain.models import FrameObservation, OcrBox, Rect, RunConfig, StarConditionItem
 from cherrytale_auto.domain.navigation import navigate_back_to_lobby
 from cherrytale_auto.domain.rewards_machine import RewardsStateMachine
 
@@ -598,3 +598,146 @@ class MaterialLiveTest(unittest.TestCase):
                 clicks += 1
         self.assertLessEqual(clicks, 2)
         self.assertIn("不在今天「角色素材」开放的列表里", m.stats.report.to_detailed_markdown())
+
+
+# Live 2026-12-11 降临 pages: lobby entry, entrance (降临 / 记忆档案馆), activity list with stage medals.
+ADVENT_ENTRANCE = (_box("降临", 0.061, 0.033), _box("EVENT", 0.215, 0.342), _box("降临", 0.314, 0.797), _box("记忆档案馆", 0.688, 0.797))
+
+
+def _advent_page(centre: str, rows) -> FrameObservation:
+    from cherrytale_auto.domain.models import ActivityStageRow
+
+    base = _obs(
+        _box("降临", 0.061, 0.033),
+        _box("依开始时间", 0.208, 0.100),
+        _box("循环活动", 0.158, 0.155),
+        _box("难度", 0.651, 0.186),
+        _box(centre, 0.527, 0.198, w=140),
+        _box("通关奖励", 0.805, 0.220),
+        _box("2/5", 0.311, 0.270, w=30),
+        _box("0/5", 0.311, 0.597, w=30),
+    )
+    stage_rows = tuple(
+        ActivityStageRow(stage_no=i + 1, px=(880, int(640 * ny)), unlocked=u, stars=st)
+        for i, ((u, st), ny) in enumerate(zip(rows, (0.328, 0.453, 0.578, 0.703, 0.828)))
+    )
+    return FrameObservation.from_boxes(
+        timestamp=100.0, image_width=1136, image_height=640, ocr_boxes=list(base.ocr_boxes), activity_stage_rows=stage_rows
+    )
+
+
+LIVE_ROWS = ((True, 3), (True, 2), (True, 0), (False, 0), (False, 0))
+
+
+class RelicLiveTest(unittest.TestCase):
+    def _machine(self, area: str = "火之遗迹(物理)", strategy: str = "sweep_three_star"):
+        from cherrytale_auto.domain import DailySuiteStateMachine
+        from cherrytale_auto.domain.daily_models import RelicFarmConfig
+
+        cfg = RunConfig(
+            daily=DailyRoutineConfig(
+                enabled_tasks=["relic"],
+                relic=RelicFarmConfig(selected_areas=[area], count_per_area=5, strategy=strategy),
+            )
+        )
+        return DailySuiteStateMachine(RULES, cfg)
+
+    def test_route_lobby_entrance_then_sweepable_stage(self) -> None:
+        m = self._machine()
+        plan = m.decide(_obs(*LIVE_LOBBY))
+        self.assertEqual(plan.target_label, "降临")
+        self.assertGreater(_norm(plan)[0], 0.90)
+        plan = m.decide(_obs(*ADVENT_ENTRANCE))
+        self.assertAlmostEqual(_norm(plan)[0], 0.314, delta=0.01)
+        plan = m.decide(_advent_page("火之遗迹（物理）", LIVE_ROWS))
+        self.assertEqual(plan.target_label, "关卡1")  # stage 2 has only 2 stars: cannot sweep
+
+    def test_transition_frames_after_entering_do_not_send_it_back(self) -> None:
+        m = self._machine()
+        m.decide(_obs(*LIVE_LOBBY))
+        m.decide(_obs(*ADVENT_ENTRANCE))
+        transition = (_box("★", 0.96, 0.35, w=12), _box("101", 0.16, 0.85, w=30))
+        for _ in range(3):
+            self.assertEqual(m.decide(_obs(*transition)).kind, ActionKind.WAIT)
+        self.assertEqual(m.decide(_advent_page("火之遗迹（物理）", LIVE_ROWS)).target_label, "关卡1")
+
+    def test_fight_highest_picks_highest_unlocked_stage(self) -> None:
+        m = self._machine(strategy="fight_highest")
+        m.decide(_obs(*LIVE_LOBBY))
+        m.decide(_obs(*ADVENT_ENTRANCE))
+        self.assertEqual(m.decide(_advent_page("火之遗迹（物理）", LIVE_ROWS)).target_label, "关卡3")
+
+    def test_wrong_relic_selected_switches_left_card(self) -> None:
+        m = self._machine(area="水之遗迹(物理)")
+        m.decide(_obs(*LIVE_LOBBY))
+        m.decide(_obs(*ADVENT_ENTRANCE))
+        plan = m.decide(_advent_page("火之遗迹（物理）", LIVE_ROWS))
+        self.assertEqual(plan.target_label, "遗迹卡")
+        self.assertEqual(m.decide(_advent_page("水之遗迹（物理）", LIVE_ROWS)).target_label, "关卡1")
+
+    def test_no_three_star_stage_is_reported(self) -> None:
+        m = self._machine()
+        m.decide(_obs(*LIVE_LOBBY))
+        m.decide(_obs(*ADVENT_ENTRANCE))
+        m.decide(_advent_page("火之遗迹（物理）", ((True, 2), (True, 0), (False, 0), (False, 0), (False, 0))))
+        self.assertIn("还没有满三星的关卡", m.stats.report.to_detailed_markdown())
+
+    def test_card_progress_counter_is_not_daily_attempts(self) -> None:
+        m = self._machine()
+        m.decide(_obs(*LIVE_LOBBY))
+        m.decide(_obs(*ADVENT_ENTRANCE))
+        for _ in range(3):
+            plan = m.decide(_advent_page("火之遗迹（物理）", LIVE_ROWS))
+        self.assertEqual(plan.target_label, "关卡1")
+        self.assertNotIn("次数", m.stats.report.to_detailed_markdown())
+
+
+# Live 2026-12-11 relic stage 1 detail page and the sweep result popup.
+RELIC_DETAIL = (
+    _box("关卡", 0.055, 0.033),
+    _box("火之遗迹(物理)关卡1", 0.719, 0.188, w=200),
+    _box("星等条件", 0.503, 0.228),
+    _box("关卡通关", 0.518, 0.278),
+    _box("全员存活", 0.517, 0.331),
+    _box("在60秒内通关", 0.534, 0.386),
+    _box("关卡详情", 0.547, 0.680),
+    _box("40", 0.516, 0.808, w=24),
+    _box("扫荡五次", 0.574, 0.808),
+    _box("8", 0.671, 0.809, w=16),
+    _box("扫荡", 0.738, 0.809),
+    _box("战斗准备", 0.879, 0.806),
+)
+SWEEP_PROGRESS = (_box("扫荡5次", 0.50, 0.22), _box("x80", 0.48, 0.37), _box("第2战", 0.32, 0.49), _box("再扫5次", 0.50, 0.77))
+SWEEP_DONE = (_box("扫荡5次", 0.50, 0.22), _box("第5战", 0.32, 0.40), _box("扫荡完成", 0.50, 0.66), _box("再扫5次", 0.50, 0.77))
+
+
+class RelicSweepOnceTest(unittest.TestCase):
+    def test_detail_page_still_visible_after_sweep_click_is_not_swept_again(self) -> None:
+        m = RelicLiveTest()._machine()
+        m.decide(_obs(*LIVE_LOBBY))
+        m.decide(_obs(*ADVENT_ENTRANCE))
+        m.decide(_advent_page("火之遗迹（物理）", LIVE_ROWS))
+        stars = tuple(StarConditionItem(text=f"c{i}", achieved=True, bbox=Rect(0, 0, 4, 4)) for i in range(3))
+        first = m.decide(_obs(*RELIC_DETAIL, stars=stars))
+        self.assertEqual(first.target_label, "扫荡五次")
+        sweeps = 0
+        for frame in (_obs(*RELIC_DETAIL, stars=stars), _obs(*SWEEP_PROGRESS), _obs(*RELIC_DETAIL, stars=stars)):
+            plan = m.decide(frame)
+            if plan is not None and plan.target_label and "扫荡" in plan.target_label:
+                sweeps += 1
+            self.assertFalse(plan is not None and plan.target_label == "再扫5次")
+        self.assertEqual(sweeps, 0)
+        m.decide(_obs(*SWEEP_DONE))
+        self.assertIn("累计 5 次", m.stats.report.to_detailed_markdown())
+
+    def test_no_result_ever_seen_stops_instead_of_reclicking(self) -> None:
+        m = RelicLiveTest()._machine()
+        m.decide(_obs(*LIVE_LOBBY))
+        m.decide(_obs(*ADVENT_ENTRANCE))
+        m.decide(_advent_page("火之遗迹（物理）", LIVE_ROWS))
+        stars = tuple(StarConditionItem(text=f"c{i}", achieved=True, bbox=Rect(0, 0, 4, 4)) for i in range(3))
+        m.decide(_obs(*RELIC_DETAIL, stars=stars))
+        for _ in range(16):
+            plan = m.decide(_obs(*RELIC_DETAIL, stars=stars))
+            self.assertFalse(plan is not None and plan.target_label in ("扫荡五次", "扫荡"))
+        self.assertIn("一直没看到「扫荡完成」", m.stats.report.to_detailed_markdown())

@@ -9,6 +9,7 @@ from PIL import Image, ImageDraw
 
 from cherrytale_auto.domain.models import (
     ActionPlan,
+    ActivityStageRow,
     FrameObservation,
     HeroCardSlot,
     OcrBox,
@@ -598,6 +599,60 @@ _NON_STORY_MODAL_OR_PAGE_WORDS: frozenset[str] = frozenset(
         "下一关",
     }
 )
+
+
+# 降临 / 挑战关卡 stage list (right column under `通关奖励`), measured live 2026-12-11 on 1136x640:
+# five rows, medal centre x 0.775, row centres below; stars sit 18-28 px under the medal centre.
+_STAGE_ROW_NY = (0.328, 0.453, 0.578, 0.703, 0.828)
+_STAGE_MEDAL_NX = 0.775
+_STAGE_STAR_DX = (-17, 0, 17)
+
+
+def extract_activity_stage_rows(
+    cropped_rgb: np.ndarray,
+    viewport: Rect,
+    ocr_boxes: tuple[OcrBox, ...],
+) -> tuple[ActivityStageRow, ...]:
+    """Read lock state and lit stars of the 5 stage medals on the 降临 / 挑战关卡 page.
+
+    Locked medals are greyed (mean saturation ~30, unlocked >= ~98); a lit star is gold.
+    Only runs when the `通关奖励` header and the `难度` badge are both on screen.
+    """
+    ch, cw, _ = cropped_rgb.shape
+    if cw < 300 or ch < 200:
+        return ()
+    has_header = any(
+        normalize_text(b.text) == "通关奖励" and 0.74 <= b.norm_x <= 0.87 and 0.17 <= b.norm_y <= 0.27
+        for b in ocr_boxes
+    )
+    has_badge = any(normalize_text(b.text) == "难度" and 0.58 <= b.norm_x <= 0.72 and b.norm_y <= 0.25 for b in ocr_boxes)
+    if not (has_header and has_badge):
+        return ()
+    sx, sy = cw / 1136.0, ch / 640.0
+    rows: list[ActivityStageRow] = []
+    for i, ny in enumerate(_STAGE_ROW_NY):
+        cx, cy = int(_STAGE_MEDAL_NX * cw), int(ny * ch)
+        medal = cropped_rgb[cy - int(18 * sy) : cy + int(12 * sy), cx - int(15 * sx) : cx + int(15 * sx)]
+        medal = medal.reshape(-1, 3).astype(np.int16)
+        if medal.size == 0:
+            continue
+        unlocked = float((medal.max(axis=1) - medal.min(axis=1)).mean()) > 65
+        stars = 0
+        for dx in _STAGE_STAR_DX:
+            sxp = cx + int(dx * sx)
+            star = cropped_rgb[cy + int(18 * sy) : cy + int(28 * sy), sxp - int(5 * sx) : sxp + int(5 * sx)]
+            star = star.reshape(-1, 3).astype(np.int16)
+            if star.size and float(((star[:, 0] > 190) & (star[:, 1] > 140) & (star[:, 2] < 110)).mean()) > 0.2:
+                stars += 1
+        rows.append(
+            ActivityStageRow(
+                stage_no=i + 1,
+                px=(viewport.left + int(round(cx * viewport.width / cw)), viewport.top + int(round(cy * viewport.height / ch))),
+                unlocked=unlocked,
+                stars=stars if unlocked else 0,
+            )
+        )
+    return tuple(rows)
 
 
 def extract_battle_auto_toggle(
