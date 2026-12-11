@@ -545,3 +545,56 @@ class ArenaLiveTest(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+# Live 2026-12-11: 冒险 page and 素材关卡 page once today's material attempts are spent.
+ADVENTURE_MATERIAL_SPENT = (
+    _box("冒险", 0.062, 0.034),
+    _box("挑战关卡", 0.564, 0.305),
+    _box("讨伐", 0.220, 0.555),
+    _box("总进度", 0.143, 0.600),
+    _box("辉煌航迹", 0.805, 0.678),
+    _box("素材关卡", 0.453, 0.883),
+    _box("挑战次数已经用尽", 0.453, 0.952, w=160),
+)
+MATERIAL_PAGE_TODAY = (
+    _box("素材关卡", 0.084, 0.034),
+    _box("角色素材", 0.054, 0.163),
+    _box("镇守挑战", 0.340, 0.314),
+    _box("镇守挑战1", 0.563, 0.369),
+    _box("镇守挑战2", 0.563, 0.463),
+    _box("EXP", 0.042, 0.767),
+)
+
+
+class MaterialLiveTest(unittest.TestCase):
+    def _machine(self, *areas: str):
+        from cherrytale_auto.domain.daily_models import MaterialFarmConfig
+        from cherrytale_auto.domain import DailySuiteStateMachine
+
+        cfg = RunConfig(
+            daily=DailyRoutineConfig(
+                enabled_tasks=["material"],
+                material=MaterialFarmConfig(selected_areas=list(areas), count_per_area=5),
+            )
+        )
+        return DailySuiteStateMachine(RULES, cfg)
+
+    def test_spent_attempts_skip_all_material_areas(self) -> None:
+        m = self._machine("经验书挑战", "礼物挑战")
+        m.decide(_obs(*ADVENTURE_MATERIAL_SPENT))
+        md = m.stats.report.to_detailed_markdown()
+        self.assertIn("「经验书挑战」今日素材关卡挑战次数已经用尽", md)
+        self.assertIn("「礼物挑战」今日素材关卡挑战次数已经用尽", md)
+
+    def test_area_not_open_today_is_skipped_after_two_tab_clicks(self) -> None:
+        m = self._machine("经验书挑战")
+        m.decide(_obs(*LIVE_LOBBY))  # 冒险
+        m.decide(_obs(*ADVENTURE_MATERIAL_SPENT[:-1]))  # 素材关卡 (attempts left on this path)
+        clicks = 0
+        for _ in range(8):
+            plan = m.decide(_obs(*MATERIAL_PAGE_TODAY))
+            if plan is not None and plan.target_label == "角色素材":
+                clicks += 1
+        self.assertLessEqual(clicks, 2)
+        self.assertIn("不在今天「角色素材」开放的列表里", m.stats.report.to_detailed_markdown())

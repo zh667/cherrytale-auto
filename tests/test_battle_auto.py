@@ -36,12 +36,22 @@ class BattleAutoKeeperTest(unittest.TestCase):
         plan = k.plan(_hud(130), ScreenState.BATTLE_ACTIVE)
         self.assertEqual(plan.target_label, "Auto")
         self.assertIsNone(k.plan(_hud(245), ScreenState.BATTLE_ACTIVE))  # now on
-        self.assertIsNone(k.plan(_hud(130), ScreenState.BATTLE_ACTIVE))  # never toggles again this battle
+        self.assertIsNone(k.plan(_hud(245), ScreenState.BATTLE_ACTIVE))
+
+    def test_turned_off_mid_battle_is_switched_on_again_at_most_three_times(self) -> None:
+        k = BattleAutoKeeper()
+        clicks = 0
+        for _ in range(10):
+            if k.plan(_hud(130), ScreenState.BATTLE_ACTIVE) is not None:  # first read
+                clicks += 1
+            if k.plan(_hud(130), ScreenState.BATTLE_ACTIVE) is not None:  # verification frame
+                clicks += 1
+        self.assertEqual(clicks, 3)
 
     def test_already_on_is_left_alone(self) -> None:
         k = BattleAutoKeeper()
-        self.assertIsNone(k.plan(_hud(240), ScreenState.BATTLE_ACTIVE))
-        self.assertIsNone(k.plan(_hud(130), ScreenState.BATTLE_ACTIVE))
+        for _ in range(5):
+            self.assertIsNone(k.plan(_hud(240), ScreenState.BATTLE_ACTIVE))
 
     def test_wrong_toggle_is_undone(self) -> None:
         k = BattleAutoKeeper()

@@ -53,6 +53,7 @@ class _FarmJob:
     difficulty_offset: int = 0  # 0 = highest visible, 1 = second highest, etc.
     force_manual: bool = False
     ticks_without_progress: int = 0
+    tab_clicks: int = 0
 
 
 def _build_jobs_for_task(
@@ -274,6 +275,21 @@ class FarmingStateMachine:
                     )
                 self._next_job()
                 return self.decide(obs)
+
+        # 5b. The whole 素材关卡 system is spent for today: the 冒险 card and the 素材关卡 page both say
+        # `挑战次数已经用尽` (live 2026-12-11). Skip every remaining material job honestly.
+        if job.system_key == "material" and any(k in joined for k in ("次数已经用尽", "挑战次数已用尽")):
+            while not self._finished and self._jobs[self._idx].system_key == "material":
+                cur = self._jobs[self._idx]
+                self.report.record_task(
+                    self.task_key,
+                    status="completed" if cur.runs_done > 0 else "skipped",
+                    skip_reason=f"「{cur.area_name}」今日素材关卡挑战次数已经用尽，绝不花钻重置，已跳过",
+                )
+                self._next_job()
+            if self._finished:
+                return None
+            return self.decide(obs)
 
         # 6. Watchdog per job so an unfound/unopened event never loops forever
         job.ticks_without_progress += 1
@@ -498,7 +514,19 @@ class FarmingStateMachine:
         # Step D: Click sub-category tab if inside `素材关卡` / `降临` / `挑战关卡` (e.g. `遗迹挑战` / `元素试炼` / `角色体验`)
         if job.route_idx >= len(job.route) and job.sub_label_hint:
             tab_box = find_box(obs, (job.sub_label_hint, "遗迹挑战", "循环活动"))
+            if tab_box is not None and job.tab_clicks >= 2:
+                # The tab is already open and the area is still not listed: it is not open today.
+                self.report.record_task(
+                    self.task_key,
+                    status="partial" if job.runs_done > 0 else "skipped",
+                    skip_reason=f"「{job.area_name}」不在今天「{tab_box.text}」开放的列表里，已跳过",
+                )
+                self._next_job()
+                if self._finished:
+                    return None
+                return navigate_back_to_lobby(obs, self.guard, purpose_zh=f"前往{self._jobs[self._idx].area_name}")
             if tab_box is not None:
+                job.tab_clicks += 1
                 return ActionPlan(
                     kind=ActionKind.CLICK,
                     state=state_enum,
