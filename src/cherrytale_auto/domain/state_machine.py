@@ -919,6 +919,8 @@ class CrusadeStateMachine:
         )
         self._active_stage_area = matched_area
         self._active_stage_no = matched_stage_no
+        if matched_area is not None and 1 <= matched_area.sub_no <= 6:
+            self._area_tab_cursor = matched_area.sub_no
 
         # 0. Check if we already passed a user-configured target small-chapter
         if self._target_area is not None and matched_area is not None:
@@ -1277,6 +1279,27 @@ class CrusadeStateMachine:
                     target_label=f"小章({area_no})",
                     wait_sec=self._rules.timings.post_click_delay_sec,
                 )
+            # Reached end of sub-chapters (`X-6` full 3-star): step to previous chapter if backtracking,
+            # or re-enable `最新进度` jump if we were on an earlier chapter with unlocked frontier ahead.
+            self._area_tab_cursor = 1
+            self._crusade_map_attempts = 0
+            if self._locked_chapter_backtracks > 0 and self._locked_chapter_backtracks < len(
+                self._BACKTRACK_CHAPTER_ICON_YS
+            ):
+                ny = self._BACKTRACK_CHAPTER_ICON_YS[self._locked_chapter_backtracks]
+                self._locked_chapter_backtracks += 1
+                return ActionPlan(
+                    kind=ActionKind.CLICK,
+                    state=ScreenState.CRUSADE_MAP,
+                    reason="当前大章所有小章均已满三星，继续点击左侧上一大章图标查漏补星",
+                    target_px=(
+                        vp.left + int(round(0.025 * vp.width)),
+                        vp.top + int(round(ny * vp.height)),
+                    ),
+                    target_label="切换上一章节",
+                    wait_sec=self._rules.timings.post_click_delay_sec,
+                )
+            self._news_clicked_on_crusade_visit = False
 
         # 1. Explicit tutorial/frontier arrow text `点击进入关卡`
         hint = self._find_button(
@@ -1700,13 +1723,24 @@ class CrusadeStateMachine:
                     ),
                 )
 
+            # Pure-icon fallback for `BattleFail_Main/Button/Btn_Replay` (`RedoText` has `m_IsActive=False` in live build)
+            vp = observation.viewport
+            replay_icon_px = (
+                vp.left + int(round(0.874 * vp.width)),
+                vp.top + int(round(0.936 * vp.height)),
+            )
             return self._finalize(
                 observation,
                 ActionPlan(
-                    kind=ActionKind.WAIT,
+                    kind=ActionKind.CLICK,
                     state=ScreenState.BATTLE_DEFEAT,
-                    reason="检测到战败结算，等待按钮加载",
-                    wait_sec=self._config.poll_interval_sec,
+                    reason=(
+                        f"战败 ({self.stats.consecutive_defeats}/"
+                        f"{self._config.max_consecutive_defeats})，点击右下角重试圆钮重新挑战"
+                    ),
+                    target_px=replay_icon_px,
+                    target_label="重新挑战图标(↻)",
+                    wait_sec=self._rules.timings.post_click_delay_sec,
                 ),
             )
 
@@ -1754,12 +1788,20 @@ class CrusadeStateMachine:
 
             if next_btn is not None:
                 box, label = next_btn
+                is_sec_complete = "章节完成" in normalize_text(label)
+                if is_sec_complete and self._locked_chapter_backtracks > 0:
+                    self._advance_to_next_area = True
+                reason_msg = (
+                    f"战斗胜利，当前小章节已通关（累计通关 {self.stats.stages_cleared} 关），点击 '{label}' 返回选关推进下一小章"
+                    if is_sec_complete
+                    else f"战斗胜利（累计通关 {self.stats.stages_cleared} 关），点击 '{label}' 推进下一关"
+                )
                 return self._finalize(
                     observation,
                     ActionPlan(
                         kind=ActionKind.CLICK,
                         state=ScreenState.BATTLE_VICTORY,
-                        reason=f"战斗胜利（累计通关 {self.stats.stages_cleared} 关），点击 '{label}' 推进下一关",
+                        reason=reason_msg,
                         target_px=box.bbox.center,
                         target_label=label,
                         wait_sec=self._rules.timings.post_click_delay_sec,
@@ -1785,6 +1827,25 @@ class CrusadeStateMachine:
                         target_label=label,
                         wait_sec=self._rules.timings.post_click_delay_sec,
                         matched_box=box,
+                    ),
+                )
+
+            # Fallback if `Btn_Next` text was missed by OCR on second consecutive victory observation
+            if self.stats.last_state == ScreenState.BATTLE_VICTORY and "自动进入" not in joined:
+                vp = observation.viewport
+                fallback_next_px = (
+                    vp.left + int(round(0.880 * vp.width)),
+                    vp.top + int(round(0.953 * vp.height)),
+                )
+                return self._finalize(
+                    observation,
+                    ActionPlan(
+                        kind=ActionKind.CLICK,
+                        state=ScreenState.BATTLE_VICTORY,
+                        reason=f"战斗胜利结算完毕（累计通关 {self.stats.stages_cleared} 关），点击右下角结算前进按钮",
+                        target_px=fallback_next_px,
+                        target_label="结算前进按钮",
+                        wait_sec=self._rules.timings.post_click_delay_sec,
                     ),
                 )
 

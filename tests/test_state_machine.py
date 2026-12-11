@@ -708,6 +708,46 @@ class TestCrusadeStateMachine(unittest.TestCase):
         self.assertEqual(p_chest.target_px, (441, 532))
         self.assertEqual(sm_chest.stats.star_chests_claimed, 1)
 
+    def test_stage_6_section_complete_button_area_cursor_sync_and_pure_icon_defeat_retry(self) -> None:
+        sm = CrusadeStateMachine(self.rules, RunConfig())
+
+        # 1. Visiting `1-4北风与太阳关卡6` syncs `_area_tab_cursor` to `4`
+        ready_box = box("战斗准备", 965, 502, 92, 32)
+        sm.decide(
+            obs(
+                [box("关卡", 30, 12, 66, 26), box("1-4北风与太阳关卡6", 745, 110, 145, 22), ready_box],
+                ts=1.0,
+                h="s14_detail",
+            )
+        )
+        self.assertEqual(sm._area_tab_cursor, 4)
+
+        # 2. Winning Stage 6 shows `章节完成` instead of `下一关` -> clicks `章节完成` immediately!
+        sec_done_box = box("章节完成", 950, 565, 130, 42)
+        p_vic = sm.decide(
+            obs(
+                [box("关卡6", 65, 100), box("获得经验", 80, 195), box("获得道具", 630, 275), sec_done_box],
+                ts=12.0,
+                h="s14_vic",
+            )
+        )
+        self.assertEqual(p_vic.state, ScreenState.BATTLE_VICTORY)
+        self.assertEqual(p_vic.kind, ActionKind.CLICK)
+        self.assertEqual(p_vic.target_label, "章节完成")
+        self.assertEqual(p_vic.target_px, sec_done_box.bbox.center)
+        self.assertEqual(sm.stats.stages_cleared, 1)
+
+        # 3. `BattleFail_Main` with `召唤更多英雄` and pure-icon `Btn_Replay` (`RedoText` inactive)
+        p_defeat = sm.decide(
+            obs([box("召唤更多英雄", 680, 290, 140, 30)], ts=25.0, h="bf_pure_icon")
+        )
+        self.assertEqual(p_defeat.state, ScreenState.BATTLE_DEFEAT)
+        self.assertEqual(p_defeat.kind, ActionKind.CLICK)
+        self.assertEqual(p_defeat.target_label, "重新挑战图标(↻)")
+        assert p_defeat.target_px is not None
+        self.assertAlmostEqual(p_defeat.target_px[0], int(round(0.874 * 1136)), delta=4)
+        self.assertAlmostEqual(p_defeat.target_px[1], int(round(0.936 * 640)), delta=4)
+
 
 if __name__ == "__main__":
     unittest.main()

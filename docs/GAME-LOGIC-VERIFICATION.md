@@ -40,9 +40,9 @@
    - `Story_PerfromUI/BackGround_FullScreen/BtnGroup` 位于对话框右上方（**底部偏上 `cy = 511, norm_y = 0.798`**，而非屏幕右上角！），采用 `MiddleRight` 的 `HorizontalLayoutGroup`（`spacing = 10`）：依次排列 `Title_Story(130, 仅 HCG 动态模式激活，主线对话运行时隐藏！)` → `Root_word(45)` → `Root_Auto(45)` → `Root_Close(45)` → **`Root_Skip/SkipBtn(45, 绿色双三角 ⏩ 纯图标，恒在右起第 2 个，norm_x = 0.921)`** → `Root_info(45, 右起第 1 个紫红菜单图标)`。
    - **真机主线对话核验**：普通主线剧情画面整屏仅 1 行对白字幕，无 `跳过` 文字也无 `OFF/ON` 文字；现由 `extract_story_skip_button` 直接检测 `norm_x ∈ [0.885, 0.955], norm_y ∈ [0.755, 0.855]` 的绿色 `⏩` 图标质心，并校验同行等距（`pitch ≈ 0.0484 * cw`）的 **5 枚白色圆环按钮边框**（半径 `0.0080..0.0138 * cw` 白色像素占比 `≥ 0.35` 命中至少 4 枚），在主线对话真机图 100% 命中，61 张历史非剧情截图 **0 误报**。
    - 点击 `SkipBtn` 后若弹出确认框（如 `观看剧情` + `确认`、`跳过整段教学` + `确认` 或 `要观看战斗展演吗？` + `略过展演`）则自动点击对应跳过确认键；教学跳过 `Global_TeachSkip` 右上角按钮文案则为英文 **`SKIP`**。
-6. **战斗结算（`BattleResult_Main` / `BattleFail_Main`）的「胜利 / 失败」是美术图片而非 Text 组件**：
-   - `BattleResult_Main`（胜利）：真实 Text 组件为 **`获得经验`**、**`获得道具`**、底部 **`下一关`**（`Btn_Next/Text`）及 **`STATS`** / **`Redo`** / **`EXIT`**（或倒计时 `自动进入下一关` / `X秒后返回至组队画面`）。
-   - `BattleFail_Main`（战败）：真实 Text 组件为养成跳转提示（如 **`召唤更多角色`**）及底部 **`STATS`** / **`Redo`**（`Btn_Replay`）/ **`EXIT`**（`Btn_Leave`），且不含 `获得经验` / `获得道具` / `下一关`。
+6. **战斗结算（`BattleResult_Main` / `BattleFail_Main`）的小章末关「章节完成」文案与纯图标底栏圆钮**：
+   - `BattleResult_Main`（胜利）：真实 Text 组件为 **`获得经验`**、**`获得道具`**，右下角黄色主按钮 `Btn_Next/Text` 在小章中间关（`关卡1..5`）显示 **`下一关`**，而在小章末关（`关卡6`，或 `1-1` 的 `关卡3`）切换为 **`章节完成`**（`egametext.uiphrase.stage.section_complete`）；左侧 3 枚圆钮 `Btn_Replay (↻)` / `Btn_Leave (🚪→)` / `Btn_info (📊)` 的子文字节点 `RedoText` / `LeaveText` / `InfoText` 在 Prefab 中均为 `m_IsActive=False`（纯图标）。
+   - `BattleFail_Main`（战败）：真实 Text 组件为养成跳转提示（**`召唤更多英雄`**，`egametext.uiphrase.stage.summon`），右下角 3 枚圆钮同样为纯图标（重试圆钮 `Btn_Replay` 位于 `norm=(0.874, 0.936)`），无文字时自动按 Prefab 归一化坐标点击重试。
    - **体力药水弹窗（`Global_MainUI_UseEnergy`）**：当背包有体力药水但当前体力不足以开战时，弹窗标题为 **`使用道具`**（含列表按钮 **`使用`** 与底部 **`关闭`**），而非直接写“体力不足”——现已纳入 `DiamondSafetyGuard` 第一层，一旦检出立即按 `STAMINA_EXHAUSTED` 安全停机。
 7. **点击讨伐关卡行后先进入中间详情页（`Level_LevelClass_close`，左上 `< 关卡`），而非直接进编队**：
    - 在 `Level_return_Main_new`（`< 讨伐`）点击关卡卡片后，首先打开的是 `Level_LevelClass_close`（左上 `< 关卡`）：
