@@ -155,6 +155,8 @@ class DiamondSafetyGuard:
 
     _SAFE_DISMISS_EXACT = frozenset({"取消", "关闭", "点选关闭", "返回", "x", "×"})
     _CONFIRM_LABELS = frozenset({"确认", "确定", "ok", "yes"})
+    # Proximity radius when the click sits on its own matched label (see verify_click step 5).
+    _OWN_LABEL_RADIUS_NORM = 0.035
     # Top-center currency & stamina "+" bar in Global_NoneStackUI_All (1136x640 canvas)
     _TOP_CURRENCY_BAR_ROI = (0.26, 0.0, 0.80, 0.10)
     # Benign passive reward phrases that contain "钻石" without representing a spend action
@@ -377,8 +379,18 @@ class DiamondSafetyGuard:
 
         # 5. Inspect every OCR box containing or within safety radius of the click coordinate
         radius = self._rules.click_proximity_radius_norm
-        nearby_hits: list[str] = []
         tx, ty = plan.target_px
+        # A click aimed at the centre of its own (non-forbidden) label on an ordinary screen only
+        # has to keep clear of labels about as close as that one; lobby icon rows put a neighbour
+        # (`特惠礼包` / `召唤` beside `福利`) ~0.06 away. Dialogs keep the full radius.
+        own = plan.matched_box
+        if (
+            finding.blocking_state is None
+            and own is not None
+            and self._norm_distance(observation, (tx, ty), own) <= 0.02
+        ):
+            radius = min(radius, self._OWN_LABEL_RADIUS_NORM)
+        nearby_hits: list[str] = []
         for box in observation.ocr_boxes:
             box_norm = normalize_text(box.text)
             if not box_norm:

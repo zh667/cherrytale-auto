@@ -204,13 +204,28 @@ def navigate_back_to_lobby(
             wait_sec=1.0,
         )
 
-    # Alternate between top-right Home button `(0.955, 0.056)` and top-left Back arrow `(0.045, 0.056)`
+    # Popup windows (信箱 etc.) have a `×` at the top-right instead of back / home buttons.
+    cross = find_box(obs, ("×", "x"), roi=(0.85, 0.03, 0.99, 0.16), exact=True)
+    if cross is not None:
+        return ActionPlan(
+            kind=ActionKind.CLICK,
+            state=ScreenState.LOBBY_NAV,
+            reason=f"准备{purpose_zh}：点击弹窗右上角「×」关闭",
+            target_px=cross.bbox.center,
+            target_label="关闭",
+            matched_box=cross,
+            allow_on_promo_dismiss=True,
+            wait_sec=1.0,
+        )
+
+    # Alternate between the top-right Home icon and the top-left Back arrow.
+    # Home icon centre measured on live 1136x640 sub-pages (任务 / 公会签到): (0.977, 0.045).
     if step_count % 2 == 0:
         return ActionPlan(
             kind=ActionKind.CLICK,
             state=ScreenState.LOBBY_NAV,
             reason=f"准备{purpose_zh}：点击右上角主页图标返回游戏大厅",
-            target_px=obs.viewport.to_px(0.955, 0.056),
+            target_px=obs.viewport.to_px(0.977, 0.045),
             target_label="返回主页",
             wait_sec=1.2,
         )

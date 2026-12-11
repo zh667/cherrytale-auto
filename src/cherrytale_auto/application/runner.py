@@ -512,7 +512,7 @@ class CrusadeRunner:
                     ScreenState.STAGE_DETAIL,
                     ScreenState.STAGE_PREP,
                 ):
-                    home_px = obs.viewport.to_px(0.955, 0.056)
+                    home_px = obs.viewport.to_px(0.977, 0.045)  # measured home icon centre
                     home_plan = ActionPlan(
                         kind=ActionKind.CLICK,
                         state=self.stats.last_state,

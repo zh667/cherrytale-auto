@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import os
 import re
 import time
 from typing import Any
@@ -53,7 +54,9 @@ class OcrEngine:
         if self._engine is None:
             from rapidocr_onnxruntime import RapidOCR
 
-            self._engine = RapidOCR()
+            # Cap ONNX Runtime threads: with all cores it fights any other busy process (a background
+            # Blender bake made recognition 8-15 s/frame on 2026-12-11; 4 threads: ~4 s, idle ~1 s).
+            self._engine = RapidOCR(intra_op_num_threads=min(4, os.cpu_count() or 4))
         return self._engine
 
     def _resolve_viewport(self, image: Image.Image) -> Rect:

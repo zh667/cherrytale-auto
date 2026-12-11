@@ -236,7 +236,10 @@ class ExecutionReport:
         else:
             # Escalate status if needed
             priority = {"completed": 0, "skipped": 1, "partial": 2, "paused": 3, "failed": 4}
-            if priority.get(status, 0) > priority.get(existing.status, 0):
+            if {status, existing.status} == {"completed", "skipped"}:
+                # Some sub-steps done, some skipped: the module is partly done, not "skipped".
+                existing.status = "partial"
+            elif priority.get(status, 0) > priority.get(existing.status, 0):
                 existing.status = status
         if action and action not in existing.actions_done:
             existing.actions_done.append(action)

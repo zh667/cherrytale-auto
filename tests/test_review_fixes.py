@@ -22,6 +22,7 @@ from cherrytale_auto.domain.arena_machine import ArenaStateMachine
 from cherrytale_auto.domain.daily_models import (
     ArenaDailyConfig,
     AwardsClaimConfig,
+    BanquetIdleConfig,
     DailyRoutineConfig,
     ExecutionReport,
     MaterialFarmConfig,
@@ -218,11 +219,42 @@ class RewardsNavigationTest(unittest.TestCase):
         return RewardsStateMachine(cfg, DiamondSafetyGuard(RULES.safety), "awards", report), report
 
     def test_missing_lobby_entry_is_reported_not_silently_skipped(self) -> None:
-        m, report = self._awards(claim_mail=True)
+        cfg = RunConfig(
+            daily=DailyRoutineConfig(
+                banquet_idle=BanquetIdleConfig(
+                    eat_banquet=False,
+                    claim_training_dummy=True,
+                    claim_grandline_supply=False,
+                    claim_top_pvp_orb=False,
+                )
+            )
+        )
+        report = ExecutionReport()
+        m = RewardsStateMachine(cfg, DiamondSafetyGuard(RULES.safety), "banquet_idle", report)
         self.assertIsNone(m.decide(_obs(*LOBBY)))
         md = report.to_detailed_markdown()
-        self.assertIn("没找到「信箱」入口", md)
+        self.assertIn("没找到「锻炼」入口", md)
         self.assertNotIn("所有勾选任务均已正常执行完毕", md)
+
+    def test_mail_uses_measured_icon_when_no_text_label(self) -> None:
+        m, _ = self._awards(claim_mail=True)
+        plan = m.decide(_obs(*LOBBY))
+        self.assertEqual(plan.target_label, "信箱")
+        self.assertAlmostEqual(plan.target_px[0] / 1136, 0.970, delta=0.01)
+        self.assertAlmostEqual(plan.target_px[1] / 640, 0.045, delta=0.01)
+        self.assertTrue(DiamondSafetyGuard(RULES.safety).verify_click(_obs(*LOBBY), plan).allowed)
+
+    def test_missions_page_claims_each_row_then_walks_tabs(self) -> None:
+        m, report = self._awards(claim_daily_weekly_missions=True)
+        m.decide(_obs(*LOBBY))
+        tabs = (_box("任务", 0.06, 0.03), _box("每日", 0.13, 0.20), _box("每周", 0.13, 0.30), _box("主线", 0.13, 0.50))
+        self.assertEqual(m.decide(_obs(*tabs)).target_label, "每日")
+        row = (_box("采购达成", 0.30, 0.30), _box("1/1", 0.31, 0.36), _box("领取", 0.89, 0.33))
+        self.assertEqual(m.decide(_obs(*tabs, *row)).target_label, "领取")
+        self.assertNotIn("任务奖励", report.to_detailed_markdown())  # not before it is confirmed
+        plan = m.decide(_obs(*tabs, _box("前往", 0.89, 0.33)))
+        self.assertIn("「每日」任务奖励", report.to_detailed_markdown())
+        self.assertEqual(plan.target_label, "每周")
 
     def test_missions_entry_prefers_exact_label_over_journey_quests(self) -> None:
         m, _ = self._awards(claim_daily_weekly_missions=True)
