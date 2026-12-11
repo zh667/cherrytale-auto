@@ -276,3 +276,43 @@ class RewardsNavigationTest(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+TEAM_PREP = (
+    _box("组队", 0.06, 0.03),
+    _box("3/93+", 0.684, 0.031),
+    _box("筛选", 0.30, 0.20),
+    _box("一键组队", 0.70, 0.90),
+    _box("战斗开始", 0.88, 0.90),
+)
+
+
+class StaminaDrainedLoopTest(unittest.TestCase):
+    """Live 2026-12-11: after stamina ran out, crusade (queued after arena) reopened the
+    buy-stamina dialog 262 times in 30 minutes."""
+
+    def _suite(self):
+        from cherrytale_auto.domain import DailySuiteStateMachine
+
+        cfg = RunConfig(daily=DailyRoutineConfig(enabled_tasks=["relic", "arena", "crusade", "awards"]))
+        return DailySuiteStateMachine(RULES, cfg)
+
+    def test_stamina_tasks_after_drain_are_skipped(self) -> None:
+        m = self._suite()
+        m._task_idx = m._queue.index("relic")
+        m.decide(_obs(*STAMINA_DIALOG))
+        self.assertEqual(m.current_task_key(), "arena")
+        m._advance_task()  # arena finished
+        self.assertEqual(m.current_task_key(), "awards")
+        self.assertIn("因体力已耗尽，跳过此耗体任务", m.stats.report.to_detailed_markdown())
+
+    def test_dialog_that_keeps_coming_back_ends_the_run(self) -> None:
+        m = self._suite()
+        m._task_idx = m._queue.index("relic")
+        last = None
+        for i in range(40):
+            last = m.decide(_obs(*(STAMINA_DIALOG if i % 2 == 0 else TEAM_PREP), ts=100.0 + i))
+            if last.kind == ActionKind.STOP:
+                break
+        self.assertEqual(last.kind, ActionKind.STOP)
+        self.assertEqual(last.stop_reason, StopReason.STAMINA_EXHAUSTED)

@@ -218,6 +218,33 @@ def navigate_back_to_lobby(
             wait_sec=1.0,
         )
 
+    # Battle result screens have neither Back nor Home (live 2026-12-11: a paused crusade left the
+    # game on the 2★ victory screen and the next run clicked the empty corners for minutes).
+    joined = "".join(b.text for b in obs.ocr_boxes)
+    if "获得经验" in joined and ("获得道具" in joined or "关卡通关" in joined):
+        nxt = find_box(obs, ("下一关",), roi=(0.70, 0.85, 1.0, 1.0), exact=True)
+        if nxt is not None:
+            # Bottom-right icon row: 重新挑战 | 离开 (door) | 统计 | 下一关. Measured on 1136x640.
+            return ActionPlan(
+                kind=ActionKind.CLICK,
+                state=ScreenState.LOBBY_NAV,
+                reason=f"准备{purpose_zh}：战斗结算页没有返回键，点击右下角「离开」图标",
+                target_px=obs.viewport.to_px(0.720, 0.948),
+                target_label="离开结算",
+                wait_sec=1.5,
+            )
+    exit_btn = find_box(obs, ("EXIT",), roi=(0.0, 0.6, 1.0, 1.0), exact=True)
+    if exit_btn is not None:
+        return ActionPlan(
+            kind=ActionKind.CLICK,
+            state=ScreenState.LOBBY_NAV,
+            reason=f"准备{purpose_zh}：点击结算页「EXIT」离开",
+            target_px=exit_btn.bbox.center,
+            target_label="EXIT",
+            matched_box=exit_btn,
+            wait_sec=1.5,
+        )
+
     # Alternate between the top-right Home icon and the top-left Back arrow.
     # Home icon centre measured on live 1136x640 sub-pages (任务 / 公会签到): (0.977, 0.045).
     if step_count % 2 == 0:

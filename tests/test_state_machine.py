@@ -1121,3 +1121,33 @@ class TestCrusadeStateMachine(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class SuiteCrusadePauseTest(unittest.TestCase):
+    """Live 2026-12-11: a 2★ clear paused the whole daily run before 领奖励."""
+
+    def test_crusade_pause_moves_on_to_awards(self) -> None:
+        from cherrytale_auto.domain import DailySuiteStateMachine
+        from cherrytale_auto.domain.daily_models import DailyRoutineConfig
+
+        two_stars = (
+            StarConditionItem("关卡通关", True, Rect(580, 135, 650, 155)),
+            StarConditionItem("队伍中有水系英雄", True, Rect(580, 175, 710, 195)),
+            StarConditionItem("在60秒内通关", False, Rect(580, 215, 685, 235)),
+        )
+        cfg = RunConfig(
+            clear_strategy="three_star",
+            incomplete_three_star_action="pause",
+            daily=DailyRoutineConfig(enabled_tasks=["crusade", "awards"]),
+        )
+        sm = DailySuiteStateMachine(load_crusade_rules(), cfg)
+        next_box = box("下一关", 960, 565, 120, 42)
+        sm.decide(obs([box("关卡", 30, 12, 66, 26), box("4-6海上战场关卡2", 745, 110, 145, 22),
+                       box("战斗准备", 965, 502, 92, 32)], ts=1.0, h="p1", stars=two_stars))
+        sm.decide(obs([box("获得经验", 80, 195), box("获得道具", 580, 255), next_box], ts=3.0, h="a", stars=two_stars))
+        plan = sm.decide(obs([box("获得经验", 80, 195), box("获得道具", 580, 255), next_box], ts=4.0, h="b", stars=two_stars))
+        self.assertNotEqual(plan.kind, ActionKind.STOP)
+        self.assertIn("继续下一项任务", plan.reason)
+        self.assertEqual(sm.current_task_key(), "awards")
+        md = sm.stats.report.to_detailed_markdown()
+        self.assertIn("三星", md)

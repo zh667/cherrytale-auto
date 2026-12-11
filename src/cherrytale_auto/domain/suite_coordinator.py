@@ -40,6 +40,13 @@ class DailySuiteStateMachine:
         self._wakeup_ticks: int = 0
         self._stamina_drained: bool = False
         self._stamina_dismiss_attempts: int = 0
+        # Run-wide cap: the per-popup counter resets whenever a frame has no popup, so a task that
+        # keeps reopening the dialog looped forever (live 2026-12-11: 262 closes in 30 minutes).
+        self._stamina_dismiss_total: int = 0
+        # Every task starts from the lobby: a finished task may leave the game on a page the next
+        # one does not know (live 2026-12-11: arena left 天命对决's opponent list, crusade waited
+        # 45 s there and the stuck watchdog stopped the whole run).
+        self._handoff_ticks: int | None = None
 
     @property
     def guard(self) -> DiamondSafetyGuard:
@@ -105,7 +112,7 @@ class DailySuiteStateMachine:
             # Stamina ran out while farming: close the dialog and continue with 0-stamina tail
             # tasks (e.g. `awards`). The dialog only offers 购买体力 / 使用道具 plus a close
             # icon, so we never click anything but the close control.
-            if not self._stamina_drained and cur_key in _STAMINA_TASKS and self._has_zero_stamina_tail_tasks():
+            if cur_key in _STAMINA_TASKS and self._has_zero_stamina_tail_tasks():
                 self._stamina_drained = True
                 self.stats.report.record_task(
                     cur_key,
@@ -113,10 +120,11 @@ class DailySuiteStateMachine:
                     skip_reason="体力已耗尽（按安全策略不买钻/不吃药），自动结束耗体刷图并前往领取日常奖励",
                 )
                 self._advance_to_next_zero_stamina_task()
-            if self._stamina_drained and self._stamina_dismiss_attempts < 3:
+            if self._stamina_drained and self._stamina_dismiss_attempts < 3 and self._stamina_dismiss_total < 8:
                 plan = dismiss_stamina_popup(observation)
                 if plan is not None:
                     self._stamina_dismiss_attempts += 1
+                    self._stamina_dismiss_total += 1
                     self.stats.last_state = plan.state
                     return plan
 
@@ -152,6 +160,7 @@ class DailySuiteStateMachine:
                 self.stats.report.record_task(k, status="skipped", skip_reason=reason)
 
     def _advance_to_next_zero_stamina_task(self) -> None:
+        self._handoff_ticks = 0
         self._active_handler = None
         self._task_idx += 1
         while self._task_idx < len(self._queue) and self._queue[self._task_idx] not in _ZERO_STAMINA_TASKS:
@@ -164,8 +173,30 @@ class DailySuiteStateMachine:
             self._task_idx += 1
 
     def _advance_task(self) -> None:
+        if self._task_idx < len(self._queue) and self._queue[self._task_idx] != "wakeup":
+            self._handoff_ticks = 0
+        if self._stamina_drained:
+            # Stamina is gone for the rest of the run: never start another stamina task
+            # (live 2026-12-11: crusade after arena reopened the 购买体力 dialog 262 times).
+            self._advance_to_next_zero_stamina_task()
+            return
         self._active_handler = None
         self._task_idx += 1
+
+    def _handoff_to_lobby(self, obs: FrameObservation) -> ActionPlan | None:
+        if self._handoff_ticks is None or self._task_idx >= len(self._queue):
+            return None
+        if is_on_main_lobby(obs) or self._handoff_ticks >= 10:
+            self._handoff_ticks = None
+            return None
+        self._handoff_ticks += 1
+        pop = try_dismiss_reward_or_popup(obs, self.guard, state=ScreenState.LOBBY_NAV)
+        if pop is not None:
+            return pop
+        nxt = TASK_TITLES_ZH.get(self._queue[self._task_idx], self._queue[self._task_idx])
+        return navigate_back_to_lobby(
+            obs, self.guard, purpose_zh=f"回大厅后开始「{nxt}」", step_count=self._handoff_ticks
+        )
 
     def _instantiate_handler(self, task_key: str) -> object | None:
         if task_key == "banquet_idle":
@@ -188,6 +219,11 @@ class DailySuiteStateMachine:
         while self._task_idx < len(self._queue):
             t_key = self._queue[self._task_idx]
             self.stats.active_task_key = t_key
+
+            handoff = self._handoff_to_lobby(obs)
+            if handoff is not None:
+                self.stats.last_state = handoff.state
+                return handoff
 
             if t_key == "wakeup":
                 plan = self._decide_wakeup(obs)
@@ -212,6 +248,17 @@ class DailySuiteStateMachine:
                         self._advance_task()
                         self.stats.stop_reason = StopReason.NONE
                         return navigate_back_to_lobby(obs, self.guard, purpose_zh="主线讨伐完成，前往下一项任务")
+                if plan.kind == ActionKind.STOP and plan.stop_reason in (
+                    StopReason.THREE_STAR_INCOMPLETE,
+                    StopReason.DEFEAT_LIMIT,
+                ) and self._task_idx + 1 < len(self._queue):
+                    # Crusade's own pause rules stop the push only (live 2026-12-11: a 2★ clear
+                    # paused the whole daily run before 领奖励). Already reported as paused above.
+                    self._advance_task()
+                    self.stats.stop_reason = StopReason.NONE
+                    return navigate_back_to_lobby(
+                        obs, self.guard, purpose_zh=f"主线讨伐暂停（{plan.stop_reason.zh_label}），继续下一项任务"
+                    )
                 return plan
 
             if self._active_handler is None:

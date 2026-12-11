@@ -125,7 +125,6 @@ class _FarmJob:
     force_manual: bool = False
     ticks_without_progress: int = 0
     tab_clicks: int = 0
-    card_idx: int = 0  # 降临 left-hand area card currently being tried
     transition_waits: int = 0  # consecutive title-less (loading / transition) frames
     # 挑战关卡 / 降临 universal jobs: category tab, cards already tried, titles seen, list drags.
     category_clicks: int = 0
@@ -721,7 +720,6 @@ class FarmingStateMachine:
         )
 
     # Left-hand 降临 area cards (centre points, measured live 2026-12-11).
-    _ADVENT_CARD_NY = (0.22, 0.38, 0.54, 0.70, 0.86)
 
     def _navigate_relic(
         self, job: _FarmJob, obs: FrameObservation, joined: str, state_enum: ScreenState
@@ -739,27 +737,18 @@ class FarmingStateMachine:
                 (b for b in obs.ocr_boxes if 0.38 <= b.norm_x <= 0.66 and 0.16 <= b.norm_y <= 0.23 and "遗迹" in b.text),
                 None,
             )
-            if centre is None or _relic_key(centre.text) != want:
-                if job.card_idx >= len(self._ADVENT_CARD_NY):
-                    self.report.record_task(
-                        self.task_key,
-                        status="partial" if job.runs_done > 0 else "skipped",
-                        skip_reason=f"「{job.area_name}」不在降临页左侧当前开放的遗迹里，已跳过",
-                    )
-                    self._next_job()
-                    if self._finished:
-                        return ActionPlan(kind=ActionKind.WAIT, state=state_enum, reason="遗迹日常结束", wait_sec=0.5)
-                    return self.decide(obs)
-                ny = self._ADVENT_CARD_NY[job.card_idx]
-                job.card_idx += 1
-                return ActionPlan(
-                    kind=ActionKind.CLICK,
-                    state=state_enum,
-                    reason=f"【{job.area_name}】当前选中「{centre.text if centre else '?'}」，切换左侧第 {job.card_idx} 张遗迹卡",
-                    target_px=obs.viewport.to_px(0.23, ny),
-                    target_label="遗迹卡",
-                    wait_sec=1.2,
-                )
+            got = _relic_key(centre.text) if centre is not None else ""
+            if got and got not in job.seen_titles:
+                job.seen_titles.append(got)
+                job.ticks_without_progress = 0
+            if got != want:
+                # Same scan as 挑战关卡 (live 2026-12-11: clicking 5 fixed spots missed 火之遗迹（物理）
+                # when the list was scrolled and a click was swallowed).
+                tags = [
+                    b for b in obs.ocr_boxes
+                    if 0.10 <= b.norm_x <= 0.22 and 0.12 <= b.norm_y <= 0.97 and _CARD_TAG_RE.match(normalize_text(b.text))
+                ]
+                return self._scan_cards(job, obs, tags, got, centre.text if centre else "?", "降临", state_enum)
             job.in_area = True
             unlocked = [r for r in obs.activity_stage_rows if r.unlocked]
             if job.strategy == "fight_highest" or job.force_manual:
@@ -894,72 +883,7 @@ class FarmingStateMachine:
                 job.seen_titles.append(got)
                 job.ticks_without_progress = 0  # scanning cards is progress: keep the watchdog off
             if not got or not _area_title_matches(want, got):
-                # The list keeps its last scroll position: pull it back to the top first, until the
-                # card tags stop moving (live 2026-12-11 a scan started mid-list and missed the top).
-                if not job.at_top:
-                    sig = tuple(round(t.norm_y, 2) for t in sorted(tags, key=lambda b: b.norm_y))
-                    if (job.top_drags > 0 and sig == job.top_signature) or job.top_drags >= 8:
-                        job.at_top = True
-                        job.cards_tried.clear()
-                    else:
-                        job.top_signature = sig
-                        job.top_drags += 1
-                        return ActionPlan(
-                            kind=ActionKind.DRAG,
-                            state=state_enum,
-                            reason=f"【{job.area_name}】先把卡片列表拉回顶部再逐张查找",
-                            target_px=obs.viewport.to_px(0.23, 0.30),
-                            drag_to_px=obs.viewport.to_px(0.23, 0.85),
-                            target_label="卡片列表",
-                            wait_sec=2.5,
-                        )
-                if job.pending_card_y is not None:
-                    py = job.pending_card_y
-                    if got == job.title_before and job.card_retry < 1:
-                        job.card_retry += 1
-                        return ActionPlan(
-                            kind=ActionKind.CLICK,
-                            state=state_enum,
-                            reason=f"【{job.area_name}】卡片没反应（列表可能还在滑动），再点一次",
-                            target_px=obs.viewport.to_px(0.25, py + 0.07),
-                            target_label="区域卡片",
-                            wait_sec=1.2,
-                        )
-                    job.cards_tried.append(py)
-                    job.pending_card_y, job.card_retry = None, 0
-                fresh = [
-                    t for t in sorted(tags, key=lambda b: b.norm_y)
-                    if t.norm_y + 0.07 <= 0.93 and all(abs(t.norm_y - y) > 0.03 for y in job.cards_tried)
-                ]
-                if fresh:
-                    t = fresh[0]
-                    job.pending_card_y, job.title_before, job.card_retry = t.norm_y, got, 0
-                    return ActionPlan(
-                        kind=ActionKind.CLICK,
-                        state=state_enum,
-                        reason=f"【{job.area_name}】当前是「{centre.text if centre else '?'}」，点左侧下一张卡片",
-                        target_px=obs.viewport.to_px(0.25, t.norm_y + 0.07),
-                        target_label="区域卡片",
-                        wait_sec=1.2,
-                    )
-                # Every visible card tried: drag the list up for more; stop when nothing new shows.
-                if len(job.seen_titles) == job.seen_at_last_drag or job.drags >= 15:
-                    return self._skip_job(
-                        job, obs, state_enum, f"「{job.area_name}」在「{page}」页的卡片里没找到（看过 {len(job.seen_titles)} 个），已跳过"
-                    )
-                job.seen_at_last_drag = len(job.seen_titles)
-                job.drags += 1
-                job.cards_tried.clear()
-                job.pending_card_y = None
-                return ActionPlan(
-                    kind=ActionKind.DRAG,
-                    state=state_enum,
-                    reason=f"【{job.area_name}】可见卡片都不是，往下翻卡片列表",
-                    target_px=obs.viewport.to_px(0.23, 0.85),
-                    drag_to_px=obs.viewport.to_px(0.23, 0.30),
-                    target_label="卡片列表",
-                    wait_sec=2.5,  # let the list stop gliding before clicking a card
-                )
+                return self._scan_cards(job, obs, tags, got, centre.text if centre else "?", page, state_enum)
 
             # 3. Right area: choose the stage medal.
             job.in_area = True
@@ -1016,6 +940,85 @@ class FarmingStateMachine:
         job.transition_waits = 0
         self._nav_back_ticks += 1
         return navigate_back_to_lobby(obs, self.guard, purpose_zh=f"前往{job.area_name}", step_count=self._nav_back_ticks)
+
+    def _scan_cards(
+        self,
+        job: _FarmJob,
+        obs: FrameObservation,
+        tags: list[OcrBox],
+        got: str,
+        shown: str,
+        page: str,
+        state_enum: ScreenState,
+    ) -> ActionPlan:
+        """The selected area is not the wanted one: next card, list drag, or an honest skip."""
+        centre_text = shown
+        # The list keeps its last scroll position: pull it back to the top first, until the
+        # card tags stop moving (live 2026-12-11 a scan started mid-list and missed the top).
+        if not job.at_top:
+            sig = tuple(round(t.norm_y, 2) for t in sorted(tags, key=lambda b: b.norm_y))
+            if (job.top_drags > 0 and sig == job.top_signature) or job.top_drags >= 8:
+                job.at_top = True
+                job.cards_tried.clear()
+            else:
+                job.top_signature = sig
+                job.top_drags += 1
+                return ActionPlan(
+                    kind=ActionKind.DRAG,
+                    state=state_enum,
+                    reason=f"【{job.area_name}】先把卡片列表拉回顶部再逐张查找",
+                    target_px=obs.viewport.to_px(0.23, 0.30),
+                    drag_to_px=obs.viewport.to_px(0.23, 0.85),
+                    target_label="卡片列表",
+                    wait_sec=2.5,
+                )
+        if job.pending_card_y is not None:
+            py = job.pending_card_y
+            if got == job.title_before and job.card_retry < 1:
+                job.card_retry += 1
+                return ActionPlan(
+                    kind=ActionKind.CLICK,
+                    state=state_enum,
+                    reason=f"【{job.area_name}】卡片没反应（列表可能还在滑动），再点一次",
+                    target_px=obs.viewport.to_px(0.25, py + 0.07),
+                    target_label="区域卡片",
+                    wait_sec=1.2,
+                )
+            job.cards_tried.append(py)
+            job.pending_card_y, job.card_retry = None, 0
+        fresh = [
+            t for t in sorted(tags, key=lambda b: b.norm_y)
+            if t.norm_y + 0.07 <= 0.93 and all(abs(t.norm_y - y) > 0.03 for y in job.cards_tried)
+        ]
+        if fresh:
+            t = fresh[0]
+            job.pending_card_y, job.title_before, job.card_retry = t.norm_y, got, 0
+            return ActionPlan(
+                kind=ActionKind.CLICK,
+                state=state_enum,
+                reason=f"【{job.area_name}】当前是「{centre_text}」，点左侧下一张卡片",
+                target_px=obs.viewport.to_px(0.25, t.norm_y + 0.07),
+                target_label="区域卡片",
+                wait_sec=1.2,
+            )
+        # Every visible card tried: drag the list up for more; stop when nothing new shows.
+        if len(job.seen_titles) == job.seen_at_last_drag or job.drags >= 15:
+            return self._skip_job(
+                job, obs, state_enum, f"「{job.area_name}」在「{page}」页的卡片里没找到（看过 {len(job.seen_titles)} 个），已跳过"
+            )
+        job.seen_at_last_drag = len(job.seen_titles)
+        job.drags += 1
+        job.cards_tried.clear()
+        job.pending_card_y = None
+        return ActionPlan(
+            kind=ActionKind.DRAG,
+            state=state_enum,
+            reason=f"【{job.area_name}】可见卡片都不是，往下翻卡片列表",
+            target_px=obs.viewport.to_px(0.23, 0.85),
+            drag_to_px=obs.viewport.to_px(0.23, 0.30),
+            target_label="卡片列表",
+            wait_sec=2.5,  # let the list stop gliding before clicking a card
+        )
 
     def _pick_difficulty_box(self, job: _FarmJob, obs: FrameObservation) -> OcrBox | None:
         stage_boxes = find_all_boxes(

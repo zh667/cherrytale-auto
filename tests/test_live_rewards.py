@@ -672,7 +672,9 @@ class RelicLiveTest(unittest.TestCase):
         m.decide(_obs(*LIVE_LOBBY))
         m.decide(_obs(*ADVENT_ENTRANCE))
         plan = m.decide(_advent_page("火之遗迹（物理）", LIVE_ROWS))
-        self.assertEqual(plan.target_label, "遗迹卡")
+        self.assertEqual(plan.kind, ActionKind.DRAG)  # list back to its top first
+        plan = m.decide(_advent_page("火之遗迹（物理）", LIVE_ROWS))
+        self.assertEqual(plan.target_label, "区域卡片")
         self.assertEqual(m.decide(_advent_page("水之遗迹（物理）", LIVE_ROWS)).target_label, "关卡1")
 
     def test_no_three_star_stage_is_reported(self) -> None:
@@ -1036,3 +1038,60 @@ class AreaTitleMatchTest(unittest.TestCase):
         self.assertTrue(_area_title_matches(_relic_key("封印的挑战(风) ─【疯帽子】"), _relic_key("封印的挑战（风）")))
         self.assertFalse(_area_title_matches(_relic_key("水晶灵脉(火)"), _relic_key("水晶灵脉（水）")))
         self.assertFalse(_area_title_matches(_relic_key("英雄降临【加百列】"), _relic_key("英雄降临【碧丝】")))
+
+
+
+# Live 2026-12-11 GUI run: arena ended on 天命对决's opponent list; the next task did not know it.
+DUEL_OPPONENTS = (
+    _box("天命对决", 0.08, 0.03),
+    _box("<1061>", 0.10, 0.11, w=50),
+    _box("防守战力", 0.17, 0.12),
+    _box("151817", 0.28, 0.12, w=60),
+    _box("挑战对手", 0.48, 0.12),
+    _box("菁英排名", 0.65, 0.12),
+)
+
+
+class TaskHandoffTest(unittest.TestCase):
+    def test_next_task_starts_from_lobby(self) -> None:
+        from cherrytale_auto.domain import DailySuiteStateMachine
+        from cherrytale_auto.domain.daily_models import MaterialFarmConfig, RelicFarmConfig
+
+        cfg = RunConfig(
+            daily=DailyRoutineConfig(
+                enabled_tasks=["material", "relic"],
+                material=MaterialFarmConfig(selected_areas=["经验书挑战"], count_per_area=5),
+                relic=RelicFarmConfig(selected_areas=["火之遗迹(物理)"], count_per_area=5),
+            )
+        )
+        m = DailySuiteStateMachine(RULES, cfg)
+        m.decide(_obs(*ADVENTURE_MATERIAL_SPENT))  # material done (attempts spent)
+        plan = m.decide(_obs(*DUEL_OPPONENTS))
+        self.assertIn("回大厅后开始", plan.reason)
+        self.assertEqual(m.decide(_obs(*LIVE_LOBBY)).target_label, "降临")  # relic starts from the lobby
+
+
+# Live 2026-12-11: the 2★ crusade victory screen (no Back / Home on it).
+VICTORY_SCREEN = (
+    _box("关卡2", 0.087, 0.188),
+    _box("关卡通关", 0.586, 0.250),
+    _box("获得经验", 0.097, 0.327),
+    _box("冒险团等级28", 0.334, 0.323),
+    _box("全员存活", 0.586, 0.317),
+    _box("获得道具", 0.590, 0.452),
+    _box("任务", 0.575, 0.634),
+    _box("[主线]完成第一部5-1-6", 0.630, 0.714),
+    _box("下一关", 0.872, 0.952),
+)
+
+
+class ResultScreenExitTest(unittest.TestCase):
+    def test_victory_screen_is_left_by_the_door_icon(self) -> None:
+        from cherrytale_auto.domain.navigation import navigate_back_to_lobby
+        from cherrytale_auto.domain.safety import DiamondSafetyGuard
+
+        guard = DiamondSafetyGuard(RULES.safety)
+        obs = _obs(*VICTORY_SCREEN)
+        plan = navigate_back_to_lobby(obs, guard, purpose_zh="测试")
+        self.assertEqual(plan.target_label, "离开结算")
+        self.assertTrue(guard.verify_click(obs, plan).allowed)
