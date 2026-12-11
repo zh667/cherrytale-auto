@@ -5,6 +5,7 @@ import queue
 import sys
 import threading
 from datetime import datetime
+from pathlib import Path
 from typing import Any, Literal
 
 from PIL import Image
@@ -22,26 +23,13 @@ from cherrytale_auto.application import (
     probe_windows,
     trigger_test_windows_toast,
 )
-from cherrytale_auto.domain.daily_models import (
-    DEFAULT_DAILY_TASK_ORDER,
-    DailyRoutineConfig,
-    ExecutionReport,
-    StageQueueItem,
-)
+from cherrytale_auto.domain.daily_models import DEFAULT_DAILY_TASK_ORDER, DailyRoutineConfig, ExecutionReport, StageQueueItem
 from cherrytale_auto.domain.models import ActionPlan, RunConfig, RunStats, StopReason
+from cherrytale_auto.ui import preferences as prefs
 from cherrytale_auto.ui.daily_task_panels import (
-    CRUSADE_INCOMP_OPTS,
-    CRUSADE_PART_OPTS,
-    CRUSADE_START_OPTS,
-    CRUSADE_STRAT_OPTS,
-    CRUSADE_TEAM_OPTS,
-    POST_ACTION_LABELS,
-    DailyTaskSettingsState,
-    ValueBox,
-    is_player_custom_text,
-    is_push_only_text,
-    is_skip_next_text,
-    is_sweep_from_start_text,
+    CRUSADE_INCOMP_OPTS, CRUSADE_PART_OPTS, CRUSADE_START_OPTS, CRUSADE_STRAT_OPTS,
+    CRUSADE_TEAM_OPTS, POST_ACTION_LABELS, DailyTaskSettingsState, ValueBox,
+    is_player_custom_text, is_push_only_text, is_skip_next_text, is_sweep_from_start_text,
 )
 from cherrytale_auto.ui.home_page import HomePage
 from cherrytale_auto.ui.inspector_page import InspectorPage
@@ -62,6 +50,8 @@ class CherryTaleAutoApp(QMainWindow, ShellChromeMixin):
         *,
         auto_poll: bool = True,
         theme: Literal["dark", "light"] = "dark",
+        settings_path: Path | None = None,
+        persist_settings: bool | None = None,
     ) -> None:
         super().__init__(parent)
         self._tokens: ThemeTokens = LIGHT_TOKENS if theme == "light" else DARK_TOKENS
@@ -69,6 +59,9 @@ class CherryTaleAutoApp(QMainWindow, ShellChromeMixin):
         self.resize(1240, 800)
         self.setMinimumSize(1020, 680)
 
+        self._settings_path = settings_path or prefs.default_user_settings_path()
+        self._persist_enabled = bool(auto_poll or settings_path is not None) if persist_settings is None else persist_settings
+        self._loading_prefs = True
         self._events: queue.Queue[tuple[str, Any]] = queue.Queue()
         self._candidates: list[Any] = []
         self._runner: CrusadeRunner | None = None
@@ -82,15 +75,26 @@ class CherryTaleAutoApp(QMainWindow, ShellChromeMixin):
         self._nav_history: list[str] = ["home"]
         self._nav_cursor = 0
         self._active_preset = "daily_all"
+        self._preset_tasks: dict[str, list[str]] = {k: list(v) for k, v in prefs.DEFAULT_PRESET_TASKS.items()}
         self._task_order: list[str] = list(DEFAULT_DAILY_TASK_ORDER) + ["chests", "guard"]
         self._task_status: dict[str, str] = {k: "idle" for k in self._task_order}
 
+        self._save_timer = QTimer(self)
+        self._save_timer.setSingleShot(True)
+        self._save_timer.timeout.connect(self.save_preferences_now)
+
+        saved_prefs = prefs.load_json_atomic(self._settings_path) if self._persist_enabled else {}
         self._init_state_boxes()
+        prefs.apply_boxes_from_preferences(self, saved_prefs)
         self._build_shell()
+        self.home_page.sw_verbose.toggled.connect(lambda _: self._schedule_save_preferences())
         self.apply_theme(theme)
+        prefs.apply_widgets_from_preferences(self, saved_prefs)
+        self.scheduler_page.rebuild_rows()
         self.switch_tab("home", record_history=False)
         self._refresh_windows(silent=not auto_poll)
         self.refresh_status_strips()
+        self._loading_prefs = False
 
         self._timer = QTimer(self)
         self._timer.timeout.connect(self._drain_events)
@@ -113,10 +117,10 @@ class CherryTaleAutoApp(QMainWindow, ShellChromeMixin):
         self.var_claim_chests = ValueBox(True, cb)
         self.var_guard_locked = ValueBox(True)
 
-        self.var_target_type = ValueBox("auto")
-        self.var_window_choice = ValueBox("", self._sync_window_badge)
-        self.var_input_mode = ValueBox("background")
-        self.var_click_jitter = ValueBox("4")
+        self.var_target_type = ValueBox("auto", cb)
+        self.var_window_choice = ValueBox("", self._on_window_choice_changed)
+        self.var_input_mode = ValueBox("background", cb)
+        self.var_click_jitter = ValueBox("4", cb)
 
         self.var_crusade_part = ValueBox(CRUSADE_PART_OPTS[0], cb)
         self.var_sweep_mode = ValueBox(CRUSADE_START_OPTS[0], cb)
@@ -124,17 +128,17 @@ class CherryTaleAutoApp(QMainWindow, ShellChromeMixin):
         self.var_incomplete_action = ValueBox(CRUSADE_INCOMP_OPTS[0], cb)
         self.var_team_build_mode = ValueBox(CRUSADE_TEAM_OPTS[0], cb)
         self.var_target_area = ValueBox("", cb)
-        self.var_max_stages = ValueBox("0")
-        self.var_max_defeats = ValueBox("2")
-        self.var_stuck_timeout = ValueBox("45")
-        self.var_poll_interval = ValueBox("1.2")
+        self.var_max_stages = ValueBox("0", cb)
+        self.var_max_defeats = ValueBox("2", cb)
+        self.var_stuck_timeout = ValueBox("45", cb)
+        self.var_poll_interval = ValueBox("1.2", cb)
 
-        self.var_skip_three_star = ValueBox(True)
-        self.var_auto_adjust_team = ValueBox(True)
-        self.var_skip_story = ValueBox(True)
-        self.var_skip_battle_anim = ValueBox(True)
-        self.var_save_debug = ValueBox(False)
-        self.var_post_action = ValueBox("完成后：停留在当前界面")
+        self.var_skip_three_star = ValueBox(True, cb)
+        self.var_auto_adjust_team = ValueBox(True, cb)
+        self.var_skip_story = ValueBox(True, cb)
+        self.var_skip_battle_anim = ValueBox(True, cb)
+        self.var_save_debug = ValueBox(False, cb)
+        self.var_post_action = ValueBox("完成后：停留在当前界面", cb)
 
     def _build_main_pages(self, stack: QStackedWidget) -> None:
         self.home_page = HomePage(
@@ -181,13 +185,7 @@ class CherryTaleAutoApp(QMainWindow, ShellChromeMixin):
             tokens=self._tokens,
             parent=stack,
         )
-        for w in (
-            self.home_page,
-            self.scheduler_page,
-            self.selector_panel,
-            self.inspector_page,
-            self.settings_panel,
-        ):
+        for w in (self.home_page, self.scheduler_page, self.selector_panel, self.inspector_page, self.settings_panel):
             stack.addWidget(w)
 
     def showEvent(self, event) -> None:  # type: ignore[override]
@@ -203,20 +201,15 @@ class CherryTaleAutoApp(QMainWindow, ShellChromeMixin):
         self.scheduler_page.open_task_editor(key, toggle=False)
 
     def apply_preset(self, preset_key: str) -> None:
+        if self._active_preset in self._preset_tasks:
+            self._preset_tasks[self._active_preset] = [
+                k for k in self._task_order if k != "guard" and self._task_meta(k)[1].get()
+            ]
         self._active_preset = preset_key
         for k, b in self._preset_btns.items():
             b.set_selected(k == preset_key)
-        titles = {
-            "daily_all": "日常一条龙",
-            "crusade_only": "仅推主线讨伐",
-            "custom_queue": "自定义关卡刷取",
-        }
-        if preset_key == "daily_all":
-            enabled = {"wakeup", "banquet_idle", "material", "arena", "crusade", "awards", "chests"}
-        elif preset_key == "crusade_only":
-            enabled = {"wakeup", "crusade", "chests"}
-        else:
-            enabled = {"wakeup", "universal_stages"}
+        titles = {"daily_all": "日常一条龙", "crusade_only": "仅推主线讨伐", "custom_queue": "自定义关卡刷取"}
+        enabled = set(self._preset_tasks.get(preset_key, prefs.DEFAULT_PRESET_TASKS["daily_all"]))
         for k in self._task_order:
             if k != "guard":
                 self._task_meta(k)[1].set(k in enabled)
@@ -224,6 +217,7 @@ class CherryTaleAutoApp(QMainWindow, ShellChromeMixin):
         self.home_page.lbl_title.setText(titles.get(preset_key, "日常一条龙"))
         self.scheduler_page.rebuild_rows()
         self.refresh_status_strips()
+        self._schedule_save_preferences()
 
     def _task_meta(self, key: str) -> tuple[str, ValueBox, bool]:
         mapping: dict[str, tuple[str, ValueBox, bool]] = {
@@ -245,11 +239,13 @@ class CherryTaleAutoApp(QMainWindow, ShellChromeMixin):
             if k != "guard":
                 self._task_meta(k)[1].set(enabled)
         self.refresh_status_strips()
+        self._schedule_save_preferences()
 
     def reset_task_order(self) -> None:
         self._task_order = list(DEFAULT_DAILY_TASK_ORDER) + ["chests", "guard"]
         self.scheduler_page.rebuild_rows()
         self.refresh_status_strips()
+        self._schedule_save_preferences()
 
     def move_task_by_key(self, key: str, delta: int) -> None:
         if key not in self._task_order or key == "guard":
@@ -257,17 +253,28 @@ class CherryTaleAutoApp(QMainWindow, ShellChromeMixin):
         idx = self._task_order.index(key)
         target = idx + delta
         if 0 <= target < len(self._task_order) - 1:
-            self._task_order[idx], self._task_order[target] = (
-                self._task_order[target],
-                self._task_order[idx],
-            )
+            self._task_order[idx], self._task_order[target] = self._task_order[target], self._task_order[idx]
             self.scheduler_page.rebuild_rows()
             self.refresh_status_strips()
+            self._schedule_save_preferences()
+
+    def _on_window_choice_changed(self) -> None:
+        self._sync_window_badge()
+        self._schedule_save_preferences()
 
     def _on_any_setting_changed(self) -> None:
         if hasattr(self, "scheduler_page"):
             self.scheduler_page.update_summaries_only()
-        self.refresh_status_strips()
+            self.refresh_status_strips()
+        self._schedule_save_preferences()
+
+    def _schedule_save_preferences(self) -> None:
+        if getattr(self, "_persist_enabled", False) and not getattr(self, "_loading_prefs", True):
+            self._save_timer.start(120)
+
+    def save_preferences_now(self) -> None:
+        if getattr(self, "_persist_enabled", False) and hasattr(self, "home_page"):
+            prefs.save_json_atomic(self._settings_path, prefs.export_app_preferences(self))
 
     def refresh_status_strips(self, running_override: str | None = None, mode: str = "idle") -> None:
         active_names = [
@@ -288,10 +295,11 @@ class CherryTaleAutoApp(QMainWindow, ShellChromeMixin):
         return self.selector_panel.get_queue_items() if hasattr(self, "selector_panel") else []
 
     def _on_universal_queue_updated(self, items: list[StageQueueItem]) -> None:
-        if items:
+        if items and not getattr(self, "_loading_prefs", False):
             self.var_task_universal.set(True)
         self.scheduler_page.update_summaries_only()
         self.refresh_status_strips()
+        self._schedule_save_preferences()
 
     def _on_run_single_stage_now(self, item: StageQueueItem) -> None:
         self._single_stage_override = [item]
@@ -318,11 +326,15 @@ class CherryTaleAutoApp(QMainWindow, ShellChromeMixin):
             return
 
         labels = [c.display_label() for c in self._candidates]
-        chosen = labels[0] if labels else ""
-        self.var_window_choice.set(chosen)
+        prev = str(self.var_window_choice.get())
+        chosen = prev if prev in labels else (labels[0] if labels else prev)
+        if labels:
+            self.var_window_choice.set(chosen)
         self.quick_win_combo.blockSignals(True)
         self.quick_win_combo.clear()
         self.quick_win_combo.addItems(labels)
+        if chosen in labels:
+            self.quick_win_combo.setCurrentText(chosen)
         self.quick_win_combo.blockSignals(False)
         self.settings_panel.update_window_values(labels, chosen)
         self._sync_window_badge()
@@ -572,6 +584,8 @@ class CherryTaleAutoApp(QMainWindow, ShellChromeMixin):
         os.startfile(str(get_logs_dir()))  # type: ignore[attr-defined]
 
     def closeEvent(self, event) -> None:  # type: ignore[override]
+        self._save_timer.stop()
+        self.save_preferences_now()
         if self._runner is not None:
             self._runner.request_stop()
         self._timer.stop()

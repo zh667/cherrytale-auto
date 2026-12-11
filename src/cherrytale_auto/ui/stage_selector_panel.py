@@ -5,35 +5,16 @@ from typing import Literal
 
 from PySide6.QtCore import QSize, Qt
 from PySide6.QtWidgets import (
-    QComboBox,
-    QFrame,
-    QHBoxLayout,
-    QLabel,
-    QListWidget,
-    QListWidgetItem,
-    QPushButton,
-    QScrollArea,
-    QSpinBox,
-    QStackedWidget,
-    QVBoxLayout,
-    QWidget,
+    QComboBox, QFrame, QHBoxLayout, QLabel, QListWidget, QListWidgetItem,
+    QPushButton, QScrollArea, QSpinBox, QStackedWidget, QVBoxLayout, QWidget,
 )
-
 from cherrytale_auto.domain.daily_models import StageQueueItem
 from cherrytale_auto.domain.universal_catalog import (
-    StageSearchHit,
-    UniversalAreaInfo,
-    UniversalStageCatalog,
-    load_universal_stage_catalog,
+    StageSearchHit, UniversalAreaInfo, UniversalStageCatalog, load_universal_stage_catalog,
 )
 from cherrytale_auto.ui.daily_task_panels import ValueBox
 from cherrytale_auto.ui.theme import DARK_TOKENS, ThemeTokens, codex_icon, codex_pixmap
-from cherrytale_auto.ui.widgets import (
-    CodexSegmented,
-    ScrollContentWidget,
-    SearchPillInput,
-    SettingsGroupCard,
-)
+from cherrytale_auto.ui.widgets import CodexSegmented, ScrollContentWidget, SearchPillInput, SettingsGroupCard
 
 
 class UniversalStageSelectorPanel(QWidget):
@@ -68,6 +49,10 @@ class UniversalStageSelectorPanel(QWidget):
 
     def get_queue_items(self) -> list[StageQueueItem]:
         return list(self._queue_items)
+
+    def set_queue_items(self, items: list[StageQueueItem]) -> None:
+        self._queue_items = list(items)
+        self._refresh_queue_ui()
 
     def _build_ui(self) -> None:
         outer = QVBoxLayout(self)

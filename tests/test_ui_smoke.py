@@ -1,7 +1,9 @@
 from __future__ import annotations
 
 import os
+import tempfile
 import unittest
+from pathlib import Path
 
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 
@@ -82,6 +84,55 @@ class TestCodexGuiSmoke(unittest.TestCase):
             dlg.close()
         finally:
             app.close()
+
+    def test_user_settings_persistence_roundtrip(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp_dir:
+            cfg_file = Path(tmp_dir) / "user_settings.local.json"
+
+            app1 = CherryTaleAutoApp(auto_poll=False, settings_path=cfg_file)
+            try:
+                app1.apply_theme("light")
+                app1.toggle_sidebar()
+                app1.var_clear_strategy.set("推图优先（过关就行）")
+                app1.var_target_area.set("第一部 4-6")
+                app1.var_task_relic.set(True)
+                app1.var_task_arena.set(False)
+                app1.move_task_by_key("awards", -2)
+                app1.daily_ui.var_banquet_diamond_invite.set(True)
+                app1.daily_ui.var_mat_count.set(12)
+                app1.daily_ui.var_win_toast.set(False)
+
+                # Add a stage to the Universal Stage Queue
+                sel1 = app1.selector_panel
+                sel1.var_search.set("火遗迹")
+                sel1._on_search_typed()
+                sel1.pick_search_hit_index(0)
+                sel1.sp_df_count.setValue(8)
+                sel1._add_current_to_queue()
+            finally:
+                app1.close()
+
+            self.assertTrue(cfg_file.is_file())
+
+            # Reopen a fresh app instance pointing to the same settings file
+            app2 = CherryTaleAutoApp(auto_poll=False, settings_path=cfg_file)
+            try:
+                self.assertEqual(app2._tokens.name, "light")
+                self.assertFalse(app2._sidebar_open)
+                self.assertEqual(app2.var_target_area.get(), "第一部 4-6")
+                self.assertTrue(app2.var_task_relic.get())
+                self.assertFalse(app2.var_task_arena.get())
+                self.assertTrue(app2.daily_ui.var_banquet_diamond_invite.get())
+                self.assertEqual(app2.daily_ui.var_mat_count.get(), 12)
+                self.assertFalse(app2.daily_ui.var_win_toast.get())
+
+                cfg2 = app2._parse_config(dry_run=True)
+                self.assertEqual(cfg2.clear_strategy, "push_only")
+                self.assertEqual(len(cfg2.daily.universal_queue), 1)
+                self.assertEqual(cfg2.daily.universal_queue[0].run_count, 8)
+                self.assertIn("火之遗迹", cfg2.daily.universal_queue[0].area_name)
+            finally:
+                app2.close()
 
 
 if __name__ == "__main__":

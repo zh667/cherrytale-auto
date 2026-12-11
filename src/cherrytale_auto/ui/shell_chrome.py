@@ -59,6 +59,7 @@ class ShellChromeMixin:
     def apply_preset(self, preset_key: str) -> None: ...
     def _refresh_windows(self) -> None: ...
     def _sync_window_badge(self) -> None: ...
+    def _schedule_save_preferences(self) -> None: ...
     def _build_main_pages(self, stack: QStackedWidget) -> None: ...
 
     def _build_shell(self) -> None:
@@ -305,6 +306,7 @@ class ShellChromeMixin:
         self.canvas.setObjectName("WorkspaceCanvas" if self._sidebar_open else "WorkspaceCanvasFull")
         self.canvas.style().unpolish(self.canvas)
         self.canvas.style().polish(self.canvas)
+        self._schedule_save_preferences()
 
     def switch_tab(self, key: str, *, record_history: bool = True) -> None:
         sub_target: str | None = None
@@ -428,3 +430,4 @@ class ShellChromeMixin:
         self.inspector_page.set_tokens(t)
         self.settings_panel.set_tokens(t)
         self._sync_window_badge()
+        self._schedule_save_preferences()
