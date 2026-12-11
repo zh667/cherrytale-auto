@@ -1,5 +1,5 @@
-"""MAA-style dark desktop GUI built with stdlib tkinter + Pillow."""
+from __future__ import annotations
 
-from .app import CherryTaleAutoApp, launch_gui
+from cherrytale_auto.ui.app import CherryTaleAutoApp, launch_gui
 
 __all__ = ["CherryTaleAutoApp", "launch_gui"]

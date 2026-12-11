@@ -1,9 +1,23 @@
 from __future__ import annotations
 
-import tkinter as tk
 from collections.abc import Callable
-from tkinter import ttk
 from typing import Literal
+
+from PySide6.QtCore import QSize, Qt
+from PySide6.QtWidgets import (
+    QComboBox,
+    QFrame,
+    QHBoxLayout,
+    QLabel,
+    QListWidget,
+    QListWidgetItem,
+    QPushButton,
+    QScrollArea,
+    QSpinBox,
+    QStackedWidget,
+    QVBoxLayout,
+    QWidget,
+)
 
 from cherrytale_auto.domain.daily_models import StageQueueItem
 from cherrytale_auto.domain.universal_catalog import (
@@ -12,38 +26,29 @@ from cherrytale_auto.domain.universal_catalog import (
     UniversalStageCatalog,
     load_universal_stage_catalog,
 )
-from cherrytale_auto.ui.theme import (
-    BG_ELEVATED,
-    BG_INPUT,
-    BG_PANEL,
-    BG_ROOT,
-    BORDER,
-    FG_MAIN,
-    FG_MUTED,
-    FG_SUB,
-    FONT_FAMILY,
-    INFO_CYAN,
-    MAA_BLUE,
-    MAA_BLUE_HOVER,
-    SAFE_GREEN,
-    WARN_AMBER,
-    make_card_frame,
-    make_flat_button,
-    make_labeled_combo,
+from cherrytale_auto.ui.daily_task_panels import ValueBox
+from cherrytale_auto.ui.theme import DARK_TOKENS, ThemeTokens, codex_icon, codex_pixmap
+from cherrytale_auto.ui.widgets import (
+    CodexSegmented,
+    ScrollContentWidget,
+    SearchPillInput,
+    SettingsGroupCard,
 )
 
 
-class UniversalStageSelectorPanel(tk.Frame):
-    """Tab 2: Progressive cascading Universal Stage Selector + Global Fuzzy Search + Dual Modes."""
+class UniversalStageSelectorPanel(QWidget):
+    """Codex-styled Progressive Cascading Universal Stage Selector + Fuzzy Search + Dual Modes."""
 
     def __init__(
         self,
-        parent: tk.Misc,
         *,
         on_queue_changed: Callable[[list[StageQueueItem]], None],
         on_run_single_now: Callable[[StageQueueItem], None],
+        tokens: ThemeTokens = DARK_TOKENS,
+        parent: QWidget | None = None,
     ) -> None:
-        super().__init__(parent, bg=BG_ROOT)
+        super().__init__(parent)
+        self._tokens = tokens
         self._catalog: UniversalStageCatalog = load_universal_stage_catalog()
         self._on_queue_changed = on_queue_changed
         self._on_run_single_now = on_run_single_now
@@ -52,438 +57,433 @@ class UniversalStageSelectorPanel(tk.Frame):
         self._current_areas: tuple[UniversalAreaInfo, ...] = ()
         self._selected_area: UniversalAreaInfo | None = None
         self._exec_mode: Literal["first_clear", "daily_farm"] = "daily_farm"
+        self._updating_combos = False
 
-        self.var_search = tk.StringVar(value="")
-        self.var_sys = tk.StringVar(value="")
-        self.var_sub = tk.StringVar(value="")
-        self.var_area = tk.StringVar(value="")
-        self.var_stage = tk.StringVar(value="")
+        # Public programmatic compatibility boxes
+        self.var_search = ValueBox("", self._sync_search_from_box)
 
-        # First-clear mode vars
-        self.var_fc_strategy = tk.StringVar(value="三星优先（达成全部三星条件）")
-        self.var_fc_incomplete = tk.StringVar(value="立刻暂停（推荐：前面拿不到三星后面更难）")
-        self.var_fc_team = tk.StringVar(value="一键组队（最高战力 + 按三星条件自动换属性）")
-
-        # Daily-farm mode vars
-        self.var_df_strategy = tk.StringVar(value="一键扫荡已三星的最高难度")
-        self.var_df_count = tk.StringVar(value="5 次")
-        self.var_df_no_ticket = tk.StringVar(value="安全跳过并记入战报（推荐）")
-        self.var_df_team = tk.StringVar(value="一键组队（最高战力 + 按三星条件自动换属性）")
-
-        self._build_layout()
+        self._build_ui()
         self._init_cascading_defaults()
+        self.set_tokens(tokens)
 
     def get_queue_items(self) -> list[StageQueueItem]:
         return list(self._queue_items)
 
-    def _build_layout(self) -> None:
-        # Left column: Search + Progressive Cascading Dropdowns + Context Mode Panel
-        left = tk.Frame(self, bg=BG_ROOT)
-        left.pack(side="left", fill="both", expand=True, padx=(0, 10))
+    def _build_ui(self) -> None:
+        outer = QVBoxLayout(self)
+        outer.setContentsMargins(30, 24, 30, 24)
+        outer.setSpacing(14)
 
-        # 1. Global Fuzzy Search Card (collapses results list when empty!)
-        s_card = make_card_frame(left, "🔍 全局关卡快速搜索（支持关卡名 / 章节号 / 素材名 / 角色名）")
-        s_card.pack(fill="x", pady=(0, 8))
+        # Header
+        hdr = QHBoxLayout()
+        hdr.setSpacing(10)
+        self.lbl_title = QLabel("总关卡选择", self)
+        hdr.addWidget(self.lbl_title)
+        self.lbl_subtitle = QLabel("覆盖 7 大玩法、299 个副本区域与 1,569 关 · 按需分级展开", self)
+        hdr.addWidget(self.lbl_subtitle)
+        hdr.addStretch(1)
+        outer.addLayout(hdr)
 
-        s_row = tk.Frame(s_card, bg=BG_PANEL)
-        s_row.pack(fill="x")
-        s_entry = tk.Entry(
-            s_row,
-            textvariable=self.var_search,
-            bg=BG_INPUT,
-            fg=FG_MAIN,
-            insertbackground=FG_MAIN,
-            relief="flat",
-            font=(FONT_FAMILY, 10),
-            highlightthickness=1,
-            highlightbackground=BORDER,
-            highlightcolor=MAA_BLUE,
+        # Search Pill + Collapsible Results List
+        self.search_input = SearchPillInput(
+            "搜索关卡名、章节号、素材或首领（如 火遗迹 / 镇守 / 经验书 / 4-6 / 桃乐丝）...",
+            tokens=self._tokens,
+            parent=self,
         )
-        s_entry.pack(side="left", fill="x", expand=True, ipady=5, padx=(0, 6))
-        s_entry.bind("<KeyRelease>", lambda _e: self._on_search_typed())
+        self.search_input.textChanged.connect(self._on_search_edited)
+        outer.addWidget(self.search_input)
 
-        make_flat_button(s_row, "清除", self._clear_search, padx=10, pady=4).pack(side="right")
-        tk.Label(
-            s_card,
-            text="示例：输入「火遗迹」、「镇守」、「经验书」、「4-6」、「桃乐丝」、「水晶」、「火山」即可一键定位",
-            bg=BG_PANEL,
-            fg=FG_MUTED,
-            font=(FONT_FAMILY, 8),
-            anchor="w",
-        ).pack(fill="x", pady=(4, 0))
+        self._search_list = QListWidget(self)
+        self._search_list.setMaximumHeight(165)
+        self._search_list.setVisible(False)
+        self._search_list.itemClicked.connect(self._on_pick_hit_item)
+        outer.addWidget(self._search_list)
 
-        self._search_popup_frame = tk.Frame(s_card, bg=BG_PANEL)
-        self._search_listbox = tk.Listbox(
-            self._search_popup_frame,
-            height=6,
-            bg=BG_INPUT,
-            fg=INFO_CYAN,
-            selectbackground=MAA_BLUE,
-            selectforeground=FG_MAIN,
-            relief="flat",
-            font=(FONT_FAMILY, 9),
-            highlightthickness=1,
-            highlightbackground=MAA_BLUE,
-        )
-        self._search_listbox.pack(fill="x", pady=(6, 2))
-        self._search_listbox.bind("<<ListboxSelect>>", lambda _e: self._on_pick_search_hit())
+        # Main 2-Column Body
+        body = QHBoxLayout()
+        body.setSpacing(16)
 
-        # 2. Progressive Cascading Selector Card (only reveals active levels!)
-        c_card = make_card_frame(left, "🗂️ 分级关卡选择（按需逐级展开，无需填写的层级自动隐藏）")
-        c_card.pack(fill="x", pady=(0, 8))
+        # Left Scrollable Builder Column
+        left_scroll = QScrollArea(self)
+        left_scroll.setWidgetResizable(True)
+        left_scroll.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
+        self._left_host = ScrollContentWidget(left_scroll)
+        left = QVBoxLayout(self._left_host)
+        left.setSizeConstraint(QVBoxLayout.SizeConstraint.SetMinimumSize)
+        left.setContentsMargins(0, 0, 4, 4)
+        left.setSpacing(14)
 
-        sys_labels = [s.system_label for s in self._catalog.list_systems()]
-        self._row_sys = tk.Frame(c_card, bg=BG_PANEL)
-        self._row_sys.pack(fill="x")
-        self._cb_sys = make_labeled_combo(self._row_sys, "① 玩法大类", self.var_sys, sys_labels, width=32)
-        self._cb_sys.bind("<<ComboboxSelected>>", lambda _e: self._on_system_changed())
+        # 1. Progressive Cascading Selector Group Card
+        self.lbl_sec_cascade = QLabel("分级关卡定位", self._left_host)
+        left.addWidget(self.lbl_sec_cascade)
 
-        self._row_sub = tk.Frame(c_card, bg=BG_PANEL)
-        self._cb_sub = make_labeled_combo(self._row_sub, "② 子分类/部数", self.var_sub, [], width=32)
-        self._cb_sub.bind("<<ComboboxSelected>>", lambda _e: self._on_sub_changed())
-
-        self._row_area = tk.Frame(c_card, bg=BG_PANEL)
-        self._cb_area = make_labeled_combo(self._row_area, "③ 副本/章节", self.var_area, [], width=32)
-        self._cb_area.bind("<<ComboboxSelected>>", lambda _e: self._on_area_changed())
-
-        self._row_stage = tk.Frame(c_card, bg=BG_PANEL)
-        self._cb_stage = make_labeled_combo(self._row_stage, "④ 难度/小关", self.var_stage, [], width=32)
-
-        self._lbl_area_meta = tk.Label(
-            c_card,
-            text="",
-            bg=BG_ELEVATED,
-            fg=INFO_CYAN,
-            font=(FONT_FAMILY, 9),
-            anchor="w",
-            padx=10,
-            pady=6,
-            justify="left",
-            wraplength=540,
-        )
-        self._lbl_area_meta.pack(fill="x", pady=(6, 2))
-
-        # 3. Dual Execution Scenario Card (First Clear vs Daily Farm)
-        m_card = make_card_frame(left, "⚙️ 执行场景与次数设定（首次开图 vs 日常刷取）")
-        m_card.pack(fill="both", expand=True)
-
-        tab_row = tk.Frame(m_card, bg=BG_PANEL)
-        tab_row.pack(fill="x", pady=(0, 6))
-        self._btn_mode_fc = make_flat_button(
-            tab_row,
-            "🌱 情况一：首次开图 / 开荒补星",
-            lambda: self._switch_exec_mode("first_clear"),
-            padx=14,
-            pady=6,
-        )
-        self._btn_mode_fc.pack(side="left", padx=(0, 6))
-        self._btn_mode_df = make_flat_button(
-            tab_row,
-            "🔁 情况二：后续日常刷取 / 扫荡",
-            lambda: self._switch_exec_mode("daily_farm"),
-            padx=14,
-            pady=6,
-        )
-        self._btn_mode_df.pack(side="left")
-
-        self._lbl_mode_notice = tk.Label(
-            m_card,
-            text="",
-            bg=BG_PANEL,
-            fg=WARN_AMBER,
-            font=(FONT_FAMILY, 8),
-            anchor="w",
-        )
-        self._lbl_mode_notice.pack(fill="x", pady=(0, 4))
-
-        # Sub-panel A: First Clear
-        self._frame_fc = tk.Frame(m_card, bg=BG_PANEL)
-        make_labeled_combo(
-            self._frame_fc,
-            "开荒目标",
-            self.var_fc_strategy,
-            ["三星优先（达成全部三星条件）", "推图优先（过关就行）"],
-            width=34,
-        )
-        make_labeled_combo(
-            self._frame_fc,
-            "未满三星时",
-            self.var_fc_incomplete,
-            ["立刻暂停（推荐：前面拿不到三星后面更难）", "跳过此关继续打下一关"],
-            width=34,
-        )
-        make_labeled_combo(
-            self._frame_fc,
-            "出战阵容",
-            self.var_fc_team,
-            ["一键组队（最高战力 + 按三星条件自动换属性）", "玩家自选阵容（保留当前编队 + 缺属性才补）"],
-            width=34,
+        self.cascade_card = SettingsGroupCard(self._left_host)
+        self.cb_sys = QComboBox(self.cascade_card)
+        self.cb_sys.setFixedWidth(285)
+        self.cb_sys.addItems([s.system_label for s in self._catalog.list_systems()])
+        self.cb_sys.currentIndexChanged.connect(self._on_system_changed)
+        self.row_sys = self.cascade_card.add_row(
+            "玩法系统", "选择主线讨伐、素材关卡、降临遗迹或挑战副本大类。", self.cb_sys, tokens=self._tokens
         )
 
-        # Sub-panel B: Daily Farm
-        self._frame_df = tk.Frame(m_card, bg=BG_PANEL)
-        make_labeled_combo(
-            self._frame_df,
-            "刷取方式",
-            self.var_df_strategy,
-            [
-                "一键扫荡已三星的最高难度",
-                "打能打过的最高难度优先（已通未三星则看条件配队手打）",
-                "锁定上方第④级所选的具体小关",
-            ],
-            width=34,
-        )
-        self._cb_df_count = make_labeled_combo(
-            self._frame_df,
-            "刷取次数",
-            self.var_df_count,
-            ["1 次", "3 次", "5 次", "10 次", "15 次", "20 次", "0（刷完今日免费次数 / 清空体力）"],
-            width=34,
-        )
-        self._cb_df_count.configure(state="normal")
-        self._row_ticket_policy = tk.Frame(self._frame_df, bg=BG_PANEL)
-        make_labeled_combo(
-            self._row_ticket_policy,
-            "无扫荡券时",
-            self.var_df_no_ticket,
-            ["安全跳过并记入战报（推荐）", "自动转为进图手打完成剩余次数"],
-            width=34,
-        )
-        make_labeled_combo(
-            self._frame_df,
-            "手打时阵容",
-            self.var_df_team,
-            ["一键组队（最高战力 + 按三星条件自动换属性）", "玩家自选阵容（保留当前编队）"],
-            width=34,
+        self.cb_sub = QComboBox(self.cascade_card)
+        self.cb_sub.setFixedWidth(285)
+        self.cb_sub.currentIndexChanged.connect(self._on_sub_changed)
+        self.row_sub = self.cascade_card.add_row(
+            "子分类 / 部数", "仅在该大类包含多个子分区时显示。", self.cb_sub, tokens=self._tokens
         )
 
-        act_bar = tk.Frame(m_card, bg=BG_PANEL)
-        act_bar.pack(side="bottom", fill="x", pady=(8, 2))
-        make_flat_button(
-            act_bar,
-            "➕ 加入日常刷图清单",
-            self._add_current_to_queue,
-            bg=MAA_BLUE,
-            active_bg=MAA_BLUE_HOVER,
-            font=(FONT_FAMILY, 9, "bold"),
-            padx=14,
-            pady=7,
-        ).pack(side="left", padx=(0, 8))
-        make_flat_button(
-            act_bar,
-            "▶ 立即单独执行此关卡",
-            self._run_current_immediately,
-            bg="#0F766E",
-            active_bg="#115E59",
-            font=(FONT_FAMILY, 9, "bold"),
-            padx=14,
-            pady=7,
-        ).pack(side="left")
-
-        # Right column: Staged Queue List
-        right = tk.Frame(self, bg=BG_ROOT, width=420)
-        right.pack(side="right", fill="y")
-        right.pack_propagate(False)
-
-        q_card = make_card_frame(right, "📋 已选总关卡执行清单（勾选左侧队列「总关卡刷取清单」即可联跑）")
-        q_card.pack(fill="both", expand=True)
-
-        self._queue_listbox = tk.Listbox(
-            q_card,
-            bg=BG_INPUT,
-            fg=FG_MAIN,
-            selectbackground=MAA_BLUE,
-            relief="flat",
-            font=(FONT_FAMILY, 9),
-            highlightthickness=1,
-            highlightbackground=BORDER,
+        self.cb_area = QComboBox(self.cascade_card)
+        self.cb_area.setFixedWidth(285)
+        self.cb_area.currentIndexChanged.connect(self._on_area_changed)
+        self.row_area = self.cascade_card.add_row(
+            "副本 / 章节区域", "目标章节或属性副本名称。", self.cb_area, tokens=self._tokens
         )
-        self._queue_listbox.pack(fill="both", expand=True, pady=(2, 8))
 
-        q_btns = tk.Frame(q_card, bg=BG_PANEL)
-        q_btns.pack(fill="x")
-        make_flat_button(q_btns, "↑ 上移", lambda: self._move_queue(-1), padx=10, pady=4).pack(
-            side="left", padx=(0, 4)
+        self.cb_stage = QComboBox(self.cascade_card)
+        self.cb_stage.setFixedWidth(285)
+        self.row_stage = self.cascade_card.add_row(
+            "难度 / 具体小关", "单关首领副本自动隐藏此项；多难度副本可指定层数。", self.cb_stage, tokens=self._tokens
         )
-        make_flat_button(q_btns, "↓ 下移", lambda: self._move_queue(1), padx=10, pady=4).pack(
-            side="left", padx=(0, 4)
-        )
-        make_flat_button(q_btns, "删除选中", self._remove_selected_queue, padx=10, pady=4).pack(
-            side="left", padx=(0, 4)
-        )
-        make_flat_button(q_btns, "清空全部", self._clear_queue, padx=10, pady=4).pack(side="right")
 
-        tk.Label(
-            q_card,
-            text="说明：你可以在这里自由组合不同玩法（例如：先扫荡火遗迹 5 次 → 再打战术教学开荒 → 再刷经验书 5 次），脚本会按顺序自动导航执行。",
-            bg=BG_PANEL,
-            fg=FG_SUB,
-            font=(FONT_FAMILY, 8),
-            justify="left",
-            wraplength=390,
-            anchor="w",
-        ).pack(fill="x", pady=(8, 0))
+        self.lbl_area_meta = QLabel("", self.cascade_card)
+        self.lbl_area_meta.setWordWrap(True)
+        self.cascade_card.add_block(self.lbl_area_meta)
+        left.addWidget(self.cascade_card)
+
+        # 2. Dual Scenario Configuration Card (First Clear vs Daily Farm)
+        mode_hdr = QHBoxLayout()
+        self.lbl_sec_mode = QLabel("执行场景与次数", self._left_host)
+        mode_hdr.addWidget(self.lbl_sec_mode)
+        mode_hdr.addStretch(1)
+        self.segmented_mode = CodexSegmented(
+            [("first_clear", "首次开图 / 开荒补星"), ("daily_farm", "后续日常刷取 / 扫荡")],
+            tokens=self._tokens,
+            parent=self._left_host,
+        )
+        self.segmented_mode.setFixedWidth(310)
+        self.segmented_mode.changed.connect(self._on_mode_switched)
+        mode_hdr.addWidget(self.segmented_mode)
+        left.addLayout(mode_hdr)
+
+        self.lbl_mode_notice = QLabel("", self._left_host)
+        self.lbl_mode_notice.setVisible(False)
+        left.addWidget(self.lbl_mode_notice)
+
+        self.mode_stack = QStackedWidget(self._left_host)
+
+        # Page 0: First Clear
+        fc_card = SettingsGroupCard(self.mode_stack)
+        self.cb_fc_strategy = QComboBox(fc_card)
+        self.cb_fc_strategy.setFixedWidth(285)
+        self.cb_fc_strategy.addItems(["三星优先（达成全部三星条件）", "推图优先（过关就行）"])
+        fc_card.add_row("开荒目标", "三星优先会核对元素属性要求并追踪结算星数。", self.cb_fc_strategy, tokens=self._tokens)
+
+        self.cb_fc_incomplete = QComboBox(fc_card)
+        self.cb_fc_incomplete.setFixedWidth(285)
+        self.cb_fc_incomplete.addItems(["立刻暂停（推荐：前面拿不到三星后面更难）", "跳过此关继续打下一关"])
+        fc_card.add_row("未满三星处理", "结算未拿到满星时的后续动作。", self.cb_fc_incomplete, tokens=self._tokens)
+
+        self.cb_fc_team = QComboBox(fc_card)
+        self.cb_fc_team.setFixedWidth(285)
+        self.cb_fc_team.addItems(["一键组队（最高战力 + 按条件自动换属性）", "玩家自选阵容（保留当前编队）"])
+        fc_card.add_row("出战阵容", "出战准备界面的配队策略。", self.cb_fc_team, tokens=self._tokens)
+        self.mode_stack.addWidget(fc_card)
+
+        # Page 1: Daily Farm
+        df_card = SettingsGroupCard(self.mode_stack)
+        self.cb_df_strategy = QComboBox(df_card)
+        self.cb_df_strategy.setFixedWidth(285)
+        self.cb_df_strategy.addItems([
+            "一键扫荡已三星的最高难度",
+            "打能打过的最高难度优先（已通未三星则手打）",
+            "锁定上方所选的具体小关",
+        ])
+        df_card.add_row("刷取方式", "日常快速清体或手打推进更高难度层。", self.cb_df_strategy, tokens=self._tokens)
+
+        self.sp_df_count = QSpinBox(df_card)
+        self.sp_df_count.setRange(0, 99)
+        self.sp_df_count.setValue(5)
+        self.sp_df_count.setSuffix(" 次")
+        self.sp_df_count.setSpecialValueText("0 (刷满/清体)")
+        self.sp_df_count.setFixedWidth(135)
+        df_card.add_row("刷取次数", "设为 0 表示刷完今日限次或直至体力耗尽。", self.sp_df_count, tokens=self._tokens)
+
+        self.cb_df_no_ticket = QComboBox(df_card)
+        self.cb_df_no_ticket.setFixedWidth(285)
+        self.cb_df_no_ticket.addItems(["安全跳过并记入战报（推荐）", "自动转为进图手打完成剩余次数"])
+        self.row_ticket_policy = df_card.add_row(
+            "无扫荡券处理", "仅消耗扫荡券的副本生效；免券副本自动隐藏。", self.cb_df_no_ticket, tokens=self._tokens
+        )
+
+        self.cb_df_team = QComboBox(df_card)
+        self.cb_df_team.setFixedWidth(285)
+        self.cb_df_team.addItems(["一键组队（最高战力 + 按条件自动换属性）", "玩家自选阵容（保留当前编队）"])
+        df_card.add_row("手打时阵容", "需要进图作战时的队伍配置。", self.cb_df_team, tokens=self._tokens)
+        self.mode_stack.addWidget(df_card)
+
+        left.addWidget(self.mode_stack)
+
+        # Action Buttons
+        act_row = QHBoxLayout()
+        act_row.setSpacing(10)
+        self.btn_add = QPushButton("加入刷图清单", self._left_host)
+        self.btn_add.setObjectName("AccentBtn")
+        self.btn_add.setIconSize(QSize(14, 14))
+        self.btn_add.setCursor(Qt.CursorShape.PointingHandCursor)
+        self.btn_add.clicked.connect(self._add_current_to_queue)
+        act_row.addWidget(self.btn_add)
+
+        self.btn_run_now = QPushButton("立即单独执行", self._left_host)
+        self.btn_run_now.setObjectName("GhostBtn")
+        self.btn_run_now.setIconSize(QSize(13, 13))
+        self.btn_run_now.setCursor(Qt.CursorShape.PointingHandCursor)
+        self.btn_run_now.clicked.connect(self._run_current_immediately)
+        act_row.addWidget(self.btn_run_now)
+        act_row.addStretch(1)
+        left.addLayout(act_row)
+        left.addStretch(1)
+
+        left_scroll.setWidget(self._left_host)
+        body.addWidget(left_scroll, 3)
+
+        # Right Staged Queue Column
+        self.queue_card = QFrame(self)
+        self.queue_card.setObjectName("CodexCard")
+        self.queue_card.setMinimumWidth(330)
+        q_lay = QVBoxLayout(self.queue_card)
+        q_lay.setContentsMargins(0, 0, 0, 12)
+        q_lay.setSpacing(0)
+
+        q_hdr = QWidget(self.queue_card)
+        q_hdr.setFixedHeight(42)
+        qh_lay = QHBoxLayout(q_hdr)
+        qh_lay.setContentsMargins(16, 0, 12, 0)
+        self.lbl_q_title = QLabel("已选关卡清单", q_hdr)
+        qh_lay.addWidget(self.lbl_q_title)
+        self.lbl_q_badge = QLabel("0 项", q_hdr)
+        qh_lay.addWidget(self.lbl_q_badge)
+        qh_lay.addStretch(1)
+        self.btn_q_clear = QPushButton("清空", q_hdr)
+        self.btn_q_clear.setObjectName("SubtleTextBtn")
+        self.btn_q_clear.clicked.connect(self._clear_queue)
+        qh_lay.addWidget(self.btn_q_clear)
+        q_lay.addWidget(q_hdr)
+
+        q_div = QFrame(self.queue_card)
+        q_div.setObjectName("Hairline")
+        q_lay.addWidget(q_div)
+
+        self.queue_stack = QStackedWidget(self.queue_card)
+        q_empty = QWidget(self.queue_stack)
+        qe_lay = QVBoxLayout(q_empty)
+        qe_lay.setAlignment(Qt.AlignmentFlag.AlignCenter)
+        qe_lay.setSpacing(6)
+        self._q_empty_icon = QLabel(q_empty)
+        self._q_empty_icon.setAlignment(Qt.AlignmentFlag.AlignCenter)
+        qe_lay.addWidget(self._q_empty_icon)
+        self._q_empty_title = QLabel("清单为空", q_empty)
+        self._q_empty_title.setAlignment(Qt.AlignmentFlag.AlignCenter)
+        qe_lay.addWidget(self._q_empty_title)
+        self._q_empty_sub = QLabel("在左侧搜索或分级定位关卡后\n点击「加入刷图清单」按顺序联跑", q_empty)
+        self._q_empty_sub.setAlignment(Qt.AlignmentFlag.AlignCenter)
+        qe_lay.addWidget(self._q_empty_sub)
+        self.queue_stack.addWidget(q_empty)
+
+        q_list_wrap = QWidget(self.queue_stack)
+        ql_lay = QVBoxLayout(q_list_wrap)
+        ql_lay.setContentsMargins(12, 10, 12, 6)
+        self._queue_list = QListWidget(q_list_wrap)
+        self._queue_list.setWordWrap(True)
+        self._queue_list.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
+        ql_lay.addWidget(self._queue_list)
+        self.queue_stack.addWidget(q_list_wrap)
+        q_lay.addWidget(self.queue_stack, 1)
+
+        q_tools = QHBoxLayout()
+        q_tools.setContentsMargins(14, 4, 14, 0)
+        q_tools.setSpacing(6)
+        self.btn_q_up = QPushButton("上移", self.queue_card)
+        self.btn_q_up.setObjectName("GhostBtn")
+        self.btn_q_up.clicked.connect(lambda: self._move_queue(-1))
+        q_tools.addWidget(self.btn_q_up)
+
+        self.btn_q_dn = QPushButton("下移", self.queue_card)
+        self.btn_q_dn.setObjectName("GhostBtn")
+        self.btn_q_dn.clicked.connect(lambda: self._move_queue(1))
+        q_tools.addWidget(self.btn_q_dn)
+
+        self.btn_q_del = QPushButton("移除选中", self.queue_card)
+        self.btn_q_del.setObjectName("GhostBtn")
+        self.btn_q_del.clicked.connect(self._remove_selected_queue)
+        q_tools.addWidget(self.btn_q_del)
+        q_lay.addLayout(q_tools)
+
+        body.addWidget(self.queue_card, 2)
+        outer.addLayout(body, 1)
 
     def _init_cascading_defaults(self) -> None:
-        systems = self._catalog.list_systems()
-        if systems:
-            # Default to Advent/Relic or Material so user immediately sees cascading power
-            self.var_sys.set(systems[2].system_label if len(systems) > 2 else systems[0].system_label)
+        if self.cb_sys.count() > 2:
+            self.cb_sys.setCurrentIndex(2)
+        else:
             self._on_system_changed()
 
     def _active_system_key(self) -> str:
-        chosen = self.var_sys.get()
+        chosen = self.cb_sys.currentText()
         for s in self._catalog.list_systems():
             if s.system_label == chosen:
                 return s.system_key
         return "crusade"
 
     def _on_system_changed(self) -> None:
-        s_key = self._active_system_key()
-        subs = self._catalog.list_subcategories(s_key)
-        if len(subs) > 1:
-            sub_labels = [lbl for _, lbl in subs]
-            self._cb_sub["values"] = sub_labels
-            self.var_sub.set(sub_labels[0])
-            self._row_sub.pack(fill="x", after=self._row_sys)
-        else:
-            self.var_sub.set(subs[0][1] if subs else "")
-            self._row_sub.pack_forget()
+        if self._updating_combos:
+            return
+        self._updating_combos = True
+        try:
+            s_key = self._active_system_key()
+            subs = self._catalog.list_subcategories(s_key)
+            self.cb_sub.clear()
+            if len(subs) > 1:
+                self.cb_sub.addItems([lbl for _, lbl in subs])
+                self.row_sub.setVisible(True)
+            else:
+                if subs:
+                    self.cb_sub.addItem(subs[0][1])
+                self.row_sub.setVisible(False)
+        finally:
+            self._updating_combos = False
         self._on_sub_changed()
 
     def _on_sub_changed(self) -> None:
-        s_key = self._active_system_key()
-        subs = dict(self._catalog.list_subcategories(s_key))
-        sub_key = next((k for k, v in subs.items() if v == self.var_sub.get()), "")
-        self._current_areas = self._catalog.list_areas(s_key, sub_key)
-        area_titles = [a.display_title for a in self._current_areas]
-        self._cb_area["values"] = area_titles
-        if area_titles:
-            self.var_area.set(area_titles[0])
-            self._row_area.pack(fill="x")
-        else:
-            self.var_area.set("")
-            self._row_area.pack_forget()
+        if self._updating_combos:
+            return
+        self._updating_combos = True
+        try:
+            s_key = self._active_system_key()
+            subs = dict(self._catalog.list_subcategories(s_key))
+            sub_key = next((k for k, v in subs.items() if v == self.cb_sub.currentText()), "")
+            self._current_areas = self._catalog.list_areas(s_key, sub_key)
+            self.cb_area.clear()
+            if self._current_areas:
+                self.cb_area.addItems([a.display_title for a in self._current_areas])
+                self.row_area.setVisible(True)
+            else:
+                self.row_area.setVisible(False)
+        finally:
+            self._updating_combos = False
         self._on_area_changed()
 
     def _on_area_changed(self) -> None:
-        title = self.var_area.get()
+        if self._updating_combos:
+            return
+        title = self.cb_area.currentText()
         area = next((a for a in self._current_areas if a.display_title == title), None)
         self._selected_area = area
         if area is None:
-            self._row_stage.pack_forget()
-            self._lbl_area_meta.configure(text="请选择关卡区域")
+            self.row_stage.setVisible(False)
+            self.lbl_area_meta.setText("请选择关卡区域")
             return
 
-        # Progressive Disclosure: hide Level 4 dropdown when the area only has a single stage!
+        self.cb_stage.clear()
         if area.is_single_stage:
-            self.var_stage.set(area.stages[0].name if area.stages else "默认关卡")
-            self._row_stage.pack_forget()
+            self.cb_stage.addItem(area.stages[0].name if area.stages else "默认关卡")
+            self.row_stage.setVisible(False)
         else:
-            stage_opts = ["自动最高可用难度（开荒则按顺序推进）"] + [
-                f"{st.stage_no}. {st.name}（耗{st.energy_cost}{area.cost_type if st.energy_cost else ''}）"
+            opts = ["自动最高可用难度（开荒则按顺序推进）"] + [
+                f"{st.stage_no}. {st.name}（耗 {st.energy_cost} {area.cost_type if st.energy_cost else ''}）"
                 for st in area.stages
             ]
-            self._cb_stage["values"] = stage_opts
-            self.var_stage.set(stage_opts[0])
-            self._row_stage.pack(fill="x")
+            self.cb_stage.addItems(opts)
+            self.row_stage.setVisible(True)
 
-        lim_zh = f"{area.daily_limit} 次/日" if area.daily_limit > 0 else "无每日次数限制"
+        lim_zh = f"{area.daily_limit} 次/日" if area.daily_limit > 0 else "无每日限次"
         sw_zh = (
-            "支持三星扫荡（需消耗扫荡券）"
+            "支持三星扫荡（耗扫荡券）"
             if (area.supports_sweep and area.uses_sweep_ticket)
-            else ("支持三星免费扫荡（不耗扫荡券）" if area.supports_sweep else "一次性首通/爬塔挑战（官方无扫荡）")
+            else ("支持三星免费扫荡（免扫荡券）" if area.supports_sweep else "一次性首通 / 爬塔挑战（无重复扫荡）")
         )
-        note_part = f"  |  {area.note}" if area.note else ""
-        self._lbl_area_meta.configure(
-            text=f"📌 消耗类型：{area.cost_type}  |  限次：{lim_zh}  |  {sw_zh}{note_part}"
-        )
+        note_part = f"  ·  {area.note}" if area.note else ""
+        self.lbl_area_meta.setText(f"消耗：{area.cost_type}  ·  限次：{lim_zh}  ·  {sw_zh}{note_part}")
 
-        # Smart mode auto-adaptation!
         if not area.supports_sweep:
-            self._btn_mode_df.configure(state="disabled")
-            self._lbl_mode_notice.configure(
-                text="💡 该关卡为首通/爬塔挑战（官方关闭了重复扫荡），已自动为你切到「首次开图 / 开荒模式」。"
-            )
-            self._switch_exec_mode("first_clear")
+            self.segmented_mode.set_option_enabled("daily_farm", False)
+            self.lbl_mode_notice.setText("该副本为一次性首通或爬塔挑战（无重复扫荡），已自动切换至「首次开图 / 开荒补星」。")
+            self.lbl_mode_notice.setVisible(True)
+            self._on_mode_switched("first_clear")
+            self.segmented_mode.set_current("first_clear")
         else:
-            self._btn_mode_df.configure(state="normal")
-            self._lbl_mode_notice.configure(text="")
-            if area.uses_sweep_ticket:
-                self._row_ticket_policy.pack(fill="x")
-            else:
-                self._row_ticket_policy.pack_forget()
-            self._switch_exec_mode(self._exec_mode)
+            self.segmented_mode.set_option_enabled("daily_farm", True)
+            self.lbl_mode_notice.setVisible(False)
+            self.row_ticket_policy.setVisible(area.uses_sweep_ticket)
+            self.segmented_mode.set_current(self._exec_mode)
+            self._on_mode_switched(self._exec_mode)
 
-    def _switch_exec_mode(self, mode: Literal["first_clear", "daily_farm"]) -> None:
-        if mode == "daily_farm" and self._selected_area and not self._selected_area.supports_sweep:
-            mode = "first_clear"
-        self._exec_mode = mode
-        if mode == "first_clear":
-            self._btn_mode_fc.configure(bg=MAA_BLUE, fg=FG_MAIN)
-            self._btn_mode_df.configure(bg=BG_ELEVATED, fg=FG_SUB)
-            self._frame_df.pack_forget()
-            self._frame_fc.pack(fill="x")
-        else:
-            self._btn_mode_df.configure(bg=MAA_BLUE, fg=FG_MAIN)
-            self._btn_mode_fc.configure(bg=BG_ELEVATED, fg=FG_SUB)
-            self._frame_fc.pack_forget()
-            self._frame_df.pack(fill="x")
+    def _on_mode_switched(self, key: str) -> None:
+        if key == "daily_farm" and self._selected_area and not self._selected_area.supports_sweep:
+            key = "first_clear"
+        self._exec_mode = "first_clear" if key == "first_clear" else "daily_farm"
+        self.mode_stack.setCurrentIndex(0 if self._exec_mode == "first_clear" else 1)
+
+    def _sync_search_from_box(self) -> None:
+        val = str(self.var_search.get())
+        if self.search_input.text() != val:
+            self.search_input.setText(val)
+
+    def _on_search_edited(self, text: str) -> None:
+        self.var_search.set(text)
+        self._on_search_typed()
 
     def _on_search_typed(self) -> None:
-        q = self.var_search.get().strip()
+        q = self.search_input.text().strip() or str(self.var_search.get()).strip()
         if not q:
-            self._search_popup_frame.pack_forget()
+            self._search_list.setVisible(False)
             return
         self._search_hits = self._catalog.search(q, limit=25)
-        self._search_listbox.delete(0, "end")
+        self._search_list.clear()
         if not self._search_hits:
-            self._search_listbox.insert("end", f"未找到包含「{q}」的关卡，请换个关键词试试")
+            self._search_list.addItem(f"未找到包含「{q}」的关卡，请换个关键词重试")
         else:
             for hit in self._search_hits:
-                self._search_listbox.insert("end", hit.display_label)
-        self._search_popup_frame.pack(fill="x")
+                self._search_list.addItem(hit.display_label)
+        self._search_list.setVisible(True)
 
-    def _clear_search(self) -> None:
-        self.var_search.set("")
-        self._search_popup_frame.pack_forget()
+    def search_hit_count(self) -> int:
+        return len(self._search_hits)
 
-    def _on_pick_search_hit(self) -> None:
-        sel = self._search_listbox.curselection()
-        if not sel or not self._search_hits or sel[0] >= len(self._search_hits):
+    def pick_search_hit_index(self, idx: int) -> None:
+        if not self._search_hits or not (0 <= idx < len(self._search_hits)):
             return
-        hit = self._search_hits[sel[0]]
+        hit = self._search_hits[idx]
         area = hit.area
-        self.var_sys.set(area.system_label)
-        self._on_system_changed()
-        if area.sub_label:
-            self.var_sub.set(area.sub_label)
-            self._on_sub_changed()
-        self.var_area.set(area.display_title)
-        self._on_area_changed()
+        self.cb_sys.setCurrentText(area.system_label)
+        if area.sub_label and self.cb_sub.findText(area.sub_label) >= 0:
+            self.cb_sub.setCurrentText(area.sub_label)
+        if self.cb_area.findText(area.display_title) >= 0:
+            self.cb_area.setCurrentText(area.display_title)
         if hit.matched_stage is not None and not area.is_single_stage:
-            for opt in self._cb_stage["values"]:
-                if str(opt).startswith(f"{hit.matched_stage.stage_no}."):
-                    self.var_stage.set(str(opt))
+            prefix = f"{hit.matched_stage.stage_no}."
+            for i in range(self.cb_stage.count()):
+                if self.cb_stage.itemText(i).startswith(prefix):
+                    self.cb_stage.setCurrentIndex(i)
                     break
-        self._search_popup_frame.pack_forget()
+        self._search_list.setVisible(False)
+
+    def _on_pick_hit_item(self, item: QListWidgetItem) -> None:
+        row = self._search_list.row(item)
+        self.pick_search_hit_index(row)
 
     def build_current_item(self) -> StageQueueItem | None:
         area = self._selected_area
         if area is None:
             return None
-        st_raw = self.var_stage.get().strip()
+        st_raw = self.cb_stage.currentText().strip()
         stage_no = 0
         stage_name = "自动最高可用难度"
         if "." in st_raw and st_raw.split(".", 1)[0].isdigit():
             stage_no = int(st_raw.split(".", 1)[0])
             stage_name = st_raw.split(".", 1)[1].split("（")[0].strip()
 
-        raw_cnt = self.var_df_count.get().strip().split()[0].replace("次", "")
-        digits = "".join(ch for ch in raw_cnt if ch.isdigit())
-        run_count = int(digits) if digits else 5
-
-        df_strat_txt = self.var_df_strategy.get()
+        df_strat_txt = self.cb_df_strategy.currentText()
         if "打能打过的最高难度" in df_strat_txt:
             farm_strat: Literal["sweep_three_star", "fight_highest", "fixed_stage"] = "fight_highest"
         elif "锁定" in df_strat_txt:
@@ -491,7 +491,11 @@ class UniversalStageSelectorPanel(tk.Frame):
         else:
             farm_strat = "sweep_three_star"
 
-        team_txt = self.var_fc_team.get() if self._exec_mode == "first_clear" else self.var_df_team.get()
+        team_txt = (
+            self.cb_fc_team.currentText()
+            if self._exec_mode == "first_clear"
+            else self.cb_df_team.currentText()
+        )
         return StageQueueItem(
             system_key=area.system_key,
             system_label=area.system_label,
@@ -503,25 +507,28 @@ class UniversalStageSelectorPanel(tk.Frame):
             stage_name=stage_name,
             exec_mode=self._exec_mode,
             farm_strategy=farm_strat,
-            run_count=run_count,
-            on_no_sweep_ticket="manual_fight" if "转" in self.var_df_no_ticket.get() else "skip",
-            clear_strategy="push_only" if "推图优先" in self.var_fc_strategy.get() else "three_star",
-            incomplete_three_star_action="skip_next" if "跳过" in self.var_fc_incomplete.get() else "pause",
+            run_count=int(self.sp_df_count.value()),
+            on_no_sweep_ticket="manual_fight" if "转" in self.cb_df_no_ticket.currentText() else "skip",
+            clear_strategy="push_only" if "推图优先" in self.cb_fc_strategy.currentText() else "three_star",
+            incomplete_three_star_action=(
+                "skip_next" if "跳过" in self.cb_fc_incomplete.currentText() else "pause"
+            ),
             team_build_mode="player_custom" if "自选" in team_txt else "auto_power",
         )
 
-    def _refresh_queue_listbox(self) -> None:
-        self._queue_listbox.delete(0, "end")
+    def _refresh_queue_ui(self) -> None:
+        self._queue_list.clear()
         for idx, item in enumerate(self._queue_items, start=1):
-            self._queue_listbox.insert("end", f"{idx}. {item.summary_line()}")
+            self._queue_list.addItem(f"{idx}. {item.summary_line()}")
+        self.lbl_q_badge.setText(f"{len(self._queue_items)} 项")
+        self.queue_stack.setCurrentIndex(1 if self._queue_items else 0)
         self._on_queue_changed(list(self._queue_items))
 
     def _add_current_to_queue(self) -> None:
         item = self.build_current_item()
-        if item is None:
-            return
-        self._queue_items.append(item)
-        self._refresh_queue_listbox()
+        if item is not None:
+            self._queue_items.append(item)
+            self._refresh_queue_ui()
 
     def _run_current_immediately(self) -> None:
         item = self.build_current_item()
@@ -529,22 +536,53 @@ class UniversalStageSelectorPanel(tk.Frame):
             self._on_run_single_now(item)
 
     def _remove_selected_queue(self) -> None:
-        sel = self._queue_listbox.curselection()
-        if sel and 0 <= sel[0] < len(self._queue_items):
-            self._queue_items.pop(sel[0])
-            self._refresh_queue_listbox()
+        row = self._queue_list.currentRow()
+        if 0 <= row < len(self._queue_items):
+            self._queue_items.pop(row)
+            self._refresh_queue_ui()
 
     def _clear_queue(self) -> None:
         self._queue_items.clear()
-        self._refresh_queue_listbox()
+        self._refresh_queue_ui()
 
     def _move_queue(self, delta: int) -> None:
-        sel = self._queue_listbox.curselection()
-        if not sel:
-            return
-        i = sel[0]
-        j = i + delta
-        if 0 <= j < len(self._queue_items):
-            self._queue_items[i], self._queue_items[j] = self._queue_items[j], self._queue_items[i]
-            self._refresh_queue_listbox()
-            self._queue_listbox.selection_set(j)
+        row = self._queue_list.currentRow()
+        target = row + delta
+        if 0 <= row < len(self._queue_items) and 0 <= target < len(self._queue_items):
+            self._queue_items[row], self._queue_items[target] = (
+                self._queue_items[target],
+                self._queue_items[row],
+            )
+            self._refresh_queue_ui()
+            self._queue_list.setCurrentRow(target)
+
+    def set_tokens(self, tokens: ThemeTokens) -> None:
+        self._tokens = tokens
+        self.lbl_title.setStyleSheet(
+            f"font-size: 21px; font-weight: 700; color: {tokens.text_primary};"
+        )
+        self.lbl_subtitle.setStyleSheet(f"font-size: 12.5px; color: {tokens.text_muted};")
+        self.search_input.set_tokens(tokens)
+        self.segmented_mode.set_tokens(tokens)
+        sec_css = f"font-size: 12.5px; font-weight: 600; color: {tokens.text_secondary};"
+        self.lbl_sec_cascade.setStyleSheet(sec_css)
+        self.lbl_sec_mode.setStyleSheet(sec_css)
+        self.lbl_area_meta.setStyleSheet(f"font-size: 12px; color: {tokens.text_muted};")
+        self.lbl_mode_notice.setStyleSheet(
+            f"background-color: {tokens.warning_soft}; color: {tokens.warning}; "
+            "border-radius: 8px; padding: 7px 12px; font-size: 12px;"
+        )
+        self.btn_add.setIcon(codex_icon("plus", "#FFFFFF", 14))
+        self.btn_run_now.setIcon(codex_icon("play", tokens.text_primary, 12))
+        self.lbl_q_title.setStyleSheet(
+            f"font-size: 13px; font-weight: 600; color: {tokens.text_primary};"
+        )
+        self.lbl_q_badge.setStyleSheet(
+            f"background-color: {tokens.surface_raised}; color: {tokens.text_muted}; "
+            "border-radius: 9px; padding: 2px 8px; font-size: 11.5px;"
+        )
+        self._q_empty_icon.setPixmap(codex_pixmap("layers", tokens.text_muted, 26))
+        self._q_empty_title.setStyleSheet(
+            f"font-size: 13.5px; font-weight: 600; color: {tokens.text_secondary};"
+        )
+        self._q_empty_sub.setStyleSheet(f"font-size: 12px; color: {tokens.text_muted};")

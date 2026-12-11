@@ -25,7 +25,7 @@ def _build_parser() -> argparse.ArgumentParser:
     sub = parser.add_subparsers(dest="command")
 
     # gui
-    sub.add_parser("gui", help="启动 MAA 风格桌面图形界面")
+    sub.add_parser("gui", help="启动 Codex / BAAS 风格桌面图形界面")
 
     # probe
     p_probe = sub.add_parser("probe", help="只读诊断：扫描窗口、测试后台截图与 OCR（绝不点击）")

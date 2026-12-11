@@ -1,7 +1,11 @@
 from __future__ import annotations
 
-import tkinter as tk
+import os
 import unittest
+
+os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
+
+from PySide6.QtWidgets import QApplication
 
 from cherrytale_auto.adapters.windows_notifier import build_toast_xml
 from cherrytale_auto.domain import (
@@ -338,20 +342,12 @@ class TestRewardsFarmingAndArenaMachines(unittest.TestCase):
         self.assertEqual(end_plan.stop_reason, StopReason.ALL_TASKS_DONE)
 
     def test_five_tabs_daily_gears_and_progressive_stage_selector_ui(self) -> None:
+        qt_app = QApplication.instance() or QApplication([])
+        app = CherryTaleAutoApp(auto_poll=False)
         try:
-            root = tk.Tk()
-        except tk.TclError as exc:
-            self.skipTest(f"Tk display unavailable: {exc}")
-            return
-
-        root.withdraw()
-        try:
-            app = CherryTaleAutoApp(root, auto_poll=False)
-            root.update_idletasks()
-
-            for tab_k in ("selector", "catalog", "toolbox", "settings", "queue"):
+            for tab_k in ("home", "scheduler", "selector", "catalog", "toolbox", "settings", "queue"):
                 app.switch_tab(tab_k)
-                root.update_idletasks()
+                qt_app.processEvents()
 
             for gear_k in (
                 "wakeup",
@@ -366,15 +362,14 @@ class TestRewardsFarmingAndArenaMachines(unittest.TestCase):
                 "post",
             ):
                 app.select_task_gear(gear_k)
-                root.update_idletasks()
+                qt_app.processEvents()
 
             # Test Universal Stage Selector search -> auto-fill -> add to queue
             sel = app.selector_panel
             sel.var_search.set("火遗迹")
             sel._on_search_typed()
-            self.assertGreater(sel._search_listbox.size(), 0)
-            sel._search_listbox.selection_set(0)
-            sel._on_pick_search_hit()
+            self.assertGreater(sel.search_hit_count(), 0)
+            sel.pick_search_hit_index(0)
             item = sel.build_current_item()
             self.assertIsNotNone(item)
             assert item is not None
@@ -389,7 +384,7 @@ class TestRewardsFarmingAndArenaMachines(unittest.TestCase):
             self.assertEqual(cfg.daily.arena.on_all_opponents_stronger, "fight_lowest")
             self.assertEqual(cfg.daily.relic.on_no_sweep_ticket, "skip")
         finally:
-            root.destroy()
+            app.close()
 
 
 if __name__ == "__main__":

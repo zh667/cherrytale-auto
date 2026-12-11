@@ -20,6 +20,7 @@ FORBIDDEN_BY_LAYER: dict[str, set[str]] = {
         "cv2",
         "rapidocr_onnxruntime",
         "tkinter",
+        "PySide6",
         "PIL",
     },
     "vision": {
@@ -32,18 +33,21 @@ FORBIDDEN_BY_LAYER: dict[str, set[str]] = {
         "win32con",
         "win32process",
         "tkinter",
+        "PySide6",
     },
     "adapters": {
         "cherrytale_auto.vision",
         "cherrytale_auto.application",
         "cherrytale_auto.ui",
         "tkinter",
+        "PySide6",
         "cv2",
         "rapidocr_onnxruntime",
     },
     "application": {
         "cherrytale_auto.ui",
         "tkinter",
+        "PySide6",
     },
     "ui": {
         "cherrytale_auto.adapters",
@@ -55,6 +59,7 @@ FORBIDDEN_BY_LAYER: dict[str, set[str]] = {
         "win32process",
         "cv2",
         "rapidocr_onnxruntime",
+        "tkinter",
     },
 }
 

@@ -1,7 +1,7 @@
 # CherryTale Auto (`cherrytale-auto`)
 
 > 《樱境物语 / Cherry Tale》本地视觉识图 + OCR + 状态机 **全日常一条龙 & 总关卡推进助手**。  
-> 深度参考 **MAA (`MaaAssistantArknights`)** 的三栏任务流/Windows 系统通知战报与 **BAAS (`blue_archive_auto_script`)** 的竞技择弱/双轨扫荡设计，主打 **纯本地界面交互、零协议伪造、硬编码钻石防误花护栏**。
+> 结合 **Codex / BAAS 新版三层原生桌面工作台界面（PySide6）**、**MAA 系统通知与结构化战报** 以及 **竞技择弱 / 双轨扫荡机制**，主打 **纯本地界面交互、零协议伪造、硬编码钻石防误花护栏**。
 
 ---
 
@@ -31,11 +31,11 @@
   1. **整屏拦截层**：检测到 `确认消费钻石`、`购买体力`、`确认购买`、`是否花费` 等消费确认框立即安全停机；促销礼包弹窗仅允许点击安全关闭按钮。
   2. **落点复核与禁区层**：物理封锁顶部货币 `+` 购买栏（`0.26 ≤ x ≤ 0.80, y ≤ 0.10`），每次点击前二次复核落点邻域 OCR 文本，命中消费禁词即拒点停机并保存标注截图。
 - **体力不足与体力药弹窗安全停机**：遇到 `体力不足` 或 `Global_MainUI_UseEnergy`（`使用道具` 恢复体力弹窗）立即安全停机（既不花钻，也不擅自吃药）。
-- **原生 MAA v6.x 风格四标签页暗色桌面界面**：
-  - **一键讨伐**：左栏可排序任务队列（运行蓝/完成绿/拦截红状态底色 + `⚙` 齿轮 + `完成后` 动作 + `开始/停止`），中栏动态任务设置（`常规设置 / 高级设置` + 底部章节解锁与安全提示），右栏实时 `1136×640` 标注缩略图与通俗中文日志流（支持 `📌 置顶` 与详细/简洁切换）。
-  - **关卡与编队**：内置 **90 小章 / 537 关** 解锁等级与三星元素检索表（支持一键设为推图终点）+ **300 名角色** 属性速查表。
-  - **小工具**：一键后台窗口只读识图诊断（`Probe`）+ 本地历史截图可视化离线回放（`Replay`）。
-  - **设置**：MAA 分栏式连接设置、性能与调试截图开关、安全红线细则与核验说明。
+- **Codex / BAAS 风格三层原生桌面界面（PySide6 + 全矢量图标 + 深浅双主题）**：
+  - **三层克制布局**：`48px` 极窄矢量活动栏 + `216px` 可折叠上下文侧边栏（工作预设 / 窗口快速切换 / 设置分类导航）+ 内嵌圆角工作区画布，彻底告别传统脚本方框与 Emoji 堆砌感。
+  - **主页工作台**：高对比胶囊 `启动 / 停止` 主按钮、单行 `当前任务 | 队列任务` 状态条、可按需展开的 `1136×640` 实时标注预览以及结构化通俗中文日志控制台。
+  - **日常任务调度**：BAAS 风格一体化圆角任务列表 + 胶囊搜索框 + 动画拨动开关（`CodexSwitch`），点击行尾齿轮即可在行内平滑展开胶囊标签与分组参数编辑器。
+  - **图鉴与诊断 / 分组设置**：内置 `Probe` 实时窗口只读诊断、本地截图离线回放、`90 小章 / 537 关` 章节索引、`300 名角色` 属性检索，以及支持 **Codex Dark / Codex Light** 实时切换的分组设置页。
 - **网页版后台挂机优先 + PC 端兼容**：适配独立后台 Chrome 窗口（`--disable-backgrounding-occluded-windows`），`PrintWindow` 后台截图 + `PostMessage` 后台静默点击不抢鼠标。
 
 ---
@@ -45,7 +45,7 @@
 ### 环境要求
 - Windows 10 / 11
 - Python 3.11+
-- 依赖包：`numpy`、`opencv-python`、`pillow`、`pydantic`、`pywin32`、`rapidocr-onnxruntime`
+- 依赖包：`numpy`、`opencv-python`、`pillow`、`pydantic`、`PySide6-Essentials`、`pywin32`、`rapidocr-onnxruntime`
 
 ```powershell
 pip install -e .
@@ -65,7 +65,7 @@ python -m cherrytale_auto probe
 python -m cherrytale_auto run --dry-run --max-ticks 10
 ```
 
-### 2. 启动 MAA 风格桌面界面
+### 2. 启动 Codex / BAAS 风格桌面界面
 双击仓库根目录的 `Start-CherryTaleAuto.cmd`，或命令行运行：
 
 ```powershell
@@ -74,7 +74,7 @@ python -m cherrytale_auto gui
 
 ### 3. 常用 CLI 命令
 ```powershell
-python -m cherrytale_auto gui                                    # 启动 MAA v6 风格四标签页桌面 UI
+python -m cherrytale_auto gui                                    # 启动 Codex / BAAS 风格三层桌面 UI
 python -m cherrytale_auto probe                                  # 扫描窗口 + 测试后台截图与 OCR（零点击）
 python -m cherrytale_auto capture --label stage                  # 保存当前窗口截图与 OCR 文本到 local_captures/
 python -m cherrytale_auto replay path/to/frame.png               # 离线回放任意截图，验证状态识别与护栏决策

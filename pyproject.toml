@@ -4,8 +4,8 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "cherrytale-auto"
-version = "0.3.0"
-description = "Local vision + OCR + state-machine daily routine, universal stage selector, and Crusade assistant for Cherry Tale with MAA-style UI and hard diamond spending guard"
+version = "0.4.0"
+description = "Local vision + OCR + state-machine daily routine, universal stage selector, and Crusade assistant for Cherry Tale with Codex/BAAS-style Qt6 desktop UI and hard diamond spending guard"
 readme = "README.md"
 license = { file = "LICENSE" }
 requires-python = ">=3.11"
@@ -15,6 +15,7 @@ dependencies = [
     "opencv-python>=4.9",
     "pillow>=10.0",
     "pydantic>=2.6",
+    "PySide6-Essentials>=6.7",
     "pywin32>=306; sys_platform == 'win32'",
     "rapidocr-onnxruntime>=1.3",
 ]
