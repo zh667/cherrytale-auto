@@ -27,6 +27,7 @@ class _SubStep:
     route_idx: int = 0
     claimed: bool = False
     invited_banquet: bool = False
+    banquet_looks: int = 0
     sub_tab_idx: int = 0
     wait_ticks: int = 0
     tab_claims: int = 0
@@ -681,6 +682,11 @@ class RewardsStateMachine:
                 allow_banquet_invite=step.invited_banquet,
                 wait_sec=1.4,
             )
+        if step.banquet_looks < 3:
+            # The page fills in over ~2 s (live 2026-12-12 14:42: the first frame had no plates or
+            # button, the meal was reported as eaten while 「免费开动」 was open).
+            step.banquet_looks += 1
+            return ActionPlan(kind=ActionKind.WAIT, state=state_enum, reason="【宴席】页面还在加载，再看一次", wait_sec=0.8)
         self._record(step, status="completed", action="检查宴席：本时段已吃过或未到开饭时间（页面没有「免费开动」）")
         return None
 

@@ -330,7 +330,9 @@ class BanquetIdleLiveTest(unittest.TestCase):
 
     def test_banquet_already_eaten_is_reported(self) -> None:
         m, report = _idle(eat_banquet=True)
-        self.assertIsNone(m.decide(_obs(*BANQUET_EATEN)))
+        plans = [m.decide(_obs(*BANQUET_EATEN)) for _ in range(4)]
+        self.assertEqual([p.kind for p in plans[:3]], [ActionKind.WAIT] * 3)  # page may still be loading
+        self.assertIsNone(plans[3])
         self.assertIn("本时段已吃过", report.to_detailed_markdown())
 
     def test_adventure_page_label_is_not_mistaken_for_grandline(self) -> None:
@@ -1259,3 +1261,19 @@ class FreeGiftPackTest(unittest.TestCase):
         # Back on the page the button reads 已领取: never pressed again.
         plan = m.decide(_rank_tab("4遇年庆免费礼包[Rank30]", button="已领取"))
         self.assertNotEqual(plan.target_label, "免费")
+
+
+class BanquetPageLoadTest(unittest.TestCase):
+    def test_half_loaded_page_is_not_reported_as_eaten(self) -> None:
+        cfg = RunConfig()
+        report = ExecutionReport()
+        m = RewardsStateMachine(cfg, DiamondSafetyGuard(RULES.safety), "banquet_idle", report)
+        # Live 2026-12-12 14:42: the first 宴席 frame had the tab column and times, no button.
+        loading = _obs(_box("宴席", 0.062, 0.034), _box("新手返利", 0.076, 0.145), _box("宴席", 0.062, 0.606),
+                       _box("06:10:00~13:59:00", 0.374, 0.228), _box("014:00:00~06:00:00", 0.763, 0.228))
+        plan = m.decide(loading)
+        self.assertEqual(plan.kind, ActionKind.WAIT)
+        loaded = _obs(*loading.ocr_boxes, _box("可获得体力120", 0.773, 0.598), _box("免费开动", 0.767, 0.678))
+        plan = m.decide(loaded)
+        self.assertEqual(plan.target_label, "免费开动")
+        self.assertNotIn("本时段已吃过", report.to_detailed_markdown())
