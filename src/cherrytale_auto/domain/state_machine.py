@@ -20,6 +20,7 @@ from .navigation import find_box, navigate_back_to_lobby
 from .safety import DiamondSafetyGuard, normalize_text
 
 _BLANK_FRAMES_BEFORE_WAKE = 6
+_SWEEP_REWIND_MAX_STEPS = 24
 
 
 def _is_blank_frame(obs: FrameObservation) -> bool:
@@ -411,6 +412,26 @@ class CrusadeStateMachine:
             if normalize_text(box.text) in ("胜利", "战斗胜利"):
                 return box.text, next_btn
         return None, None
+
+    def _chapter_column_drag(self, vp: Rect, reason: str) -> ActionPlan:
+        """Scroll the `< 讨伐` chapter column so the chapters above come into view."""
+        return ActionPlan(
+            kind=ActionKind.DRAG,
+            state=ScreenState.CRUSADE_MAP,
+            reason=reason,
+            target_px=vp.to_px(0.055, 0.40),
+            drag_to_px=vp.to_px(0.055, 0.80),
+            target_label="左侧章节栏",
+            wait_sec=self._rules.timings.post_click_delay_sec,
+        )
+
+    def _sweep_rewind_gave_up(self, code: str) -> ActionPlan:
+        return ActionPlan(
+            kind=ActionKind.STOP,
+            state=ScreenState.CRUSADE_MAP,
+            reason=f"从头查漏补星：翻了 {_SWEEP_REWIND_MAX_STEPS} 次章节栏仍回不到 1-1（停在 {code}），安全停机",
+            stop_reason=StopReason.STUCK_TIMEOUT,
+        )
 
     def _is_battle_defeat_screen(self, observation: FrameObservation, joined: str) -> str | None:
         """Detect `BattleFail_Main` (explicit defeat phrase or STATS/Redo/EXIT without victory text)."""
@@ -1430,36 +1451,18 @@ class CrusadeStateMachine:
                             target_label="向上回退章节",
                             wait_sec=self._rules.timings.post_click_delay_sec,
                         )
-                    click_up_arrow = (self._sweep_rewind_steps % 2 == 1)
-                    ny = 0.244 if click_up_arrow else 0.297
-                    lbl = "上滚章节栏(^)" if click_up_arrow else "回到第1章"
-                    return ActionPlan(
-                        kind=ActionKind.CLICK,
-                        state=ScreenState.CRUSADE_MAP,
-                        reason=f"从头查漏补星：向上翻动左侧章节栏定位第 1 章（当前 {map_area.code}）",
-                        target_px=(
-                            vp.left + int(round(0.025 * vp.width)),
-                            vp.top + int(round(ny * vp.height)),
-                        ),
-                        target_label=lbl,
-                        wait_sec=self._rules.timings.post_click_delay_sec,
+                    # The chapters above the selected one are scrolled out of the column (live
+                    # 2026-12-12: at 2-6 the selected tab sat half-hidden at the top; taps on the
+                    # `^` spot and on the tab did nothing, 138 times). Drag the column down.
+                    if self._sweep_rewind_steps > _SWEEP_REWIND_MAX_STEPS:
+                        return self._sweep_rewind_gave_up(map_area.code)
+                    return self._chapter_column_drag(
+                        vp, f"从头查漏补星：左侧章节栏往下拖，露出上面的章节（当前 {map_area.code}）"
                     )
             else:
                 self._sweep_rewind_steps += 1
                 if self._sweep_rewind_steps <= 4:
-                    click_up_arrow = (self._sweep_rewind_steps % 2 == 1)
-                    ny = 0.244 if click_up_arrow else 0.297
-                    return ActionPlan(
-                        kind=ActionKind.CLICK,
-                        state=ScreenState.CRUSADE_MAP,
-                        reason="从头查漏补星：向上翻动左侧章节栏回到第 1 章",
-                        target_px=(
-                            vp.left + int(round(0.025 * vp.width)),
-                            vp.top + int(round(ny * vp.height)),
-                        ),
-                        target_label="上滚章节栏(^)" if click_up_arrow else "回到第1章",
-                        wait_sec=self._rules.timings.post_click_delay_sec,
-                    )
+                    return self._chapter_column_drag(vp, "从头查漏补星：左侧章节栏往下拖，回到第 1 章")
                 self._sweep_rewind_done = True
                 self._area_tab_cursor = 1
                 return ActionPlan(

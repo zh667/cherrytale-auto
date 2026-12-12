@@ -1271,3 +1271,36 @@ class VictoryPopupCountTest(unittest.TestCase):
         sm.decide(obs([box("自动战斗中无法操作", 480, 560)], ts=10.0, h="b"))
         sm.decide(obs(win, ts=30.0, h="v3"))
         self.assertEqual(sm.stats.stages_cleared, 2)
+
+
+def _map_at(code: str, title: str, sel_ny: float | None, ts: float) -> FrameObservation:
+    boxes = [
+        _cbox("讨伐", 0.051, 0.034, 50), _cbox("每日限量", 0.888, 0.197), _cbox("通关奖励", 0.959, 0.197),
+        _cbox("第一部↓", 0.037, 0.212, 60), _cbox(code, 0.235, 0.719, 40), _cbox(title, 0.346, 0.753),
+        _cbox("最新进度", 0.413, 0.848),
+    ]
+    return FrameObservation.from_boxes(
+        timestamp=ts, image_width=1136, image_height=640, ocr_boxes=boxes, frame_hash=f"{code}{ts}",
+        selected_chapter_norm_y=sel_ny,
+    )
+
+
+class SweepRewindDragTest(unittest.TestCase):
+    """Live 2026-12-12: 从头查漏补星 at 2-6 with chapter 1 scrolled out of the column tapped the
+    `^` spot and the half-hidden selected tab 138 times. Dragging the column reveals chapter 1."""
+
+    def test_hidden_chapter_one_is_scrolled_into_view_then_clicked(self) -> None:
+        sm = CrusadeStateMachine(load_crusade_rules(), RunConfig(sweep_from_start=True))
+        plan = sm.decide(_map_at("2-6", "隐藏之力", None, 1.0))
+        self.assertEqual(plan.kind, ActionKind.DRAG)
+        self.assertGreater(plan.drag_to_px[1], plan.target_px[1])  # downwards
+        # Column dragged: chapter 2 (selected) at 0.412, chapter 1 at 0.318 (live crop).
+        plan = sm.decide(_map_at("2-6", "隐藏之力", 0.412, 3.0))
+        self.assertEqual(plan.kind, ActionKind.CLICK)
+        self.assertAlmostEqual(plan.target_px[1] / 640, 0.317, delta=0.01)
+
+    def test_gives_up_instead_of_looping(self) -> None:
+        sm = CrusadeStateMachine(load_crusade_rules(), RunConfig(sweep_from_start=True))
+        plans = [sm.decide(_map_at("2-6", "隐藏之力", None, float(i))) for i in range(1, 40)]
+        self.assertEqual(plans[-1].kind, ActionKind.STOP)
+        self.assertLessEqual(sum(p.kind == ActionKind.DRAG for p in plans), 30)
