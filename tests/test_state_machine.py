@@ -1438,3 +1438,47 @@ class BattlePauseAndStartRetryTest(unittest.TestCase):
         self.assertEqual(p.kind, ActionKind.WAIT)
         p = sm.decide(obs([sort_, start], ts=15.0, h="s3"))
         self.assertEqual(p.target_label, "战斗开始")
+
+
+class SweepResultAndNextAreaTest(unittest.TestCase):
+    """Live 2026-12-12 4-4-6: 「章节完成」 was pressed before the result's star rows appeared (the stage
+    stayed 2/3 unnoticed), then the map ribbon read 「无实的叛徒」 and 4-4 was walked again."""
+
+    STARS_2 = (
+        StarConditionItem("关卡通关", True, Rect(660, 150, 760, 170)),
+        StarConditionItem("全员存活", False, Rect(660, 195, 760, 215)),
+        StarConditionItem("在60秒内通关", True, Rect(660, 240, 760, 260)),
+    )
+    WIN = [box("获得经验", 80, 195), box("章节完成", 950, 565, 130, 42)]
+
+    def _fight_446(self) -> CrusadeStateMachine:
+        sm = CrusadeStateMachine(load_crusade_rules(), RunConfig(sweep_from_start=True,
+                                                                 incomplete_three_star_action="skip_next"))
+        sm._sweep_rewind_done = True
+        sm.decide(obs([box("关卡", 30, 12, 66, 26), box("战斗准备", 965, 502, 92, 32),
+                       box("4-4狂赌盛宴关卡6", 700, 110, 200, 30)], ts=1.0, h="d", stars=self.STARS_2))
+        sm.decide(obs([box("自动战斗中无法操作", 480, 560)], ts=20.0, h="b"))
+        return sm
+
+    def test_result_waits_for_star_rows_then_notes_the_missing_star(self) -> None:
+        sm = self._fight_446()
+        p = sm.decide(obs(self.WIN, ts=100.0, h="v0"))
+        self.assertEqual(p.kind, ActionKind.WAIT)
+        sm.decide(obs(self.WIN, ts=100.9, h="v1", stars=self.STARS_2))  # star-animation recheck
+        p = sm.decide(obs(self.WIN, ts=101.8, h="v2", stars=self.STARS_2))
+        self.assertEqual(p.target_label, "章节完成")
+        self.assertIn("未达成：全员存活", p.reason)
+
+    def test_result_without_star_rows_is_reported_as_unconfirmed(self) -> None:
+        sm = self._fight_446()
+        labels = [sm.decide(obs(self.WIN, ts=100.0 + i, h=f"v{i}")).target_label for i in range(5)]
+        self.assertIn("章节完成", labels)
+        self.assertIn("星数未确认", sm.stats.report.to_detailed_markdown())
+
+    def test_misread_ribbon_after_section_complete_moves_to_next_sub_chapter(self) -> None:
+        sm = self._fight_446()
+        for i in range(3):
+            p = sm.decide(obs(self.WIN, ts=100.0 + i, h=f"v{i}", stars=self.STARS_2))
+        self.assertEqual(p.target_label, "章节完成")
+        p = sm.decide(_map_at("", "无实的叛徒", 0.5, 110.0))
+        self.assertEqual(p.target_label, "小章(5)", p.reason)

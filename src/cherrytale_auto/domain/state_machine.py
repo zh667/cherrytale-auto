@@ -47,6 +47,7 @@ _FIELD_POWER_RE = re.compile(r"战力(\d{3,})")
 _FIELD_ROI = (0.05, 0.12, 0.66, 0.70)
 _SWAP_MAX_ATTEMPTS = 3
 _START_RETRY_AFTER_SEC = 4.0
+_VICTORY_STAR_WAITS = 3
 _STAGE_DIGIT_RE = re.compile(r"^[1-9]$")
 _DROP_LIMIT_RE = re.compile(r"^\d+/\d+$")
 
@@ -128,6 +129,8 @@ class CrusadeStateMachine:
         self._blank_wake_taps: int = 0
         self._victory_counted_for_screen: bool = False
         self._victory_star_rechecked: bool = False
+        self._victory_star_waits: int = 0
+        self._just_finished_area: CrusadeAreaInfo | None = None
         self._defeat_counted_for_screen: bool = False
 
         # Part & Crusade map navigation state
@@ -1526,6 +1529,12 @@ class CrusadeStateMachine:
         stage_x = vp.left + int(round(0.85 * vp.width))
         current_part = self._detect_current_part_on_map(observation)
         map_area = self._detect_crusade_map_area(observation, current_part)
+        if self._just_finished_area is not None:
+            # Right after 「章节完成」 the map keeps the finished sub-chapter selected; when its ribbon
+            # is misread (live: 「无实的叛徒」), assume that one instead of walking it again from stage 1.
+            if map_area is None:
+                map_area = self._just_finished_area
+            self._just_finished_area = None
 
         # -1. `从头查漏补星` (`sweep_from_start`): rewind left chapter column + sub-chapter circle to `1-1` first!
         if self._config.sweep_from_start and not self._sweep_rewind_done:
@@ -2122,6 +2131,7 @@ class CrusadeStateMachine:
         if plan.state not in (ScreenState.BATTLE_VICTORY, ScreenState.REWARD_OR_CONTINUE, ScreenState.UNKNOWN):
             self._victory_counted_for_screen = False
             self._victory_star_rechecked = False
+            self._victory_star_waits = 0
         if plan.state != ScreenState.BATTLE_DEFEAT:
             self._defeat_counted_for_screen = False
         return plan
@@ -2381,6 +2391,33 @@ class CrusadeStateMachine:
             v_stars = observation.star_conditions
             v_earned = sum(1 for c in v_stars if c.achieved)
             incomplete_note = ""
+            # Only the sweep skips a stage for the rest of the run once fought, so only there can a missed
+            # star go unnoticed; elsewhere the detail page is read again on the next visit.
+            if self._config.sweep_from_start and len(v_stars) != 3:
+                # The condition rows fade in after the result frame first shows; live 2026-12-12 4-4-6
+                # was left at 2/3 because 「章节完成」 was pressed before they appeared.
+                if self._victory_star_waits < _VICTORY_STAR_WAITS:
+                    self._victory_star_waits += 1
+                    return self._finalize(
+                        observation,
+                        ActionPlan(
+                            kind=ActionKind.WAIT,
+                            state=ScreenState.BATTLE_VICTORY,
+                            reason=(
+                                f"结算页还没读到三条星级条件（第 {self._victory_star_waits} 次），"
+                                "等待面板显示完再核对星数"
+                            ),
+                            wait_sec=0.8,
+                        ),
+                    )
+                if self._victory_star_waits == _VICTORY_STAR_WAITS:
+                    self._victory_star_waits += 1
+                    self.stats.report.record_task(
+                        "crusade",
+                        status="partial",
+                        skip_reason=f"{self._active_stage_title or '当前关'}：结算页没读到星级条件，星数未确认",
+                    )
+                incomplete_note = "（结算页没读到星级条件，星数未确认）"
             if (
                 (self._config.clear_strategy == "three_star" or self._config.sweep_from_start)
                 and len(v_stars) == 3
@@ -2457,6 +2494,9 @@ class CrusadeStateMachine:
                 is_sec_complete = "章节完成" in normalize_text(label)
                 if is_sec_complete and self._locked_chapter_backtracks > 0:
                     self._advance_to_next_area = True
+                if is_sec_complete and self._active_stage_area is not None:
+                    self._completed_areas.add(self._area_key(self._active_stage_area))
+                    self._just_finished_area = self._active_stage_area
                 reason_msg = (
                     f"战斗胜利{incomplete_note}，当前小章节已通关（累计通关 {self.stats.stages_cleared} 关），点击 '{label}' 返回选关推进下一小章"
                     if is_sec_complete
