@@ -130,6 +130,7 @@ class TestRunnerIntegration(unittest.TestCase):
         win, stats = run("chrome", ["fallback"])
         self.assertEqual(stats.stop_reason, StopReason.VIEWPORT_INCOMPLETE)
         self.assertEqual(win.clicks, [])
+        self.assertEqual(stats.ticks, 6)  # the log numbers these frames (live run showed 第 0 轮 six times)
         self.assertEqual(runner_mod.VIEWPORT_INCOMPLETE_FRAMES, 6)
 
         # a canvas that comes back in time resets the count, and then the game is played

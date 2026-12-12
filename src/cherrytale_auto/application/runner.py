@@ -176,6 +176,7 @@ class CrusadeRunner:
             self._incomplete_frames = 0
             return None
         self._incomplete_frames += 1
+        self.stats.ticks += 1  # a frame looked at, as the state machine counts its own
         if self._incomplete_frames >= VIEWPORT_INCOMPLETE_FRAMES:
             self.stats.stop_reason = StopReason.VIEWPORT_INCOMPLETE
             return ActionPlan(
