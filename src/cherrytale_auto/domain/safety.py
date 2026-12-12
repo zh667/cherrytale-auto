@@ -278,6 +278,11 @@ class DiamondSafetyGuard:
             )
 
         spend_hits = self._find_screen_matches(observation, self._spend_terms)
+        if spend_hits and set(spend_hits) <= {"购买礼包"} and self._looks_like_battle_fail_page(observation):
+            # The defeat screen lists shortcuts 培养英雄 / 召唤更多英雄 / 购买礼包 / 市集, each with a
+            # 「Go」 (live 2026-12-12: crusade stopped there as if a purchase was open). Those links
+            # stay forbidden to click (verify_click); only the screen itself is not a spend modal.
+            spend_hits = ()
         if spend_hits:
             return ScreenSafetyFinding(
                 blocking_state=ScreenState.SPEND_MODAL_BLOCKED,
@@ -295,6 +300,15 @@ class DiamondSafetyGuard:
                 )
 
         return ScreenSafetyFinding(blocking_state=None, reason="ok")
+
+    @staticmethod
+    def _looks_like_battle_fail_page(observation: FrameObservation) -> bool:
+        texts = [normalize_text(b.text) for b in observation.ocr_boxes]
+        joined = "".join(texts)
+        shortcuts = sum(k in joined for k in ("培养英雄", "召唤更多英雄", "市集"))
+        gos = sum(t == "go" for t in texts)
+        title = "failed" in joined or "战斗失败" in joined
+        return shortcuts >= 2 and gos >= 2 and (title or shortcuts == 3)
 
     def _norm_distance(
         self, observation: FrameObservation, px: tuple[int, int], box: OcrBox
@@ -319,6 +333,11 @@ class DiamondSafetyGuard:
         tx, ty = plan.target_px
         tx_norm = (tx - vp.left) / max(vp.width, 1)
         ty_norm = (ty - vp.top) / max(vp.height, 1)
+
+        # Defeat page: the shortcut list (培养英雄 / 召唤更多英雄 / 购买礼包 / 市集 + 「Go」) leads to
+        # shops; nothing in it may be clicked. Its bottom-right icons (统计 / 重新挑战 / 离开) stay.
+        if 0.45 <= tx_norm and 0.22 <= ty_norm <= 0.80 and self._looks_like_battle_fail_page(observation):
+            return GuardVerdict(allowed=False, reason="战败页右侧是去培养/召唤/买礼包/市集的快捷链接，拒绝点击")
         cx1, cy1, cx2, cy2 = self._TOP_CURRENCY_BAR_ROI
         if cx1 <= tx_norm <= cx2 and cy1 <= ty_norm <= cy2:
             return GuardVerdict(

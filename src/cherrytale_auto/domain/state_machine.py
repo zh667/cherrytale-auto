@@ -19,6 +19,17 @@ from .models import (
 from .navigation import find_box, navigate_back_to_lobby
 from .safety import DiamondSafetyGuard, normalize_text
 
+_BLANK_FRAMES_BEFORE_WAKE = 6
+
+
+def _is_blank_frame(obs: FrameObservation) -> bool:
+    """No readable UI text: single glyphs from the artwork and the scrolling server ticker
+    (top band, e.g. 「…将SSR织女的契约调教完成了」) do not count."""
+    return not any(
+        len(normalize_text(b.text)) >= 2 and not (b.norm_y <= 0.13 and 0.25 <= b.norm_x <= 0.80)
+        for b in obs.ocr_boxes
+    )
+
 # Pages of other systems: crusade only leaves them (back arrow / home), never acts on them.
 _OTHER_PAGE_TITLES = (
     "公会", "公会挖矿", "公会大厅", "公会签到", "竞技", "竞技场", "天命对决", "失控炼成阵", "市集",
@@ -107,6 +118,8 @@ class CrusadeStateMachine:
         self._last_click_sig: tuple[ScreenState, str, str] | None = None
         self._last_click_ts: float = -999.0
         self._tap_anywhere_cursor: int = 0
+        self._blank_frames: int = 0
+        self._blank_wake_taps: int = 0
         self._victory_counted_for_screen: bool = False
         self._victory_star_rechecked: bool = False
         self._defeat_counted_for_screen: bool = False
@@ -1978,7 +1991,9 @@ class CrusadeStateMachine:
         self.stats.last_state = plan.state
         if plan.kind == ActionKind.STOP:
             self.stats.stop_reason = plan.stop_reason
-        if plan.state != ScreenState.BATTLE_VICTORY:
+        # A reward popup over the result screen (or a loading frame) is still the same victory: live
+        # 2026-12-12 the 「下一关」 tap hit a 「请点击任一处」 layer, and 5-1-5 was counted twice.
+        if plan.state not in (ScreenState.BATTLE_VICTORY, ScreenState.REWARD_OR_CONTINUE, ScreenState.UNKNOWN):
             self._victory_counted_for_screen = False
             self._victory_star_rechecked = False
         if plan.state != ScreenState.BATTLE_DEFEAT:
@@ -1988,6 +2003,11 @@ class CrusadeStateMachine:
     def decide(self, observation: FrameObservation) -> ActionPlan:
         """Evaluate current observation and return next action."""
         self.stats.ticks += 1
+        if _is_blank_frame(observation):
+            self._blank_frames += 1
+        else:
+            self._blank_frames = 0
+            self._blank_wake_taps = 0
 
         if self._config.max_ticks > 0 and self.stats.ticks > self._config.max_ticks:
             return self._finalize(
@@ -2733,6 +2753,25 @@ class CrusadeStateMachine:
             return self._finalize(
                 observation,
                 navigate_back_to_lobby(observation, self._guard, purpose_zh=f"从「{title.text}」回大厅去推主线"),
+            )
+
+        # --- Priority 16: the lobby hid its whole UI after sitting idle (only the background CG
+        # and the server ticker are left; live 2026-12-12 16:14: crusade waited 45 s and stopped
+        # stuck). Any tap brings the UI back. Only after several text-free frames, so a loading
+        # screen gets its time first, and at most 3 taps per blank stretch.
+        if self._blank_frames >= _BLANK_FRAMES_BEFORE_WAKE and self._blank_wake_taps < 3:
+            self._blank_wake_taps += 1
+            self._blank_frames = 0
+            return self._finalize(
+                observation,
+                ActionPlan(
+                    kind=ActionKind.CLICK,
+                    state=ScreenState.LOBBY_NAV,
+                    reason="画面上一个按钮都没有（大厅放久了会隐藏界面），点一下画面中间把界面叫回来",
+                    target_px=observation.viewport.to_px(0.5, 0.5),
+                    target_label="唤醒界面",
+                    wait_sec=1.5,
+                ),
             )
 
         # --- Fallback: Unknown / Loading + Stuck Guard (handled in _finalize) ---

@@ -1173,3 +1173,101 @@ class CrusadeLeavesOtherPagesTest(unittest.TestCase):
         sm = CrusadeStateMachine(load_crusade_rules(), RunConfig())
         plan = sm.decide(obs([box("载入中", 500, 300)], ts=1.0, h="u1"))
         self.assertEqual(plan.kind, ActionKind.WAIT)
+
+
+class CrusadeWakesIdleLobbyTest(unittest.TestCase):
+    """Live 2026-12-12 16:14: the lobby had hidden its UI after sitting idle (only the CG and the
+    server ticker); crusade waited 45 s and stopped stuck. One tap at the centre brought it back."""
+
+    def _blank(self, i: int):
+        # Ticker band text and a stray glyph from the artwork: still a blank screen.
+        return obs([box("2018ww将SSR织女的契约调教完成了", 420, 40, 300, 30), box("十", 300, 400, 20, 20)],
+                   ts=float(i), h=f"b{i}")
+
+    def test_blank_screen_is_tapped_after_a_few_frames(self) -> None:
+        sm = CrusadeStateMachine(load_crusade_rules(), RunConfig())
+        plans = [sm.decide(self._blank(i)) for i in range(1, 7)]
+        self.assertTrue(all(p.kind == ActionKind.WAIT for p in plans[:5]))  # loading gets its time
+        tap = plans[5]
+        self.assertEqual(tap.kind, ActionKind.CLICK)
+        self.assertEqual(tap.target_label, "唤醒界面")
+        self.assertEqual(tap.target_px, (568, 320))
+        # The UI is back: normal navigation.
+        plan = sm.decide(obs([box("冒险", 1040, 600, 60, 40)], ts=8.0, h="lobby"))
+        self.assertEqual(plan.target_label, "冒险")
+
+    def test_at_most_three_taps_per_blank_stretch(self) -> None:
+        sm = CrusadeStateMachine(load_crusade_rules(), RunConfig())
+        taps = sum(sm.decide(self._blank(i)).kind == ActionKind.CLICK for i in range(1, 40))
+        self.assertEqual(taps, 3)
+
+    def test_loading_text_is_not_blank(self) -> None:
+        sm = CrusadeStateMachine(load_crusade_rules(), RunConfig())
+        plans = [sm.decide(obs([box("载入中", 500, 300)], ts=float(i), h=f"l{i}")) for i in range(1, 10)]
+        self.assertTrue(all(p.kind == ActionKind.WAIT for p in plans))
+
+
+def _cbox(text: str, nx: float, ny: float, w: int = 80, h: int = 26) -> OcrBox:
+    return box(text, int(nx * 1136 - w / 2), int(ny * 640 - h / 2), w, h)
+
+
+# Live 2026-12-12 16:21, 5-1海边夜色关卡6 lost (1136x640 canvas).
+BATTLE_FAILED = [
+    _cbox("Battle Failed", 0.499, 0.087, 200, 40),
+    _cbox("培养英雄", 0.673, 0.344), _cbox("Go", 0.884, 0.344, 40),
+    _cbox("召唤更多英雄", 0.689, 0.460, 110), _cbox("Go", 0.884, 0.460, 40),
+    _cbox("购买礼包", 0.673, 0.577), _cbox("Go", 0.884, 0.577, 40),
+    _cbox("市集", 0.658, 0.693, 40), _cbox("Go", 0.884, 0.693, 40),
+    _cbox("辛苦啰！提升英雄星级、等级、", 0.42, 0.72, 200),
+]
+
+
+class CrusadeDefeatShortcutsTest(unittest.TestCase):
+    """The defeat page's 「购买礼包 Go」 shortcut is not a purchase dialog."""
+
+    def test_defeat_is_retried_then_stops_on_the_limit(self) -> None:
+        sm = CrusadeStateMachine(load_crusade_rules(), RunConfig(clear_strategy="push_only"))
+        frame = obs(BATTLE_FAILED, ts=1.0, h="f1")
+        plan = sm.decide(frame)
+        self.assertEqual(plan.state, ScreenState.BATTLE_DEFEAT)
+        self.assertEqual(plan.kind, ActionKind.CLICK)
+        self.assertNotIn(plan.target_label, ("Go", "购买礼包"))
+        self.assertTrue(sm._guard.verify_click(frame, plan).allowed)
+        sm.decide(obs([box("Auto", 40, 600, 60, 30)], ts=5.0, h="battle"))
+        plan = sm.decide(obs(BATTLE_FAILED, ts=9.0, h="f2"))
+        self.assertEqual(plan.kind, ActionKind.STOP)
+        self.assertEqual(plan.stop_reason, StopReason.DEFEAT_LIMIT)
+
+    def test_shortcut_links_stay_unclickable(self) -> None:
+        from cherrytale_auto.domain import ActionPlan
+        sm = CrusadeStateMachine(load_crusade_rules(), RunConfig())
+        frame = obs(BATTLE_FAILED, ts=1.0, h="f1")
+        go = frame.viewport.to_px(0.884, 0.577)
+        plan = ActionPlan(kind=ActionKind.CLICK, state=ScreenState.BATTLE_DEFEAT, reason="t",
+                          target_px=go, target_label="Go")
+        self.assertFalse(sm._guard.verify_click(frame, plan).allowed)
+
+    def test_a_real_gift_purchase_still_stops(self) -> None:
+        sm = CrusadeStateMachine(load_crusade_rules(), RunConfig())
+        plan = sm.decide(obs([_cbox("购买礼包", 0.5, 0.7), _cbox("关闭", 0.3, 0.7)], ts=1.0, h="p"))
+        self.assertEqual(plan.stop_reason, StopReason.DIAMOND_GUARD)
+
+
+class VictoryPopupCountTest(unittest.TestCase):
+    """Live 2026-12-12: the 「下一关」 tap landed on a 「请点击任一处」 reward layer; after closing it
+    the same 5-1-5 result screen was counted as a second clear."""
+
+    def test_reward_layer_over_the_result_does_not_count_again(self) -> None:
+        sm = CrusadeStateMachine(load_crusade_rules(), RunConfig())
+        win = [box("胜利", 500, 120), box("下一关", 850, 540)]
+        sm.decide(obs(win, ts=1.0, h="v1"))
+        self.assertEqual(sm.stats.stages_cleared, 1)
+        sm.decide(obs([box("Ongratulaticns", 450, 120, 240), box("x50", 540, 300), box("请点击任一处", 500, 520)],
+                      ts=2.5, h="pop"))
+        sm.decide(obs([], ts=3.5, h="blank"))
+        sm.decide(obs(win, ts=4.5, h="v2"))
+        self.assertEqual(sm.stats.stages_cleared, 1)
+        # A real next battle still counts.
+        sm.decide(obs([box("自动战斗中无法操作", 480, 560)], ts=10.0, h="b"))
+        sm.decide(obs(win, ts=30.0, h="v3"))
+        self.assertEqual(sm.stats.stages_cleared, 2)
