@@ -157,6 +157,10 @@ class DiamondSafetyGuard:
     _CONFIRM_LABELS = frozenset({"确认", "确定", "ok", "yes"})
     # Proximity radius when the click sits on its own matched label (see verify_click step 5).
     _OWN_LABEL_RADIUS_NORM = 0.035
+    _GIFT_PAGE_OK = frozenset(
+        normalize_text(t)
+        for t in ("免费", "领取", "返回", "返回主页", "点击空白处收起奖励", "关闭", "×", "x", "确定", "确认")
+    )
     # Top-center currency & stamina "+" bar in Global_NoneStackUI_All (1136x640 canvas)
     _TOP_CURRENCY_BAR_ROI = (0.26, 0.0, 0.80, 0.10)
     # Benign passive reward phrases that contain "钻石" without representing a spend action
@@ -391,9 +395,42 @@ class DiamondSafetyGuard:
             )
         )
 
+        # A left-column tab of the 特惠礼包 page (e.g. 「钻石」, which holds 每日免费钻石) only switches
+        # the view; the cards' price / 购买 buttons are on the right and stay checked.
+        on_gift_page = any(
+            normalize_text(b.text) == "特惠礼包" and b.norm_x <= 0.22 and b.norm_y <= 0.09
+            for b in observation.ocr_boxes
+        )
+        # Scrolling that tab list (the runner checks both drag ends as clicks) is no tap at all.
+        list_drag = plan.drag_to_px is not None and (plan.drag_to_px[0] - vp.left) / max(vp.width, 1) <= 0.20
+        gift_tab = (
+            on_gift_page
+            and tx_norm <= 0.20
+            and ty_norm >= 0.09
+            and (
+                list_drag
+                or (
+                    plan.matched_box is not None
+                    and self._norm_distance(observation, (tx, ty), plan.matched_box) <= 0.02
+                )
+            )
+        )
+
+        # On the 特惠礼包 page a price button shows only a number (`11800`, `700`): there the right-hand
+        # area takes only free claims, the free-gift tabs and leaving/closing.
+        top_tab_strip = 0.08 <= ty_norm <= 0.16  # tabs only switch the view (one may read just 「4週」)
+        if on_gift_page and tx_norm > 0.22 and not (
+            target_norm in self._GIFT_PAGE_OK or "免费礼" in target_norm or top_tab_strip
+        ):
+            return GuardVerdict(
+                allowed=False,
+                reason=f"特惠礼包页只允许点「免费」「领取」、免费礼页签和返回/关闭，「{plan.target_label}」已拦截",
+                matched_terms=("特惠礼包",),
+            )
+
         # 3c. Check target label itself for forbidden keywords
         for raw, norm in self._forbidden_click:
-            if gift_entry:
+            if gift_entry or gift_tab:
                 break
             if norm and norm in target_norm:
                 # Permit explicit free welfare claim ("免费礼包" / "免费领取") when zero price digits exist
@@ -446,7 +483,9 @@ class DiamondSafetyGuard:
                 continue
             if gift_entry and box_norm == "特惠礼包":
                 continue
-            if "免费" in box_norm and ("免费礼包" in box_norm or "免费领取" in box_norm):
+            if gift_tab and box.norm_x <= 0.22:
+                continue
+            if "免费" in box_norm and any(k in box_norm for k in ("免费礼包", "免费领取", "免费钻石")):
                 continue
             inside = box.bbox.contains(tx, ty)
             near = self._norm_distance(observation, (tx, ty), box) <= radius

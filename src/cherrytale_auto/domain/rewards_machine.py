@@ -74,6 +74,13 @@ class _SubStep:
     gift_waits: int = 0
     gift_key: str = ""
     gift_menu_clicks: int = 0
+    # 循环优惠 → 钻石 → 「每日免费钻石」 (after the 免费礼包 walk).
+    gift_packs_done: bool = False
+    gift_up_drags: int = 0
+    diamond_tab_clicks: int = 0
+    diamond_drags: int = 0
+    diamond_waits: int = 0
+    diamond_clicked: bool = False
     gift_notes: list[str] = field(default_factory=list)
     team_placed: int = 0
     team_done: bool = False
@@ -109,6 +116,7 @@ _BACK_ARROW = (0.045, 0.056)
 _GIFT_KEY_RE = re.compile(r"[\[【]([^\]】]+)[\]】]")
 _GIFT_NEED_RE = re.compile(r"要(冒险团等级|vip等级|vip)\s*(\d+)", re.IGNORECASE)
 _GIFT_SUBTABS = ("等级免费礼包", "VIP免费礼包")
+_CLOCK_RE = re.compile(r"\d{1,2}:\d{2}:\d{2}")
 
 
 # 福利 tabs whose reward cells this bot knows how to locate (layouts measured live 2026-12-11).
@@ -244,7 +252,7 @@ class RewardsStateMachine:
                     _SubStep("ceremony", "征途指引任务奖励", ("任务",), max_ticks=20, tabs=("征途指引",))
                 )
             if acfg.claim_free_gift_pack:
-                steps.append(_SubStep("free_gift", "特惠礼包免费礼", ("特惠礼包",), max_ticks=40))
+                steps.append(_SubStep("free_gift", "特惠礼包免费礼/每日免费钻石", ("特惠礼包",), max_ticks=80))
             if acfg.claim_mail:
                 # Last: the steps above can trigger reward mails (achievements, guild), and the
                 # arena's daily ranking reward is mailed at 23:00 while the run may be going.
@@ -553,6 +561,8 @@ class RewardsStateMachine:
         """
         if find_box(obs, ("特惠礼包",), roi=(0.0, 0.0, 0.22, 0.09), exact=True) is None:
             return self._navigate_into_route(step, obs, state_enum)
+        if step.gift_packs_done:
+            return self._decide_daily_diamond(step, obs, state_enum)
         need = _GIFT_NEED_RE.search(joined)
         if step.pending is not None:
             if need is not None:
@@ -570,8 +580,20 @@ class RewardsStateMachine:
         subs = {k: find_box(obs, (k,), roi=(0.0, 0.10, 0.22, 0.95), exact=True) for k in _GIFT_SUBTABS}
         if subs[_GIFT_SUBTABS[0]] is None:
             tab = find_box(obs, ("免费礼包",), roi=(0.0, 0.10, 0.22, 0.95), exact=True)
+            if tab is None and step.gift_up_drags < 2:
+                step.gift_up_drags += 1
+                return ActionPlan(
+                    kind=ActionKind.DRAG,
+                    state=state_enum,
+                    reason="【特惠礼包免费礼】左侧页签往上翻，找「免费礼包」",
+                    target_px=obs.viewport.to_px(0.10, 0.25),
+                    drag_to_px=obs.viewport.to_px(0.10, 0.85),
+                    target_label="左侧页签列表",
+                    wait_sec=1.2,
+                )
             if tab is None or step.gift_menu_clicks >= 2:
-                return self._finish_free_gift(step)
+                step.gift_packs_done = True
+                return self._decide_daily_diamond(step, obs, state_enum)
             step.gift_menu_clicks += 1
             return self._click(step, tab, state_enum, "【特惠礼包免费礼】打开左侧「免费礼包」页签", wait_sec=1.2)
         if step.gift_sub < 0:
@@ -612,6 +634,55 @@ class RewardsStateMachine:
         if step.gift_sub == 0 and subs[_GIFT_SUBTABS[1]] is not None:
             step.gift_sub, step.gift_tab, step.gift_tab_open, step.gift_tab_clicks = 1, 1, True, 0
             return self._click(step, subs[_GIFT_SUBTABS[1]], state_enum, "【特惠礼包免费礼】切到「VIP免费礼包」", wait_sec=1.2)
+        step.gift_packs_done = True
+        return self._decide_daily_diamond(step, obs, state_enum)
+
+    def _decide_daily_diamond(self, step: _SubStep, obs: FrameObservation, state_enum: ScreenState) -> ActionPlan | None:
+        """特惠礼包 → 「钻石」 tab (below 循环优惠): the 「每日免费钻石」 card's 「领取」 (live 2026-12-12)."""
+        if step.diamond_clicked:
+            if step.pending is not None:  # no reward popup seen (it would have recorded the claim)
+                if step.diamond_waits < 2:
+                    step.diamond_waits += 1
+                    return ActionPlan(kind=ActionKind.WAIT, state=state_enum, reason="【每日免费钻石】等领取结果", wait_sec=0.6)
+                self._resolve_pending(step, obs)
+                if step.dead:
+                    step.dead.clear()
+                    step.gift_notes.append("「每日免费钻石」点了「领取」没有反应")
+            return self._finish_free_gift(step)
+        # The card: header 「每日免费钻石」 (y ~0.14) and, until claimed, the same words mid-card; its
+        # foot holds 「领取」 (y ~0.46) or, once claimed, the countdown to the next one (13:44:23).
+        cards = [b for b in obs.ocr_boxes if "每日免费钻石" in normalize_text(b.text) and b.norm_x >= 0.22]
+        if cards:
+            def _under(b: OcrBox) -> bool:
+                return any(abs(b.norm_x - c.norm_x) <= 0.08 and 0.02 <= b.norm_y - c.norm_y <= 0.36 for c in cards)
+
+            btn = next((b for b in obs.ocr_boxes if normalize_text(b.text) == "领取" and _under(b)), None)
+            if btn is None:
+                timer = next((b for b in obs.ocr_boxes if _CLOCK_RE.search(b.text) and _under(b)), None)
+                left = f"，{_CLOCK_RE.search(timer.text).group(0)} 后可再领" if timer is not None else ""
+                self._record(step, status="completed", action=f"每日免费钻石：今天已经领过{left}")
+                return self._finish_free_gift(step)
+            step.diamond_clicked = True
+            return self._click(
+                step, btn, state_enum, "【每日免费钻石】点「领取」（0 钻石，每日一次）",
+                confirm=("特惠礼包：已领取每日免费钻石", "每日免费钻石"), wait_sec=0.8,
+            )
+        tab = find_box(obs, ("钻石",), roi=(0.0, 0.09, 0.20, 0.98), exact=True)
+        if tab is not None and step.diamond_tab_clicks < 2:
+            step.diamond_tab_clicks += 1
+            return self._click(step, tab, state_enum, "【每日免费钻石】打开左侧「钻石」页签", wait_sec=1.5)
+        if step.diamond_drags < 3:
+            step.diamond_drags += 1
+            return ActionPlan(
+                kind=ActionKind.DRAG,
+                state=state_enum,
+                reason="【每日免费钻石】左侧页签往下翻，找「钻石」",
+                target_px=obs.viewport.to_px(0.10, 0.85),
+                drag_to_px=obs.viewport.to_px(0.10, 0.30),
+                target_label="左侧页签列表",
+                wait_sec=1.2,
+            )
+        step.gift_notes.append("没找到「钻石」页签里的「每日免费钻石」")
         return self._finish_free_gift(step)
 
     def _finish_free_gift(self, step: _SubStep) -> None:

@@ -305,7 +305,7 @@ class DailyTaskSettingsState(QObject):
                 ("日常 / 周常任务与成就", "一键收取每日活跃度、周常宝箱与成就进度奖励。", self.var_aw_missions),
                 ("信箱未读奖励邮件", "一键领取所有带附件奖励的系统与活动邮件。", self.var_aw_mail),
                 ("福利签到与登入活动", "福利页亮角标的页签：15 日签到、7 日登入、期间登入、成长应援/冒险里程免费档。", self.var_aw_welfare),
-                ("特惠礼包免费礼", "免费礼包每档点一次「免费」；等级/VIP 不够（如 Rank 30、VIP2）写进战报。", self.var_aw_free_pack),
+                ("特惠礼包每日免费钻石与免费礼", "领「钻石」页的每日免费钻石；免费礼包每档点一次，等级/VIP 不够写进战报。", self.var_aw_free_pack),
                 ("好友一键赠送与收取", "收送友情点与好友体力。", self.var_aw_friends),
                 ("公会宾果签到", "完成每日免费宾果格签到并领取连线奖励。", self.var_aw_guild_sign),
                 ("公会初级金币捐献", "每天只捐一次 5,000 金币初级捐献（顺带领贡献奖励宝箱），封锁 50/200 钻捐献。", self.var_aw_guild_gold),

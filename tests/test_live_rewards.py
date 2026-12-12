@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import unittest
+from dataclasses import replace
 
 from cherrytale_auto.domain import ActionKind, ActionPlan, DiamondSafetyGuard, ScreenState, load_crusade_rules
 from cherrytale_auto.domain.daily_models import (
@@ -1277,3 +1278,79 @@ class BanquetPageLoadTest(unittest.TestCase):
         plan = m.decide(loaded)
         self.assertEqual(plan.target_label, "免费开动")
         self.assertNotIn("本时段已吃过", report.to_detailed_markdown())
+
+
+# Live 2026-12-12: the 特惠礼包 left list scrolled down (免费礼包 out of view), and the 「钻石» tab.
+GIFT_LIST_LOW = _obs(
+    _box("特惠礼包", 0.084, 0.033), _box("42332+", 0.417, 0.031), _box("日常优惠礼包", 0.092, 0.105),
+    _box("每遇特别优惠", 0.327, 0.125), _box("周常优惠礼包", 0.092, 0.175), _box("资源", 0.070, 0.327),
+    _box("追忆召唤超值礼包", 0.444, 0.327), _box("元素关卡优惠礼", 0.105, 0.400), _box("超值优惠礼包", 0.098, 0.498),
+    _box("钻石", 0.070, 0.584), _box("x1200", 0.384, 0.611), _box("星幻神域", 0.085, 0.669),
+    _box("1420", 0.398, 0.787), _box("购买", 0.486, 0.786), _box("限购4/4", 0.441, 0.842), _box("章节礼包", 0.085, 0.928),
+)
+
+
+def _diamond_page(claimable: bool = True) -> FrameObservation:
+    return _obs(
+        _box("特惠礼包", 0.084, 0.033), _box("限时礼包", 0.085, 0.155), _box("每日免费钻石", 0.283, 0.142),
+        _box("初回优惠", 0.503, 0.142), _box("+10000", 0.663, 0.150), _box("循环优惠", 0.085, 0.241),
+        _box("资源", 0.070, 0.328), _box("元素关卡优惠礼", 0.105, 0.400),
+        _box("12500+10000", 0.605, 0.392), _box("7200+6000", 0.836, 0.391),
+        # Claimed (live): the mid-card words and 「领取」 give way to a countdown.
+        *((_box("每日免费钻石", 0.348, 0.394), _box("领取", 0.348, 0.458)) if claimable else (_box("013:44:23", 0.345, 0.453),)),
+        _box("11800", 0.597, 0.455), _box("7000", 0.830, 0.456), _box("超值优惠礼包", 0.098, 0.500),
+        _box("钻石", 0.070, 0.586), _box("星幻神域", 0.085, 0.670), _box("3480+3000", 0.371, 0.806),
+        _box("3550", 0.363, 0.870), _box("章节礼包", 0.085, 0.927),
+    )
+
+
+class DailyFreeDiamondTest(unittest.TestCase):
+    def _to_diamond_tab(self) -> RewardsStateMachine:
+        m, _ = _machine(claim_free_gift_pack=True)
+        m.decide(_obs(*LIVE_LOBBY))
+        plans = [m.decide(GIFT_LIST_LOW) for _ in range(3)]  # no 免费礼包 in view: scroll up twice
+        self.assertEqual([p.kind for p in plans[:2]], [ActionKind.DRAG] * 2)
+        for p in plans[:2]:  # as the runner checks a drag: both ends as clicks
+            for pt in (p.target_px, p.drag_to_px):
+                as_click = replace(p, kind=ActionKind.CLICK, target_px=pt)
+                self.assertTrue(m.guard.verify_click(GIFT_LIST_LOW, as_click).allowed)
+        plan = plans[2]  # still none: on to the diamond tab
+        self.assertEqual(plan.target_label, "钻石")
+        self.assertTrue(m.guard.verify_click(GIFT_LIST_LOW, plan).allowed)
+        return m
+
+    def test_daily_free_diamond_is_claimed(self) -> None:
+        m = self._to_diamond_tab()
+        page = _diamond_page()
+        plan = m.decide(page)
+        self.assertEqual(plan.target_label, "领取")
+        self.assertAlmostEqual(_norm(plan)[1], 0.458, delta=0.01)
+        self.assertTrue(m.guard.verify_click(page, plan).allowed)
+        m.decide(_obs(_box("恭喜获得", 0.5, 0.2), _box("请点击任一处", 0.5, 0.9)))
+        self.assertIsNone(m.decide(_diamond_page(claimable=False)))
+        self.assertIn("已领取每日免费钻石", m.report.to_detailed_markdown())
+
+    def test_already_claimed_today(self) -> None:
+        m = self._to_diamond_tab()
+        self.assertIsNone(m.decide(_diamond_page(claimable=False)))
+        self.assertIn("今天已经领过，13:44:23 后可再领", m.report.to_detailed_markdown())
+
+    def test_priced_cards_and_tab_off_the_page_stay_blocked(self) -> None:
+        m = self._to_diamond_tab()
+        page = _diamond_page()
+        price = find_box(page, ("11800",), exact=True)
+        buy = ActionPlan(kind=ActionKind.CLICK, state=ScreenState.DAILY_REWARDS, reason="x",
+                         target_px=price.bbox.center, target_label="11800", matched_box=price)
+        self.assertFalse(m.guard.verify_click(page, buy).allowed)
+        # A cut-off top tab reading only 「4遇」 switches the view: allowed.
+        cut = _obs(*_rank_tab("4遇年庆免费礼包[VIP4]").ocr_boxes, _box("4遇", 0.910, 0.125))
+        cut_box = find_box(cut, ("4遇",), exact=True)
+        tab_plan = ActionPlan(kind=ActionKind.CLICK, state=ScreenState.DAILY_REWARDS, reason="x",
+                              target_px=cut_box.bbox.center, target_label="4遇", matched_box=cut_box)
+        self.assertTrue(m.guard.verify_click(cut, tab_plan).allowed)
+        # A 「钻石」 label anywhere else (no 特惠礼包 title) is still a spend word.
+        other = _obs(_box("钻石", 0.070, 0.586), _box("商城", 0.08, 0.03))
+        tab = find_box(other, ("钻石",), exact=True)
+        plan = ActionPlan(kind=ActionKind.CLICK, state=ScreenState.DAILY_REWARDS, reason="x",
+                          target_px=tab.bbox.center, target_label="钻石", matched_box=tab)
+        self.assertFalse(m.guard.verify_click(other, plan).allowed)

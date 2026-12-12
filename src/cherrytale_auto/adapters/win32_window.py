@@ -142,15 +142,18 @@ def discover_game_windows(
         dedicated = is_chrome and (
             "gamechrome" in cmd_low or "disable-backgrounding-occluded-windows" in cmd_low
         )
-        has_game_title = any(
-            k in title_low or k in title for k in ("cherry", "樱境", "櫻境", "ero-labs", "erolabs")
-        )
+        # The platform name alone is not this game: EROLABS hosts others (live 2026-12-12 a 黑色基因
+        # tab in another dedicated Chrome tied on score and a test run clicked in it).
+        has_game_title = any(k in title_low or k in title for k in ("cherry", "樱境", "櫻境"))
+        on_platform = any(k in title_low for k in ("ero-labs", "erolabs"))
 
         score = 0
         if dedicated:
             score += 50
         if has_game_title:
             score += 40
+        elif on_platform:
+            score += 10
         if is_pc:
             score += 35 if window_target == "pc_client" else 20
         if is_chrome:
