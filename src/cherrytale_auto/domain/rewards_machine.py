@@ -64,6 +64,16 @@ class _SubStep:
     team_slot_clicks: int = 0
     team_tried: list[tuple[float, float]] = field(default_factory=list)
     team_pending: tuple[float, float] | None = None
+    # 特惠礼包 → 免费礼包: sub-tab (0 等级, 1 VIP), top tab index, gifts tried, outcomes.
+    gift_sub: int = -1
+    gift_tab: int = 0
+    gift_tab_open: bool = False
+    gift_tab_clicks: int = 0
+    gift_tried: list[str] = field(default_factory=list)
+    gift_waits: int = 0
+    gift_key: str = ""
+    gift_menu_clicks: int = 0
+    gift_notes: list[str] = field(default_factory=list)
     team_placed: int = 0
     team_done: bool = False
     contrib_opens: int = 0
@@ -93,6 +103,11 @@ _PROGRESS_RE = re.compile(r"^\s*(\d+)\s*/\s*(\d+)\s*$")
 _ZERO_FRIENDS_RE = re.compile(r"我的好友\s*[（(]\s*0\s*/")
 # Top-left back arrow on full-screen sub-pages.
 _BACK_ARROW = (0.045, 0.056)
+# 特惠礼包 → 免费礼包 (live 2026-12-12): 「4周年庆免费礼包[Rank 30]」 and its 「免费」 button; a
+# gift above the account's level only flashes 「需要冒险团等级30」 for ~1.5 s.
+_GIFT_KEY_RE = re.compile(r"[\[【]([^\]】]+)[\]】]")
+_GIFT_NEED_RE = re.compile(r"要(冒险团等级|vip等级|vip)\s*(\d+)", re.IGNORECASE)
+_GIFT_SUBTABS = ("等级免费礼包", "VIP免费礼包")
 
 
 # 福利 tabs whose reward cells this bot knows how to locate (layouts measured live 2026-12-11).
@@ -182,12 +197,6 @@ class RewardsStateMachine:
 
     def __post_init__(self) -> None:
         self._steps = self._build_steps()
-        if self.mode == "awards" and self.config.daily.awards.claim_free_gift_pack:
-            self.report.record_task(
-                self.mode,
-                status="skipped",
-                skip_reason="商城每日免费特惠礼：还没做自动领取，未点击（请手动领取）",
-            )
         if not self._steps:
             self._finished = True
             self.report.record_task(
@@ -233,6 +242,8 @@ class RewardsStateMachine:
                 steps.append(
                     _SubStep("ceremony", "征途指引任务奖励", ("任务",), max_ticks=20, tabs=("征途指引",))
                 )
+            if acfg.claim_free_gift_pack:
+                steps.append(_SubStep("free_gift", "特惠礼包免费礼", ("特惠礼包",), max_ticks=40))
             if acfg.claim_mail:
                 # Last: the steps above can trigger reward mails (achievements, guild), and the
                 # arena's daily ranking reward is mailed at 23:00 while the run may be going.
@@ -526,7 +537,88 @@ class RewardsStateMachine:
             return self._decide_friends(step, obs, joined, state_enum)
         if step.key == "guild":
             return self._decide_guild(step, obs, joined, state_enum)
+        if step.key == "free_gift":
+            return self._decide_free_gift(step, obs, joined, state_enum)
         return self._decide_generic_claim(step, obs, state_enum)
+
+    def _decide_free_gift(
+        self, step: _SubStep, obs: FrameObservation, joined: str, state_enum: ScreenState
+    ) -> ActionPlan | None:
+        """特惠礼包 → 免费礼包: press each gift's 「免费」 once; never anything with a price.
+
+        The top tab strip scrolls the selected gift to its left edge and only shows 「[VIP]」 /
+        「[Rank]」, so gifts are told apart by the content title: after each one the tab just right
+        of the selection is opened, moving one further right while that shows a gift already seen.
+        """
+        if find_box(obs, ("特惠礼包",), roi=(0.0, 0.0, 0.22, 0.09), exact=True) is None:
+            return self._navigate_into_route(step, obs, state_enum)
+        need = _GIFT_NEED_RE.search(joined)
+        if step.pending is not None:
+            if need is not None:
+                step.pending = None
+                what = "冒险团等级" if need.group(1) == "冒险团等级" else "VIP"
+                step.gift_notes.append(f"{step.gift_key}需要{what}{need.group(2)}")
+            elif step.gift_waits < 2:
+                step.gift_waits += 1
+                return ActionPlan(kind=ActionKind.WAIT, state=state_enum, reason="【特惠礼包免费礼】等领取结果", wait_sec=0.6)
+            else:
+                self._resolve_pending(step, obs)
+                if step.dead:
+                    step.dead.clear()
+                    step.gift_notes.append(f"{step.gift_key}点了「免费」没有反应（多半条件未达到）")
+        subs = {k: find_box(obs, (k,), roi=(0.0, 0.10, 0.22, 0.95), exact=True) for k in _GIFT_SUBTABS}
+        if subs[_GIFT_SUBTABS[0]] is None:
+            tab = find_box(obs, ("免费礼包",), roi=(0.0, 0.10, 0.22, 0.95), exact=True)
+            if tab is None or step.gift_menu_clicks >= 2:
+                return self._finish_free_gift(step)
+            step.gift_menu_clicks += 1
+            return self._click(step, tab, state_enum, "【特惠礼包免费礼】打开左侧「免费礼包」页签", wait_sec=1.2)
+        if step.gift_sub < 0:
+            step.gift_sub, step.gift_tab, step.gift_tab_open = 0, 1, True
+            return self._click(step, subs[_GIFT_SUBTABS[0]], state_enum, "【特惠礼包免费礼】切到「等级免费礼包」", wait_sec=1.2)
+        if step.gift_tab_open:
+            # A tab (or sub-tab) was just opened: look at the gift it shows.
+            step.gift_tab_open = False
+            title = find_box(obs, ("免费礼包",), roi=(0.25, 0.25, 0.75, 0.40))
+            m = _GIFT_KEY_RE.search(title.text) if title is not None else None
+            key = f"「{m.group(1).replace(' ', '') if m else title.text}」" if title is not None else ""
+            if not key or key in step.gift_tried:
+                step.gift_tab += 1
+            else:
+                step.gift_tried.append(key)
+                step.gift_tab = 1
+                free = find_box(obs, ("免费",), roi=(0.30, 0.72, 0.60, 0.84), exact=True)
+                if free is not None:  # no 「免费」: already claimed, or priced (never touched)
+                    step.gift_key, step.gift_waits = key, 0
+                    return self._click(
+                        step, free, state_enum, f"【特惠礼包免费礼】{key}点「免费」领取（0 钻石）",
+                        confirm=(f"特惠礼包免费礼：领取{key}", f"免费礼包{key}"), wait_sec=0.5,
+                    )
+        tops = sorted(
+            (
+                b for b in obs.ocr_boxes
+                if 0.11 <= b.norm_y <= 0.15 and b.norm_x >= 0.25 and len(normalize_text(b.text)) >= 2
+            ),
+            key=lambda b: b.norm_x,
+        )
+        step.gift_tab_clicks += 1
+        if step.gift_tab < len(tops) and step.gift_tab_clicks <= 16:
+            step.gift_tab_open = True
+            return self._click(
+                step, tops[step.gift_tab], state_enum,
+                f"【特惠礼包免费礼】打开下一档免费礼（第 {step.gift_tab + 1} 个可见页签）", wait_sec=1.2,
+            )
+        if step.gift_sub == 0 and subs[_GIFT_SUBTABS[1]] is not None:
+            step.gift_sub, step.gift_tab, step.gift_tab_open, step.gift_tab_clicks = 1, 1, True, 0
+            return self._click(step, subs[_GIFT_SUBTABS[1]], state_enum, "【特惠礼包免费礼】切到「VIP免费礼包」", wait_sec=1.2)
+        return self._finish_free_gift(step)
+
+    def _finish_free_gift(self, step: _SubStep) -> None:
+        if step.gift_notes:
+            self._record(step, status="skipped", skip_reason="特惠礼包免费礼：" + "；".join(step.gift_notes))
+        elif not step.reported:
+            self._record(step, status="completed", action="特惠礼包免费礼：没有可以免费领取的礼包")
+        return None
 
     def _decide_banquet(
         self, step: _SubStep, obs: FrameObservation, joined: str, state_enum: ScreenState

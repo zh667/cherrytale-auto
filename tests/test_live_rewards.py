@@ -12,7 +12,7 @@ from cherrytale_auto.domain.daily_models import (
     ExecutionReport,
 )
 from cherrytale_auto.domain.models import FrameObservation, OcrBox, Rect, RunConfig, StarConditionItem, StopReason
-from cherrytale_auto.domain.navigation import navigate_back_to_lobby
+from cherrytale_auto.domain.navigation import find_box, navigate_back_to_lobby
 from cherrytale_auto.domain.rewards_machine import RewardsStateMachine
 
 from test_review_fixes import _box, _obs
@@ -172,10 +172,6 @@ class HonestSkipTest(unittest.TestCase):
         self.assertIsNone(m.decide(_obs(*FRIENDS_EMPTY)))
         self.assertIn("0 位好友", report.to_detailed_markdown())
 
-    def test_free_gift_pack_is_reported_not_silently_dropped(self) -> None:
-        m, report = _machine(claim_free_gift_pack=True)
-        self.assertTrue(m.is_finished)
-        self.assertIn("免费特惠礼：还没做自动领取", report.to_detailed_markdown())
 
     def test_step_never_ends_silently(self) -> None:
         m, report = _machine(claim_ceremony_pass=True)
@@ -264,8 +260,10 @@ class NavigationAndGuardTest(unittest.TestCase):
         fuli = next(b for b in obs.ocr_boxes if b.text == "福利")
         self.assertFalse(self.guard.verify_click(obs, self._plan("福利", 0.880, 0.183, fuli)).allowed)
         self.assertFalse(self.guard.verify_click(obs, self._plan("福利", 0.910, 0.183)).allowed)
-        gift = next(b for b in obs.ocr_boxes if b.text == "特惠礼包")
-        self.assertFalse(self.guard.verify_click(obs, self._plan("特惠礼包", 0.849, 0.184, gift)).allowed)
+        summon = next(b for b in obs.ocr_boxes if b.text == "召唤")
+        self.assertFalse(self.guard.verify_click(obs, self._plan("召唤", summon.norm_x, summon.norm_y, summon)).allowed)
+        # 特惠礼包 is an allowed entry now (its 免费礼包 tab), but only on its own label.
+        self.assertFalse(self.guard.verify_click(obs, self._plan("特惠礼包", 0.880, 0.184)).allowed)
 
     def test_popup_is_closed_with_its_cross(self) -> None:
         plan = navigate_back_to_lobby(_obs(*MAIL_DONE), self.guard, purpose_zh="t", step_count=1)
@@ -1155,3 +1153,109 @@ class ResultScreenExitTest(unittest.TestCase):
         plan = navigate_back_to_lobby(obs, guard, purpose_zh="测试")
         self.assertEqual(plan.target_label, "离开结算")
         self.assertTrue(guard.verify_click(obs, plan).allowed)
+
+
+# Live 2026-12-12 (LV 28, VIP 1): 特惠礼包 opens on BIG CUP SALE; 免费礼包 → 等级免费礼包 has four
+# top tabs Rank 30/45/60/80, VIP免费礼包 one (VIP2). 「免费」 above the level only flashes a toast.
+def _gift_page(*content: OcrBox, sub_tabs: bool = True) -> FrameObservation:
+    left = [_box("特惠礼包", 0.084, 0.033), _box("BIGCUPSALE!", 0.104, 0.111), _box("活动通行证", 0.091, 0.198),
+            _box("活动优惠", 0.085, 0.284), _box("精选梦幻自选", 0.099, 0.370), _box("免费礼包", 0.084, 0.456),
+            _box("订阅/月卡", 0.087, 0.695), _box("新手优惠", 0.084, 0.780)]
+    if sub_tabs:
+        left += [_box("等级免费礼包", 0.092, 0.542), _box("VIP免费礼包", 0.092, 0.611)]
+    return _obs(_box("42332+", 0.418, 0.031), *left, *content)
+
+
+GIFT_BIGCUP = _gift_page(
+    _box("樱境梦幻特典", 0.327, 0.125), _box("HCUPSALE!", 0.444, 0.328), _box("700", 0.398, 0.787),
+    _box("购买", 0.485, 0.786), _box("限购1/1", 0.441, 0.842), sub_tabs=False,
+)
+
+
+def _rank_tab(title: str, button: str = "免费", strip: tuple[str, ...] = ()) -> FrameObservation:
+    strip = strip or ("遇年庆免费礼包[Rank]",) * 3 + ("遇年庆免费礼",)
+    tops = [_box(t, x, 0.125) for t, x in zip(strip, (0.327, 0.520, 0.714, 0.882))]
+    return _gift_page(*tops, _box(title, 0.445, 0.327), _box("樱境物语4调年庆的免费赠礼！", 0.360, 0.688),
+                      _box(button, 0.440, 0.787), _box("限购1/1", 0.441, 0.842))
+
+
+class _GiftStrip:
+    """The live strip: four slots, the selected gift scrolled to the left edge when possible."""
+
+    _SLOTS = (0.327, 0.520, 0.714, 0.882)
+
+    def __init__(self, keys: list[str]) -> None:
+        self.keys, self.sel = keys, 0
+
+    @property
+    def offset(self) -> int:
+        return min(self.sel, max(0, len(self.keys) - 4))
+
+    def click(self, x: float) -> None:
+        slot = min(range(4), key=lambda i: abs(self._SLOTS[i] - x))
+        self.sel = min(self.offset + slot, len(self.keys) - 1)
+
+    def frame(self) -> FrameObservation:
+        shown = tuple("4遇年庆免费礼包[" + ("VIP" if "VIP" in k else "Rank") + "]" for k in self.keys[self.offset:][:4])
+        return _rank_tab(f"4遇年庆免费礼包[{self.keys[self.sel]}]", strip=shown)
+
+
+class FreeGiftPackTest(unittest.TestCase):
+    def test_lobby_entry_is_allowed_but_buy_buttons_are_not(self) -> None:
+        m, _ = _machine(claim_free_gift_pack=True)
+        plan = m.decide(_obs(*LIVE_LOBBY))
+        self.assertEqual(plan.target_label, "特惠礼包")
+        self.assertTrue(m.guard.verify_click(_obs(*LIVE_LOBBY), plan).allowed)
+        buy = find_box(GIFT_BIGCUP, ("购买",), exact=True)
+        bad = ActionPlan(kind=ActionKind.CLICK, state=ScreenState.DAILY_REWARDS, reason="x",
+                         target_px=buy.bbox.center, target_label="购买", matched_box=buy)
+        self.assertFalse(m.guard.verify_click(GIFT_BIGCUP, bad).allowed)
+        # The page title 「特惠礼包」 itself is not an entry to click.
+        title = ActionPlan(kind=ActionKind.CLICK, state=ScreenState.DAILY_REWARDS, reason="x",
+                           target_px=_obs().viewport.to_px(0.084, 0.033), target_label="特惠礼包")
+        self.assertFalse(m.guard.verify_click(GIFT_BIGCUP, title).allowed)
+
+    def test_each_gift_pressed_once_and_level_toasts_reported(self) -> None:
+        m, report = _machine(claim_free_gift_pack=True)
+        strips = [_GiftStrip(["Rank30", "Rank45", "Rank60", "Rank80"]), _GiftStrip([f"VIP{n}" for n in range(2, 7)])]
+        sub, pressed, toast, screen = 0, [], None, GIFT_BIGCUP
+        m.decide(_obs(*LIVE_LOBBY))
+        for _ in range(120):
+            frame = toast or screen
+            toast = None
+            plan = m.decide(frame)
+            if plan is None:
+                break
+            if plan.kind == ActionKind.CLICK:
+                self.assertTrue(m.guard.verify_click(frame, plan).allowed, plan.target_label)
+                x, y = plan.target_px[0] / 1136, plan.target_px[1] / 640
+                if plan.target_label in ("免费礼包", "等级免费礼包"):
+                    sub = 0
+                elif plan.target_label == "VIP免费礼包":
+                    sub = 1
+                elif y < 0.2:
+                    strips[sub].click(x)
+                elif plan.target_label == "免费":
+                    key = strips[sub].keys[strips[sub].sel]
+                    pressed.append(key)
+                    need = f"需要VIP等级{key[3:]}" if sub else f"需要冒险团等级{key[4:]}"
+                    toast = _obs(_box(need, 0.501, 0.414), *strips[sub].frame().ocr_boxes)
+            screen = strips[sub].frame()
+        self.assertIsNone(plan, m._steps[0])
+        self.assertEqual(pressed, ["Rank30", "Rank45", "Rank60", "Rank80", "VIP2", "VIP3", "VIP4", "VIP5", "VIP6"])
+        text = report.to_detailed_markdown()
+        for need in ("「Rank30」需要冒险团等级30", "「Rank80」需要冒险团等级80", "「VIP2」需要VIP2", "「VIP6」需要VIP6"):
+            self.assertIn(need, text)
+
+    def test_claimed_gift_is_recorded(self) -> None:
+        m, report = _machine(claim_free_gift_pack=True)
+        m.decide(_obs(*LIVE_LOBBY))
+        m.decide(GIFT_BIGCUP)
+        m.decide(_rank_tab("4遇年庆免费礼包[Rank30]"))  # 等级免费礼包
+        plan = m.decide(_rank_tab("4遇年庆免费礼包[Rank30]"))
+        self.assertEqual(plan.target_label, "免费")
+        m.decide(_obs(_box("恭喜获得", 0.5, 0.2), _box("请点击任一处", 0.5, 0.9)))
+        self.assertIn("领取「Rank30」", report.to_detailed_markdown())
+        # Back on the page the button reads 已领取: never pressed again.
+        plan = m.decide(_rank_tab("4遇年庆免费礼包[Rank30]", button="已领取"))
+        self.assertNotEqual(plan.target_label, "免费")

@@ -378,8 +378,23 @@ class DiamondSafetyGuard:
                     matched_terms=(g_term,),
                 )
 
+        # The lobby's 「特惠礼包」 shortcut (top-right icon row) only opens the page, which holds the
+        # 免费礼包 tab; every price / 购买 button on that page stays blocked by the checks below.
+        gift_entry = (
+            target_norm == "特惠礼包"
+            and tx_norm >= 0.75
+            and ty_norm <= 0.25
+            and self._looks_like_lobby(observation)
+            and any(
+                normalize_text(b.text) == "特惠礼包" and self._norm_distance(observation, (tx, ty), b) <= 0.02
+                for b in observation.ocr_boxes
+            )
+        )
+
         # 3c. Check target label itself for forbidden keywords
         for raw, norm in self._forbidden_click:
+            if gift_entry:
+                break
             if norm and norm in target_norm:
                 # Permit explicit free welfare claim ("免费礼包" / "免费领取") when zero price digits exist
                 if "免费" in target_norm and raw in ("礼包", "特惠", "福利"):
@@ -428,6 +443,8 @@ class DiamondSafetyGuard:
             if not box_norm:
                 continue
             if back_arrow and box.norm_x <= 0.22 and box.norm_y <= 0.09:
+                continue
+            if gift_entry and box_norm == "特惠礼包":
                 continue
             if "免费" in box_norm and ("免费礼包" in box_norm or "免费领取" in box_norm):
                 continue

@@ -175,16 +175,29 @@ class TestDiamondSafetyGuard(unittest.TestCase):
             matched_box=adv_btn,
         )
         self.assertTrue(self.guard.verify_click(obs, adv_plan).allowed)
-        # Clicking 特惠礼包 icon itself is STILL strictly blocked by Layer 2!
+        # The 特惠礼包 entry only opens the page (its 免费礼包 tab); buy buttons there stay blocked.
         gift_plan = ActionPlan(
             kind=ActionKind.CLICK,
             state=ScreenState.ADVENTURE_ENTRY,
-            reason="accidental click on gift icon",
+            reason="open the gift page for its free tab",
             target_px=gift_icon.bbox.center,
             target_label="特惠礼包",
             matched_box=gift_icon,
         )
-        self.assertFalse(self.guard.verify_click(obs, gift_plan).allowed)
+        self.assertTrue(self.guard.verify_click(obs, gift_plan).allowed)
+        # ...but not off the lobby (e.g. a 特惠礼包 promo popup with the same words).
+        promo = make_obs([gift_icon, make_box("购买", 600, 400)])
+        self.assertFalse(self.guard.verify_click(promo, gift_plan).allowed)
+        summon = make_box("召唤", 1100, 110)
+        summon_plan = ActionPlan(
+            kind=ActionKind.CLICK,
+            state=ScreenState.ADVENTURE_ENTRY,
+            reason="summon",
+            target_px=summon.bbox.center,
+            target_label="召唤",
+            matched_box=summon,
+        )
+        self.assertFalse(self.guard.verify_click(make_obs([*obs.ocr_boxes, summon]), summon_plan).allowed)
 
     def test_proximity_guard_blocks_click_near_diamond_label(self) -> None:
         diamond_badge = make_box("钻石x50", 500, 400, 100, 36)
