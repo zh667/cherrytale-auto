@@ -16,7 +16,14 @@ from .models import (
     StarConditionItem,
     StopReason,
 )
+from .navigation import find_box, navigate_back_to_lobby
 from .safety import DiamondSafetyGuard, normalize_text
+
+# Pages of other systems: crusade only leaves them (back arrow / home), never acts on them.
+_OTHER_PAGE_TITLES = (
+    "公会", "公会挖矿", "公会大厅", "公会签到", "竞技", "竞技场", "天命对决", "失控炼成阵", "市集",
+    "任务", "信箱", "福利", "背包", "英雄", "合成", "图鉴", "传送门", "契约", "特惠礼包", "好友",
+)
 
 _STAGE_WAVE_RE = re.compile(r"^stage[1-9]\d*$")
 _LEVEL_LOCK_RE = re.compile(r"^l?v(\d+)$")
@@ -2715,6 +2722,15 @@ class CrusadeStateMachine:
                         matched_box=box,
                     ),
                 )
+
+        # --- Priority 15: a known non-crusade sub-page (game left on 公会挖矿 etc.) ---
+        # Live 2026-12-12: a crusade-only run started there waited 45 s and stopped stuck.
+        title = find_box(observation, _OTHER_PAGE_TITLES, roi=(0.0, 0.0, 0.22, 0.09), exact=True)
+        if title is not None:
+            return self._finalize(
+                observation,
+                navigate_back_to_lobby(observation, self._guard, purpose_zh=f"从「{title.text}」回大厅去推主线"),
+            )
 
         # --- Fallback: Unknown / Loading + Stuck Guard (handled in _finalize) ---
         return self._finalize(

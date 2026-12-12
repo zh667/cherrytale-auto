@@ -1151,3 +1151,25 @@ class SuiteCrusadePauseTest(unittest.TestCase):
         self.assertEqual(sm.current_task_key(), "awards")
         md = sm.stats.report.to_detailed_markdown()
         self.assertIn("三星", md)
+
+
+class CrusadeLeavesOtherPagesTest(unittest.TestCase):
+    """Live 2026-12-12: a crusade-only run started on 公会挖矿 waited 45 s and stopped stuck."""
+
+    def test_guild_mining_page_goes_back(self) -> None:
+        sm = CrusadeStateMachine(load_crusade_rules(), RunConfig())
+        page = obs(
+            [box("公会挖矿", 40, 6, 110, 32), box("42332", 440, 6), box("个人", 500, 78), box("团队", 840, 78),
+             box("挖矿", 960, 180, 100, 40), box("可执行团队数量：4/4", 100, 530, 190, 30)],
+            ts=1.0,
+            h="m1",
+        )
+        plan = sm.decide(page)
+        self.assertEqual(plan.kind, ActionKind.CLICK)
+        self.assertIn(plan.target_label, ("返回", "返回主页"))
+        self.assertNotEqual(plan.target_label, "挖矿")
+
+    def test_unknown_title_still_waits(self) -> None:
+        sm = CrusadeStateMachine(load_crusade_rules(), RunConfig())
+        plan = sm.decide(obs([box("载入中", 500, 300)], ts=1.0, h="u1"))
+        self.assertEqual(plan.kind, ActionKind.WAIT)
