@@ -1161,6 +1161,19 @@ class RewardsStateMachine:
 
         if phase == "donate":
             step.sub_tab_idx += 1  # donate at most once per run
+            # Once a day (user 2026-12-12). The counter shows the donations LEFT (`捐献次数：3/5`
+            # after two); one 初级捐献 gives 10 contribution, enough for the 贡献奖励 chests.
+            left = re.search(r"捐献次数[:：]?\s*(\d+)\s*/\s*(\d+)", joined)
+            if left is None:
+                self._record(step, status="partial", skip_reason="公会捐献：没读到「捐献次数」，不确定今天捐没捐过，未捐献")
+                return self._decide_guild(step, obs, joined, state_enum)
+            if int(left.group(1)) < int(left.group(2)):
+                self._record(
+                    step,
+                    status="completed",
+                    action=f"公会捐献：今天已经捐过（剩余 {left.group(1)}/{left.group(2)} 次），每天只捐一次",
+                )
+                return self._decide_guild(step, obs, joined, state_enum)
             low = find_box(obs, ("初级捐献",), exact=True)
             mid = find_box(obs, ("中级捐献",), exact=True)
             btn = None

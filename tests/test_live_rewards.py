@@ -95,8 +95,9 @@ GUILD_HALL = (
     _box("捐献", 0.831, 0.609, w=50),
     _box("5000", 0.905, 0.609, w=50),
     _box("中级捐献", 0.727, 0.748),
-    _box("捐献次数：4/5", 0.929, 0.858),
+    _box("捐献次数：5/5", 0.929, 0.858),
 )
+GUILD_HALL_DONATED = tuple(b for b in GUILD_HALL if "捐献次数" not in b.text) + (_box("捐献次数：3/5", 0.929, 0.858),)
 GUILD_MINE = (
     _box("公会挖矿", 0.083, 0.033),
     _box("个人", 0.491, 0.144),
@@ -194,6 +195,23 @@ class ReportStatusTest(unittest.TestCase):
         self.assertEqual(rep.task_summaries[0].status, "partial")
         rep.record_task("awards", status="completed", action="x")
         self.assertEqual(rep.task_summaries[0].status, "partial")
+
+
+class GuildDonateOncePerDayTest(unittest.TestCase):
+    def test_already_donated_today_is_skipped(self) -> None:
+        m, report = _machine(claim_guild_gold_donate=True)
+        m.decide(_obs(*GUILD_MAIN))
+        plan = m.decide(_obs(*GUILD_HALL_DONATED))
+        self.assertNotEqual(plan.target_label if plan else "", "捐献")
+        self.assertIn("今天已经捐过（剩余 3/5 次）", report.to_detailed_markdown())
+
+    def test_unreadable_counter_does_not_donate(self) -> None:
+        m, report = _machine(claim_guild_gold_donate=True)
+        m.decide(_obs(*GUILD_MAIN))
+        hall = tuple(b for b in GUILD_HALL if "捐献次数" not in b.text)
+        plan = m.decide(_obs(*hall))
+        self.assertNotEqual(plan.target_label if plan else "", "捐献")
+        self.assertIn("没读到「捐献次数」", report.to_detailed_markdown())
 
 
 class GuildTest(unittest.TestCase):
