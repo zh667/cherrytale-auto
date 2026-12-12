@@ -1506,6 +1506,19 @@ class NoProgressAndSweepDefeatTest(unittest.TestCase):
         p = sm.decide(_map_at("4-6", "海上战场", 0.5, 220.0, fill=0.89, stars=(3, 3, 3, 3, 3, 2)))
         self.assertEqual(p.target_label, "切换下一大章", p.reason)
 
+    def test_sweep_stops_when_the_second_part_is_locked_too(self) -> None:
+        # Live 2026-12-12: 第一部 swept to 5-1 → 第二部 (needs Lv.40) → back to 第一部 restarted at 1-1.
+        sm = CrusadeStateMachine(load_crusade_rules(), RunConfig(sweep_from_start=True))
+        sm._sweep_rewind_done = True
+        sm._level_blocked_parts.add("第一部")
+        boxes = [_cbox("讨伐", 0.051, 0.034, 50), _cbox("每日限量", 0.888, 0.197), _cbox("通关奖励", 0.959, 0.197),
+                 _cbox("第二部↓", 0.037, 0.212, 60), _cbox("1-1", 0.235, 0.719, 40), _cbox("「通道」", 0.346, 0.753),
+                 _cbox("Lv.40", 0.83, 0.30, 50)]
+        p = sm.decide(FrameObservation.from_boxes(timestamp=1.0, image_width=1136, image_height=640,
+                                                  ocr_boxes=boxes, frame_hash="p2"))
+        self.assertEqual(p.kind, ActionKind.STOP, p.reason)
+        self.assertEqual(p.stop_reason, StopReason.CHAPTER_END)
+
     def test_push_mode_still_stops_after_two_defeats(self) -> None:
         _, p = self._lose_twice(RunConfig(clear_strategy="push_only"))
         self.assertEqual(p.kind, ActionKind.STOP)
@@ -1542,6 +1555,9 @@ class SweepResultAndNextAreaTest(unittest.TestCase):
         p = sm.decide(obs(self.WIN, ts=101.8, h="v2", stars=self.STARS_2))
         self.assertEqual(p.target_label, "章节完成")
         self.assertIn("未达成：全员存活", p.reason)
+        sm.decide(obs(self.WIN, ts=102.7, h="v3", stars=self.STARS_2))  # same result, next frame
+        report = sm.stats.report.to_detailed_markdown()
+        self.assertEqual(report.count("只有 2/3 星"), 1, report)
 
     def test_result_without_star_rows_is_reported_as_unconfirmed(self) -> None:
         sm = self._fight_446()

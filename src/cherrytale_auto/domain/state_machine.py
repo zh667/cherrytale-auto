@@ -143,6 +143,7 @@ class CrusadeStateMachine:
         self._victory_counted_for_screen: bool = False
         self._victory_star_rechecked: bool = False
         self._victory_star_waits: int = 0
+        self._victory_counted_incomplete: bool = False
         # Taps on a book row this run; a tap during the sub-chapter's slide-in can miss (live 4-5).
         self._book_rows_tried: dict[tuple[str, int], int] = {}
         self._advance_note: str = ""
@@ -1791,6 +1792,24 @@ class CrusadeStateMachine:
             if req_lv > 0:
                 self._last_locked_req_lv = req_lv
 
+            # Sweep: both parts reached their frontier (live 2026-12-12: 第一部 done at 5-1, 第二部 needs
+            # Lv.40, and switching back restarted the whole sweep from 1-1 for a second idle pass).
+            other_part_name = "第二部" if current_part == "第一部" else "第一部"
+            if (
+                self._config.sweep_from_start
+                and current_part in ("第一部", "第二部")
+                and other_part_name in self._level_blocked_parts
+            ):
+                return ActionPlan(
+                    kind=ActionKind.STOP,
+                    state=ScreenState.CHAPTER_END,
+                    reason=(
+                        f"从头查漏补星已查完{other_part_name}已解锁的章节；{current_part}前沿受冒险团等级限制"
+                        f"{f'（需 Lv.{req_lv}）' if req_lv > 0 else ''}，全部查完，安全停机"
+                    ),
+                    stop_reason=StopReason.CHAPTER_END,
+                )
+
             # Verified decompiled truth (`StageAreaData`): `第二部 1-1「通道」` requires `unlockLV = 40`!
             can_try_other_part = (
                 self._config.crusade_part == "auto"
@@ -2311,6 +2330,7 @@ class CrusadeStateMachine:
             self._victory_counted_for_screen = False
             self._victory_star_rechecked = False
             self._victory_star_waits = 0
+            self._victory_counted_incomplete = False
         if plan.state != ScreenState.BATTLE_DEFEAT:
             self._defeat_counted_for_screen = False
         return plan
@@ -2643,6 +2663,13 @@ class CrusadeStateMachine:
                     )
                 self._record_attempted_incomplete_stage()
                 incomplete_note = f"（本场 {v_earned}/3 星{unmet_desc}，按设定本轮不重打该关）"
+                if not self._victory_counted_incomplete:
+                    self._victory_counted_incomplete = True
+                    self.stats.report.record_task(
+                        "crusade",
+                        status="partial",
+                        skip_reason=f"{st_name}：打赢了但本场只有 {v_earned}/3 星{unmet_desc}，本轮不重打",
+                    )
 
             if (
                 self._active_stage_area is not None
