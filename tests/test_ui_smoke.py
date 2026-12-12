@@ -282,6 +282,23 @@ class TestFluentWindow(unittest.TestCase):
         self.assertFalse(app._is_running)
         self.assertIn("已最小化", app.run_panel.banner._pills[0])
 
+    def test_chapter_index_sets_the_crusade_end_point(self) -> None:
+        app = self._new()
+        app.select_task("crusade")
+        app.switch_tab("catalog")
+        page = app.inspector_page
+        page.refresh_areas()
+        page.area_table.setCurrentCell(3, 0)
+        page._apply_selected_as_target()
+        target = app.var_target_area.get()
+        self.assertRegex(target, r"^第[一二]部 \d+-\d+$")
+        self.assertEqual(app._parse_config(dry_run=True).target_area_code, target)
+        # the crusade page, rebuilt after the pick, shows the new end point
+        edit = app.home_page.settings_col.host.findChildren(LineEdit)[0]
+        self.assertEqual(edit.text(), target)
+        page._clear_target()
+        self.assertEqual(app._parse_config(dry_run=True).target_area_code, "")
+
     def test_setting_rows_put_the_control_below_when_narrow(self) -> None:
         from cherrytale_auto.ui.task_settings import SettingRow, combo
 
