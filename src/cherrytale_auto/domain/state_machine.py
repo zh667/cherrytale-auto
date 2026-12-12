@@ -2084,6 +2084,7 @@ class CrusadeStateMachine:
             if confirm is not None:
                 box, label = confirm
                 self.stats.reconnect_attempts += 1
+                self.stats.reconnects_total += 1
                 return self._finalize(
                     observation,
                     ActionPlan(

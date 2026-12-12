@@ -374,6 +374,7 @@ class RunStats:
     consecutive_defeats: int = 0
     total_defeats: int = 0
     reconnect_attempts: int = 0
+    reconnects_total: int = 0  # whole run; reconnect_attempts resets once back online
     clicks_executed: int = 0
     clicks_dry_run: int = 0
     safety_blocks: int = 0

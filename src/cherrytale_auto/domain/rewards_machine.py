@@ -46,6 +46,8 @@ class _SubStep:
     # 公会签到: daily sign-in clicked; bingo line rewards already clicked (badge positions).
     signed: bool = False
     bingo_clicked: list[tuple[float, float]] = field(default_factory=list)
+    cell_clicks: int = 0
+    mail_oneclick: int = 0
     # 公会挖矿: claims clicked and list drags done.
     mining_claims: int = 0
     mining_drags: int = 0
@@ -214,7 +216,7 @@ class RewardsStateMachine:
             if acfg.claim_mail:
                 # Last: the steps above can trigger reward mails (achievements, guild), and the
                 # arena's daily ranking reward is mailed at 23:00 while the run may be going.
-                steps.append(_SubStep("mail", "信箱邮件一键领取", ("信箱",), max_ticks=10))
+                steps.append(_SubStep("mail", "信箱邮件一键领取", ("信箱",), max_ticks=18))
         return steps
 
     def _advance_step(self) -> None:
@@ -754,22 +756,54 @@ class RewardsStateMachine:
             return self._navigate_into_route(step, obs, state_enum)
         # Unclaimed mails show their own `领取` button (claimed ones show `已领取`).
         rows = [b for b in obs.ocr_boxes if normalize_text(b.text) == "领取" and b.norm_x >= 0.75 and 0.10 <= b.norm_y <= 0.90]
-        # The real button, not the hint text `一键领取最多只能领取30封…` left of it.
-        btn = find_box(obs, ("一键领取",), roi=(0.70, 0.85, 1.0, 1.0), exact=True)
-        target = btn or (min(rows, key=lambda b: b.norm_y) if rows else None)
+        # The real button, not the hint text `一键领取最多只能领取30封…` left of it. OCR also reads
+        # it as "键领取" (live 2026-12-12), so match the tail and fall back to its measured spot.
+        btn = next(
+            (
+                b for b in obs.ocr_boxes
+                if normalize_text(b.text) in ("一键领取", "键领取") and b.norm_x >= 0.75 and b.norm_y >= 0.88
+            ),
+            None,
+        )
+        unread = next(
+            (
+                int(b.text) for b in obs.ocr_boxes
+                if b.text.strip().isdigit() and 0.10 <= b.norm_x <= 0.25 and b.norm_y >= 0.90
+            ),
+            None,
+        )
         if step.tab_claims == 0:
             if not rows:
                 self._record(step, status="completed", action="检查信箱：没有未领取的奖励邮件")
                 return None
-            step.sub_tab_idx = len(rows)
-        if rows and target is not None and step.tab_claims < 3:
+            step.sub_tab_idx = unread if unread is not None else len(rows)
+        if rows and step.mail_oneclick < 2:
+            # 一键领取 first (claims up to 30, also the mails below the fold).
+            step.mail_oneclick += 1
             step.tab_claims += 1
-            return self._click(step, target, state_enum, f"【信箱】点击「{target.text}」领取 {len(rows)} 封未领邮件", wait_sec=1.3)
+            if btn is not None:
+                return self._click(step, btn, state_enum, f"【信箱】点击「一键领取」领取未领邮件（{len(rows)} 封可见）", wait_sec=1.6)
+            return ActionPlan(
+                kind=ActionKind.CLICK,
+                state=state_enum,
+                reason=f"【信箱】点击右下角「一键领取」（按实测位置）领取未领邮件（{len(rows)} 封可见）",
+                target_px=obs.viewport.to_px(0.864, 0.941),
+                target_label="一键领取",
+                wait_sec=1.6,
+            )
+        if rows and step.tab_claims < 12:
+            # One-click left some: claim them one by one, topmost first.
+            step.tab_claims += 1
+            row = min(rows, key=lambda b: b.norm_y)
+            return self._click(step, row, state_enum, f"【信箱】一键领取后还剩 {len(rows)} 封，逐封点「领取」", wait_sec=1.6)
         if rows:
             self._record(
                 step,
                 status="partial",
-                skip_reason=f"{step.title}：点了 {step.tab_claims} 次「一键领取」后仍有 {len(rows)} 封邮件未领",
+                skip_reason=(
+                    f"{step.title}：点了 {step.mail_oneclick} 次「一键领取」和 "
+                    f"{step.tab_claims - step.mail_oneclick} 次单封「领取」后仍有 {len(rows)} 封邮件未领"
+                ),
             )
         else:
             step.claimed = True
@@ -907,6 +941,35 @@ class RewardsStateMachine:
             )
         return None
 
+    @staticmethod
+    def _best_bingo_cell(obs: FrameObservation):
+        """The unsigned 6x6 bingo cell whose row/column/diagonal is closest to complete.
+
+        Unsigned cells show their number (1..36, row by row); signed ones show a portrait. A
+        number OCR missed only makes a line look fuller than it is: the click still lands on a
+        number that was read, so the worst case is a less useful cell, never a wrong target.
+        """
+        cells = {}
+        for b in obs.ocr_boxes:
+            t = b.text.strip()
+            if t.isdigit() and 1 <= int(t) <= 36 and 0.34 <= b.norm_x <= 0.68 and 0.22 <= b.norm_y <= 0.80:
+                cells.setdefault(int(t), b)
+        if not cells:
+            return None
+        signed = set(range(1, 37)) - set(cells)
+
+        def lines(n: int) -> list[set[int]]:
+            r, c = divmod(n - 1, 6)
+            out = [{r * 6 + k + 1 for k in range(6)}, {k * 6 + c + 1 for k in range(6)}]
+            if r == c:
+                out.append({k * 7 + 1 for k in range(6)})
+            if r + c == 5:
+                out.append({k * 5 + 6 for k in range(6)})
+            return out
+
+        best = max(sorted(cells), key=lambda n: max(len(line & signed) for line in lines(n)))
+        return cells[best]
+
     def _decide_guild(
         self, step: _SubStep, obs: FrameObservation, joined: str, state_enum: ScreenState
     ) -> ActionPlan | None:
@@ -926,6 +989,24 @@ class RewardsStateMachine:
             for name in ("公会", "公会签到", "公会大厅", "公会挖矿")
         }
         page = next((name for name, box in top_left.items() if box is not None), None)
+        if page is None and "连线" in joined and find_box(obs, ("公会签到",), roi=(0.40, 0.14, 0.62, 0.26), exact=True):
+            # The sign-in board also opens as a popup without the top bar (× at the top right;
+            # live 2026-12-12: not recognised, the step waited 27 frames and gave up).
+            page = "公会签到"
+        if (
+            page is None
+            and step.sub_tab_idx < len(phases)
+            and phases[step.sub_tab_idx] == "signin"
+            and "是否要进行签到" in joined
+        ):
+            # Free sign-in confirmation after picking a bingo cell (no currency on this dialog;
+            # the guard still refuses 确认 if any spend word shows).
+            ok = find_box(obs, ("确认", "确定"), roi=(0.40, 0.55, 0.75, 0.80), exact=True)
+            if ok is not None:
+                step.signed = True
+                step.claimed = True
+                self._record(step, status="completed", action="已完成公会每日签到（点选宾果格子）", reward="公会签到奖励")
+                return self._click(step, ok, state_enum, "【公会签到】确认签到")
         if page is None:
             return self._navigate_into_route(step, obs, state_enum)
         if step.sub_tab_idx >= len(phases):
@@ -941,6 +1022,17 @@ class RewardsStateMachine:
                 self._record(step, status="partial", skip_reason=f"公会：主页上没找到「{want_page}」入口")
                 step.sub_tab_idx += 1
                 return self._decide_guild(step, obs, joined, state_enum)
+            if page == "公会签到" and top_left["公会签到"] is None:
+                # Popup board: no back arrow, only the × at the top right (measured).
+                return ActionPlan(
+                    kind=ActionKind.CLICK,
+                    state=state_enum,
+                    reason="【公会】关闭签到弹窗（右上角 ×）回到公会主页",
+                    target_px=obs.viewport.to_px(0.968, 0.059),
+                    target_label="关闭",
+                    allow_on_promo_dismiss=True,
+                    wait_sec=1.2,
+                )
             return self._back_arrow(obs, state_enum, f"【公会】从「{page}」返回公会主页")
 
         if phase == "signin":
@@ -951,6 +1043,13 @@ class RewardsStateMachine:
                 if not obs.badges_in(px - 0.02, py - 0.02, px + 0.02, py + 0.02):
                     step.claimed = True
                     self._record(step, status="completed", action=action, reward=reward)
+            if not step.signed and ("请点选格子签到" in joined or "尚未签到" in joined) and step.cell_clicks < 3:
+                cell = self._best_bingo_cell(obs)
+                if cell is not None:
+                    step.cell_clicks += 1
+                    return self._click(
+                        step, cell, state_enum, f"【公会签到】今天还没签到，点选宾果格子「{cell.text}」签到"
+                    )
             if "签到完成" not in joined and not step.signed:
                 btn = find_box(obs, ("签到",), roi=(0.70, 0.70, 1.0, 0.90), exact=True)
                 if btn is not None:

@@ -205,6 +205,22 @@ def navigate_back_to_lobby(
     if popup is not None:
         return popup
 
+    # Information dialog ("系统讯息" with a single 确认, e.g. "部位已被破坏"): back / home clicks do
+    # nothing under it (live 2026-12-12: 20 such clicks). Only when there is no 取消 (a choice)
+    # and no spend word anywhere on screen; the guard re-checks the 确认 click as well.
+    if "系统讯息" in "".join(b.text for b in obs.ocr_boxes) and not guard.screen_has_any_spend_keyword(obs):
+        ok = find_box(obs, ("确认", "确定"), roi=(0.25, 0.50, 0.75, 0.85), exact=True)
+        if ok is not None and find_box(obs, ("取消",), exact=True) is None:
+            return ActionPlan(
+                kind=ActionKind.CLICK,
+                state=ScreenState.LOBBY_NAV,
+                reason=f"准备{purpose_zh}：先关掉「系统讯息」提示框（点「{ok.text}」）",
+                target_px=ok.bbox.center,
+                target_label=ok.text,
+                matched_box=ok,
+                wait_sec=1.0,
+            )
+
     close_btn = find_box(obs, ("点选关闭", "关闭", "取消"), roi=(0.10, 0.08, 0.95, 0.95), exact=True)
     if close_btn is not None:
         return ActionPlan(

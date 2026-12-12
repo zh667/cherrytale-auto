@@ -496,7 +496,7 @@ class CrusadeRunner:
                 f"  · 本次通关：{self.stats.stages_cleared} 关 | 扫荡完成：{self.stats.sweeps_completed} 次 | "
                 f"跳过满三星：{self.stats.skipped_three_star_stages} 关 | 自动换阵：{self.stats.team_swaps} 次 | "
                 f"领取章节宝箱：{self.stats.star_chests_claimed} 次\n"
-                f"  · 战败次数：{self.stats.total_defeats} 次 | 断线重连：{self.stats.reconnect_attempts} 次\n"
+                f"  · 战败次数：{self.stats.total_defeats} 次 | 断线重连：{self.stats.reconnects_total} 次\n"
                 f"  · 执行点击：{self.stats.clicks_executed} 次（只读演练模拟：{self.stats.clicks_dry_run} 次）| 安全护栏拦截：{self.stats.safety_blocks} 次"
             ),
         )

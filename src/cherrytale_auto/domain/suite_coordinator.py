@@ -7,12 +7,13 @@ from .farming_machine import FarmingStateMachine
 from .models import ActionKind, ActionPlan, FrameObservation, RunConfig, RunStats, ScreenState, StopReason
 from .navigation import (
     dismiss_stamina_popup,
+    find_box,
     is_on_main_lobby,
     navigate_back_to_lobby,
     try_dismiss_reward_or_popup,
 )
 from .rewards_machine import RewardsStateMachine
-from .safety import DiamondSafetyGuard
+from .safety import DiamondSafetyGuard, normalize_text
 from .state_machine import CrusadeStateMachine
 
 _STAMINA_TASKS = ("relic", "crusade", "universal_stages")
@@ -55,6 +56,53 @@ class DailySuiteStateMachine:
     @property
     def stats(self) -> RunStats:
         return self._crusade.stats
+
+    def _handle_disconnect(self, obs: FrameObservation) -> ActionPlan | None:
+        joined = " ".join(normalize_text(b.text) for b in obs.ocr_boxes)
+        hit = next(
+            (p for p in self._rules.disconnect_phrases if normalize_text(p) and normalize_text(p) in joined),
+            None,
+        )
+        if hit is None:
+            if self.stats.reconnect_attempts and is_on_main_lobby(obs):
+                self.stats.reconnect_attempts = 0  # reconnected: the limit is per outage
+            return None
+        if self.stats.reconnect_attempts >= self._config.max_reconnects:
+            self.stats.stop_reason = StopReason.RECONNECT_LIMIT
+            self.stats.report.is_alert = True
+            self.stats.report.record_task(
+                self.current_task_key(),
+                status="failed",
+                skip_reason=f"网络断线，连续重连 {self._config.max_reconnects} 次仍未恢复，已安全停机",
+            )
+            return ActionPlan(
+                kind=ActionKind.STOP,
+                state=ScreenState.DISCONNECT_MODAL,
+                reason=f"断线重连次数已达上限 ({self._config.max_reconnects})，安全停机",
+                stop_reason=StopReason.RECONNECT_LIMIT,
+            )
+        ok = find_box(obs, tuple(self._rules.buttons.confirm_non_spend), exact=True)
+        if ok is None:
+            return ActionPlan(
+                kind=ActionKind.WAIT,
+                state=ScreenState.DISCONNECT_MODAL,
+                reason=f"检测到断线提示「{hit}」，等待确认按钮出现",
+                wait_sec=self._rules.timings.reconnect_wait_sec,
+            )
+        self.stats.reconnect_attempts += 1
+        self.stats.reconnects_total += 1
+        return ActionPlan(
+            kind=ActionKind.CLICK,
+            state=ScreenState.DISCONNECT_MODAL,
+            reason=(
+                f"检测到断线提示「{hit}」，点「{ok.text}」重新连线"
+                f"（第 {self.stats.reconnect_attempts}/{self._config.max_reconnects} 次）"
+            ),
+            target_px=ok.bbox.center,
+            target_label=ok.text,
+            matched_box=ok,
+            wait_sec=self._rules.timings.reconnect_wait_sec,
+        )
 
     def current_task_key(self) -> str:
         if self._pure_crusade_only:
@@ -106,6 +154,12 @@ class DailySuiteStateMachine:
                 reason=finding.reason,
                 stop_reason=StopReason.DIAMOND_GUARD,
             )
+
+        # 1b. Network-drop dialog ("目前网路不稳断线了，请按「确认」重新连线。"). Every task needs this,
+        # not only crusade (live 2026-12-12: the mail step waited 15 frames on it and gave up).
+        reconnect = self._handle_disconnect(observation)
+        if reconnect is not None:
+            return reconnect
 
         if finding.blocking_state == ScreenState.STAMINA_EXHAUSTED:
             cur_key = self.current_task_key()

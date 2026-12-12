@@ -253,6 +253,231 @@ class AdPopupTest(unittest.TestCase):
         self.assertEqual(plan.target_label, "关闭")
 
 
+# Sign-in board opened as a popup, not yet signed (live 2026-12-12 10:02, no top-bar title).
+_NUMS = {2: (0.43, 0.28), 3: (0.49, 0.29), 4: (0.54, 0.29), 5: (0.59, 0.29), 9: (0.48, 0.38),
+         10: (0.54, 0.38), 11: (0.59, 0.38), 12: (0.64, 0.38), 13: (0.38, 0.47), 14: (0.43, 0.47),
+         17: (0.59, 0.48), 18: (0.64, 0.48), 19: (0.38, 0.56), 20: (0.43, 0.57), 23: (0.59, 0.57),
+         24: (0.64, 0.57), 25: (0.38, 0.66), 27: (0.48, 0.66), 28: (0.53, 0.66), 30: (0.64, 0.67),
+         31: (0.38, 0.75), 32: (0.43, 0.75), 33: (0.48, 0.75), 34: (0.53, 0.76), 35: (0.59, 0.76)}
+GSIGN_POPUP = (
+    _box("1条连线", 0.15, 0.13), _box("豪华奖励", 0.82, 0.14), _box("x10000", 0.26, 0.15),
+    _box("公会签到", 0.51, 0.20), _box("2条连线", 0.15, 0.23), _box("3条连线", 0.15, 0.34),
+    _box("4条连线", 0.15, 0.44), _box("5条连线", 0.15, 0.55), _box("6条连线", 0.15, 0.65),
+    _box("7条连线", 0.15, 0.76), _box("尚未签到", 0.85, 0.79), _box("请点选格子签到", 0.85, 0.82),
+    _box("公会成员每天可签到1次，宾果", 0.50, 0.83), _box("重置公会签到进度", 0.13, 0.93),
+    _box("签到记录", 0.82, 0.95),
+    *(_box(str(n), x, y) for n, (x, y) in _NUMS.items()),
+)
+SIGN_CONFIRM = (
+    _box("系统讯息", 0.501, 0.330), _box("是否要进行签到", 0.309, 0.397),
+    _box("取消", 0.439, 0.684), _box("确认", 0.562, 0.684),
+)
+# 信箱 with 7 unclaimed rows; OCR read the 一键领取 button as "键领取" (live 2026-12-12 10:04).
+MAIL_PAGE = (
+    _box("×", 0.93, 0.09), _box("信箱", 0.50, 0.11),
+    *(_box("领取", 0.88, y) for y in (0.20, 0.31, 0.41, 0.52, 0.62, 0.73, 0.83)),
+    _box("12", 0.17, 0.94), _box("一键领取最多只能领取30封，", 0.47, 0.94), _box("键领取", 0.86, 0.94),
+)
+
+
+class GuildCellSigninTest(unittest.TestCase):
+    def test_popup_board_signs_in_by_cell_then_confirms(self) -> None:
+        from cherrytale_auto.domain.safety import DiamondSafetyGuard
+        from test_live_rewards import RULES
+
+        m, report = _machine(claim_guild_signin=True)
+        m.decide(_obs(*LIVE_LOBBY))  # 公会 icon
+        m.decide(_obs(*GUILD_MAIN))  # 公会签到
+        plan = m.decide(_obs(*GSIGN_POPUP))
+        # Anti-diagonal 6-11-16-21-26-31 already has 4 signed cells: 11 is the best pick.
+        self.assertEqual(plan.target_label, "11")
+        plan = m.decide(_obs(*SIGN_CONFIRM))
+        self.assertEqual(plan.target_label, "确认")
+        guard = DiamondSafetyGuard(RULES.safety)
+        self.assertTrue(guard.verify_click(_obs(*SIGN_CONFIRM), plan).allowed)
+        self.assertIn("已完成公会每日签到", report.to_detailed_markdown())
+
+    def test_popup_board_is_left_by_its_cross(self) -> None:
+        m, _ = _machine(claim_guild_signin=True, claim_guild_gold_donate=True)
+        m.decide(_obs(*LIVE_LOBBY))
+        m.decide(_obs(*GUILD_MAIN))
+        m.decide(_obs(*GSIGN_POPUP))
+        m.decide(_obs(*SIGN_CONFIRM))
+        signed = tuple(b for b in GSIGN_POPUP if b.text not in ("尚未签到", "请点选格子签到")) + (
+            _box("签到完成", 0.85, 0.79),
+        )
+        plan = m.decide(_obs(*signed))
+        self.assertEqual(plan.target_label, "关闭")
+        x, y = _norm(plan)
+        self.assertGreater(x, 0.95)
+
+
+class MailOneClickTest(unittest.TestCase):
+    def test_misread_one_click_button_is_used_before_rows(self) -> None:
+        m, _ = _machine(claim_mail=True)
+        m.decide(_obs(*LIVE_LOBBY))  # 信箱 icon
+        plan = m.decide(_obs(*MAIL_PAGE))
+        self.assertEqual(plan.target_label, "键领取")
+        self.assertAlmostEqual(_norm(plan)[1], 0.94, places=2)
+
+    def test_rows_left_after_one_click_are_claimed_one_by_one(self) -> None:
+        m, report = _machine(claim_mail=True)
+        m.decide(_obs(*LIVE_LOBBY))
+        m.decide(_obs(*MAIL_PAGE))
+        m.decide(_obs(*MAIL_PAGE))
+        labels = [m.decide(_obs(*MAIL_PAGE)) for _ in range(10)]
+        self.assertTrue(all(p is not None and p.target_label == "领取" for p in labels))
+        self.assertIsNone(m.decide(_obs(*MAIL_PAGE)))
+        self.assertIn("仍有 7 封邮件未领", report.to_detailed_markdown())
+
+
+# Network-drop dialog during the 信箱 step (live 2026-12-12 10:13).
+DISCONNECT = (
+    _box("系统资讯", 0.50, 0.33), _box("目前网路不稳断线了，请按「确认」重新连线。", 0.50, 0.46),
+    _box("确认", 0.50, 0.68),
+)
+
+
+class SuiteReconnectTest(unittest.TestCase):
+    def _suite(self):
+        from test_debug_log import _suite
+
+        return _suite()
+
+    def test_any_task_reconnects_and_limit_is_per_outage(self) -> None:
+        from cherrytale_auto.domain.models import ActionKind, StopReason
+
+        m = self._suite()
+        m.decide(_obs(*LIVE_LOBBY))
+        plan = m.decide(_obs(*DISCONNECT))
+        self.assertEqual(plan.kind, ActionKind.CLICK)
+        self.assertEqual(plan.target_label, "确认")
+        self.assertTrue(m.guard.verify_click(_obs(*DISCONNECT), plan).allowed)
+        m.decide(_obs(*LIVE_LOBBY))  # back online: the count starts over
+        for _ in range(3):
+            self.assertEqual(m.decide(_obs(*DISCONNECT)).target_label, "确认")
+        plan = m.decide(_obs(*DISCONNECT))
+        self.assertEqual(plan.kind, ActionKind.STOP)
+        self.assertEqual(plan.stop_reason, StopReason.RECONNECT_LIMIT)
+        self.assertEqual(m.stats.reconnects_total, 4)
+
+
+# 失控炼成阵 boss page (live 2026-12-12 09:36): one 攻击 per part under its HP percentage.
+_YIMO_BASE = (
+    _box("失控炼成阵", 0.10, 0.03), _box("LV394.暴走锡樵夫", 0.10, 0.14), _box("本日全服击杀", 0.13, 0.82),
+    _box("我的排名", 0.26, 0.91), _box("攻击次数", 0.77, 0.90), _box("5/5", 0.85, 0.90),
+    _box("结束倒数", 0.77, 0.96),
+)
+YIMO_PAGE = _YIMO_BASE + (
+    _box("头部", 0.63, 0.29), _box("100%", 0.64, 0.33), _box("攻击", 0.58, 0.39),
+    _box("胸部", 0.60, 0.50), _box("23%", 0.60, 0.54), _box("攻击", 0.54, 0.60),
+    _box("手腕", 0.79, 0.52), _box("100%", 0.79, 0.56), _box("攻击", 0.73, 0.62),
+)
+# Same boss a few minutes later (10:24): head and chest destroyed by other players.
+YIMO_BROKEN = _YIMO_BASE + (
+    _box("头部", 0.633, 0.292), _box("0%", 0.632, 0.327), _box("已破坏", 0.577, 0.384),
+    _box("胸部", 0.596, 0.505), _box("0%", 0.592, 0.539), _box("已破坏", 0.538, 0.598),
+    _box("手腕", 0.786, 0.525), _box("14%", 0.787, 0.558), _box("攻击", 0.727, 0.617),
+)
+YIMO_ALL_BROKEN = tuple(b for b in YIMO_BROKEN if b.text != "攻击") + (_box("已破坏", 0.727, 0.617),)
+
+
+class YimoPartAttackTest(unittest.TestCase):
+    def test_attacks_weakest_part(self) -> None:
+        m, _ = _arena(enable_yimo=True)
+        plan = m.decide(_obs(*YIMO_PAGE))
+        self.assertEqual(plan.target_label, "攻击")
+        x, y = _norm(plan)
+        self.assertAlmostEqual(x, 0.54, places=2)
+        self.assertAlmostEqual(y, 0.60, places=2)
+
+    def test_destroyed_parts_are_skipped(self) -> None:
+        m, _ = _arena(enable_yimo=True)
+        plan = m.decide(_obs(*YIMO_BROKEN))
+        self.assertAlmostEqual(_norm(plan)[0], 0.727, places=2)
+
+    def test_all_parts_destroyed_moves_on(self) -> None:
+        m, report = _arena(enable_yimo=True)
+        m.decide(_obs(*YIMO_ALL_BROKEN))
+        self.assertIn("部位都已被破坏", report.to_detailed_markdown())
+
+
+# The part was destroyed between 攻击 and 战斗开始 (live 2026-12-12 10:20).
+PART_GONE = (
+    _box("42332+", 0.42, 0.03), _box("系统讯息", 0.50, 0.33), _box("部位已被破坏", 0.31, 0.40),
+    _box("确认", 0.50, 0.68),
+)
+
+
+class YimoPartGoneTest(unittest.TestCase):
+    def test_confirm_and_pick_again(self) -> None:
+        m, _ = _arena(enable_yimo=True)
+        m.decide(_obs(*YIMO_PAGE))  # 攻击
+        plan = m.decide(_obs(*PART_GONE))
+        self.assertEqual(plan.target_label, "确认")
+        self.assertEqual(m.decide(_obs(*YIMO_BROKEN)).target_label, "攻击")
+
+    def test_lobby_navigation_closes_info_dialog(self) -> None:
+        from cherrytale_auto.domain.navigation import navigate_back_to_lobby
+        from cherrytale_auto.domain.safety import DiamondSafetyGuard
+        from test_live_rewards import RULES
+
+        guard = DiamondSafetyGuard(RULES.safety)
+        plan = navigate_back_to_lobby(_obs(*PART_GONE), guard, purpose_zh="前往竞技场")
+        self.assertEqual(plan.target_label, "确认")
+        self.assertTrue(guard.verify_click(_obs(*PART_GONE), plan).allowed)
+        choice = PART_GONE + (_box("取消", 0.44, 0.68),)
+        self.assertNotEqual(navigate_back_to_lobby(_obs(*choice), guard, purpose_zh="x").target_label, "确认")
+
+
+# 失控炼成阵 result screen (live 2026-12-12 10:31).
+YIMO_RESULT = (
+    _box("Challenge Completed", 0.504, 0.214), _box("英雄贡献", 0.502, 0.330), _box("获得道具", 0.288, 0.616),
+    _box("本次积分", 0.552, 0.650), _box("465", 0.741, 0.648), _box("累积积分", 0.553, 0.708),
+    _box("572", 0.741, 0.708), _box("x5000", 0.263, 0.739), _box("全服排名", 0.553, 0.766),
+)
+
+
+class YimoResultTest(unittest.TestCase):
+    def test_counted_with_points_and_left_by_its_door(self) -> None:
+        m, report = _arena(enable_yimo=True)
+        m.decide(_obs(*YIMO_PAGE))  # 攻击
+        m.decide(_obs(_box("一键组队", 0.73, 0.94), _box("战斗开始", 0.90, 0.94)))  # 一键组队
+        m.decide(_obs(_box("一键组队", 0.73, 0.94), _box("战斗开始", 0.90, 0.94)))  # 战斗开始
+        plan = m.decide(_obs(*YIMO_RESULT))
+        x, y = _norm(plan)
+        self.assertAlmostEqual(x, 0.957, places=2)
+        self.assertIn("完成第 1 次攻击（本次积分 465）", report.to_detailed_markdown())
+        for _ in range(2):
+            m.decide(_obs(*YIMO_RESULT))
+        self.assertEqual(report.to_detailed_markdown().count("次攻击"), 1)
+        x, _ = _norm(m.decide(_obs(*YIMO_RESULT)))  # still there after 3 clicks: next spot
+        self.assertAlmostEqual(x, 0.968, places=2)
+        self.assertEqual(report.to_detailed_markdown().count("次攻击"), 1)
+
+
+# 失控炼成阵 battle HUD (live 2026-12-12 10:38): a live 获得积分 counter, Skip and Auto.
+YIMO_HUD = (
+    _box("175:36", 0.50, 0.05), _box("获得积分", 0.88, 0.10), _box("11", 0.95, 0.10),
+    _box("胸部", 0.10, 0.10), _box("Skip", 0.95, 0.20), _box("+1146", 0.40, 0.40), _box("Auto)", 0.06, 0.87),
+)
+
+
+class YimoBattleHudTest(unittest.TestCase):
+    def test_hud_is_waited_on_not_exited(self) -> None:
+        from cherrytale_auto.domain.models import ActionKind
+
+        m, report = _arena(enable_yimo=True)
+        m.decide(_obs(*YIMO_PAGE))
+        m.decide(_obs(_box("一键组队", 0.73, 0.94), _box("战斗开始", 0.90, 0.94)))
+        m.decide(_obs(_box("一键组队", 0.73, 0.94), _box("战斗开始", 0.90, 0.94)))
+        for _ in range(5):
+            self.assertEqual(m.decide(_obs(*YIMO_HUD)).kind, ActionKind.WAIT)
+        self.assertNotIn("完成第 1", report.to_detailed_markdown())
+        m.decide(_obs(*YIMO_RESULT))
+        self.assertIn("完成第 1 次攻击（本次积分 465）", report.to_detailed_markdown())
+
+
 class ClaimPixelDetectorTest(unittest.TestCase):
     def _canvas(self) -> np.ndarray:
         a = np.zeros((640, 1136, 3), np.uint8)

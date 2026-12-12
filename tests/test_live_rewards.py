@@ -152,8 +152,10 @@ class MailTest(unittest.TestCase):
 
     def test_still_unclaimed_after_retries_is_reported(self) -> None:
         m, report = _machine(claim_mail=True)
-        for _ in range(3):
+        for _ in range(2):
             self.assertEqual(m.decide(_obs(*MAIL)).target_label, "一键领取")
+        for _ in range(10):  # then one by one, topmost first
+            self.assertEqual(m.decide(_obs(*MAIL)).target_label, "领取")
         self.assertIsNone(m.decide(_obs(*MAIL)))
         self.assertIn("仍有 2 封邮件未领", report.to_detailed_markdown())
 

@@ -47,6 +47,7 @@ class _ArenaModeJob:
     refreshes_done: int = 0
     claimed_boxes: bool = False
     one_touch_clicked: bool = False
+    exit_clicks: int = 0
     last_fight_start_ts: float = 0.0
     ticks_idle: int = 0
     entry_wait: int = 0
@@ -138,6 +139,24 @@ class ArenaStateMachine:
             job.entry_wait = 0  # a recognised arena screen: the mode page is not "still loading"
             job.battle_waits = 0
             return combat_plan
+
+        # The part picked was destroyed by other players before the fight began: the game says
+        # "部位已被破坏" with one 确认 (live 2026-12-12: the run waited 45 frames on it).
+        if job.mode_key == "yimo" and "部位已被破坏" in joined:
+            ok = find_box(obs, ("确认", "确定"), exact=True)
+            if ok is not None:
+                job.battle_pending = False
+                job.battle_waits = 0
+                job.one_touch_clicked = False
+                return ActionPlan(
+                    kind=ActionKind.CLICK,
+                    state=state_enum,
+                    reason="【失控炼成阵】选的部位刚被别人打掉了，点「确认」回去重选部位",
+                    target_px=ok.bbox.center,
+                    target_label=ok.text,
+                    matched_box=ok,
+                    wait_sec=1.2,
+                )
 
         # A fight this sub-mode started is still loading / running on an unreadable frame:
         # wait here instead of navigating away (a back click mid-battle opens the pause menu).
@@ -321,10 +340,25 @@ class ArenaStateMachine:
             or any(k in joined for k in ("victory", "战斗胜利", "挑战成功", "排名提升"))
         )
         # `获得积分` is on every 竞技场 result screen: count the fight even if the title is unreadable.
-        unknown_result = not (is_win or is_loss) and "获得积分" in joined and "攻队战力" not in joined
-        if not (is_win or is_loss or unknown_result):
+        # The battle HUD (Skip / Auto bar) is never a result screen: 失控炼成阵 shows a live
+        # "获得积分" counter there (live 2026-12-12: taken for the result, the exit corner was
+        # clicked every 3 s through a 3-minute fight and the fight counted before it ended).
+        in_battle_hud = "skip" in joined or any(
+            normalize_text(b.text).startswith("auto") and b.norm_x < 0.15 and b.norm_y > 0.80 for b in obs.ocr_boxes
+        )
+        unknown_result = (
+            not (is_win or is_loss)
+            and job.mode_key != "yimo"
+            and not in_battle_hud
+            and "获得积分" in joined
+            and "攻队战力" not in joined
+        )
+        # 失控炼成阵 has no win/loss: "Challenge Completed" + 本次积分 (live 2026-12-12).
+        yimo_done = job.mode_key == "yimo" and ("challengecompleted" in joined or "本次积分" in joined)
+        if not (is_win or is_loss or unknown_result or yimo_done):
             self._result_counted = False
-        if is_win or is_loss or unknown_result:
+            job.exit_clicks = 0
+        if is_win or is_loss or unknown_result or yimo_done:
             if not self._result_counted and not job.battle_pending:
                 # Left over from an earlier run or another sub-mode: just leave it, count nothing.
                 self._result_counted = True
@@ -336,7 +370,23 @@ class ArenaStateMachine:
                 job.refreshes_done = 0
                 job.one_touch_clicked = False
                 job.ticks_idle = 0
-                if unknown_result:
+                if yimo_done:
+                    pts_label = find_box(obs, ("本次积分",), exact=True)
+                    pts = next(
+                        (
+                            b.text for b in obs.ocr_boxes
+                            if pts_label is not None and b.text.strip().isdigit()
+                            and abs(b.norm_y - pts_label.norm_y) < 0.03 and b.norm_x > pts_label.norm_x
+                        ),
+                        None,
+                    )
+                    self._rec(
+                        job,
+                        status="completed",
+                        action=f"「{job.title}」完成第 {job.fights_done} 次攻击" + (f"（本次积分 {pts}）" if pts else ""),
+                        reward=f"「{job.title}」攻击积分与道具",
+                    )
+                elif unknown_result:
                     self._rec(
                         job,
                         status="completed",
@@ -358,8 +408,13 @@ class ArenaStateMachine:
                         action=f"「{job.title}」完成第 {job.fights_done} 场挑战：结束（累计 {job.wins}胜 {job.losses}负，已计入日常次数）",
                     )
             btn = find_box(obs, ("确定", "确认", "返回"), exact=True)
-            # Otherwise the exit-door icon at the bottom-right (measured); never the 召唤/英雄 shortcuts.
-            t_px = btn.bbox.center if btn is not None else obs.viewport.to_px(0.968, 0.947)
+            # Otherwise the exit-door icon at the bottom-right (measured per mode: the 炼成阵 door
+            # sits further left, live 2026-12-12 20 clicks at the 竞技场 spot did nothing); never
+            # the 召唤/英雄 shortcuts. Still there after a few clicks: try the next measured spot.
+            spots = [(0.957, 0.941), (0.968, 0.947)] if job.mode_key == "yimo" else [(0.968, 0.947), (0.957, 0.941)]
+            spot = spots[(job.exit_clicks // 3) % len(spots)]
+            job.exit_clicks += 1
+            t_px = btn.bbox.center if btn is not None else obs.viewport.to_px(*spot)
             return ActionPlan(
                 kind=ActionKind.CLICK,
                 state=state_enum,
@@ -515,6 +570,25 @@ class ArenaStateMachine:
             wait_sec=1.3,
         )
 
+    @staticmethod
+    def _weakest_part_attack(obs: FrameObservation):
+        """The `攻击` button of the boss part with the lowest HP left (its `NN%` sits ~0.06 up-right)."""
+        pct_re = re.compile(r"^(\d{1,3})%$")
+        best = None
+        for b in obs.ocr_boxes:
+            if normalize_text(b.text) != "攻击" or b.norm_y > 0.85:
+                continue
+            pct = None
+            for p in obs.ocr_boxes:
+                m = pct_re.match(p.text.strip())
+                if m and -0.02 <= p.norm_x - b.norm_x <= 0.12 and -0.12 <= p.norm_y - b.norm_y <= 0.0:
+                    pct = int(m.group(1))
+                    break
+            key = pct if pct is not None and pct > 0 else 101
+            if best is None or key < best[0]:
+                best = (key, b)
+        return best[1] if best else None
+
     def _decide_yimo(
         self, job: _ArenaModeJob, obs: FrameObservation, joined: str, state_enum: ScreenState
     ) -> ActionPlan | None:
@@ -557,6 +631,18 @@ class ArenaStateMachine:
             return self.decide(obs)
 
         atk_btn = find_box(obs, ("战斗准备", "开始挑战", "挑战", "讨伐"))
+        if atk_btn is None:
+            # The boss page has one `攻击` per body part, each under the part's HP percentage
+            # (live 2026-12-12: none of the labels above exist there, 0 of 5 attempts were used).
+            atk_btn = self._weakest_part_attack(obs)
+        if atk_btn is None and "已破坏" in joined and find_box(obs, ("攻击次数",), exact=True) is not None:
+            self._rec(
+                job,
+                status="partial" if job.fights_done else "skipped",
+                skip_reason=f"「{job.title}」暴走锡樵夫的部位都已被破坏，没有可攻击的部位（已打 {job.fights_done} 场）",
+            )
+            self._next_job()
+            return self.decide(obs)
         if atk_btn is not None:
             return ActionPlan(
                 kind=ActionKind.CLICK,
