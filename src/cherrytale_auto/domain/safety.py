@@ -418,10 +418,16 @@ class DiamondSafetyGuard:
             and self._norm_distance(observation, (tx, ty), own) <= 0.02
         ):
             radius = min(radius, self._OWN_LABEL_RADIUS_NORM)
+        # The top-left back arrow sits next to the page title (`< 市集`, `< 特惠礼包`): leaving such a
+        # page is the safe move, yet the title is a spend word (live 2026-12-12: a run started on
+        # the 市集 page stopped at once). Only the title strip is ignored for that one click.
+        back_arrow = target_norm == "返回" and tx_norm <= 0.08 and ty_norm <= 0.10
         nearby_hits: list[str] = []
         for box in observation.ocr_boxes:
             box_norm = normalize_text(box.text)
             if not box_norm:
+                continue
+            if back_arrow and box.norm_x <= 0.22 and box.norm_y <= 0.09:
                 continue
             if "免费" in box_norm and ("免费礼包" in box_norm or "免费领取" in box_norm):
                 continue

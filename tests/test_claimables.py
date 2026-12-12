@@ -517,6 +517,118 @@ class YimoSkipTest(unittest.TestCase):
         self.assertNotEqual(m.decide(_obs(*self.HUD)).target_label, "Skip")
 
 
+# 任务 每日 tab, live 2026-12-12 13:00: chests 1/3/5 ready (badge row y≈0.089); the decoration at
+# (0.777, 0.115) reads as a badge too and stays after the claim.
+CHEST_BADGES = ((0.437, 0.089), (0.529, 0.088), (0.62, 0.088), (0.777, 0.115))
+CHEST_DECORATION = ((0.777, 0.115),)
+
+
+class MissionActivityChestTest(unittest.TestCase):
+    def test_ready_chest_is_claimed_then_next_tab(self) -> None:
+        from test_live_rewards import MISSION_TABS
+
+        m, report = _machine(claim_daily_weekly_missions=True)
+        self.assertEqual(m.decide(_obs(*MISSION_TABS)).target_label, "每日")
+        frame = _px(_obs(*MISSION_TABS), badges=CHEST_BADGES)
+        plan = m.decide(frame)
+        self.assertEqual(plan.target_label, "活跃度宝箱")
+        x, y = _norm(plan)
+        self.assertAlmostEqual(x, 0.419, delta=0.01)
+        self.assertAlmostEqual(y, 0.126, delta=0.01)
+        self.assertTrue(m.guard.verify_click(frame, plan).allowed)
+        self.assertIn("已领取「每日」任务活跃度宝箱", report.to_detailed_markdown())
+        # Claimed: only the decoration is left -> move on to the next tab.
+        self.assertEqual(m.decide(_px(_obs(*MISSION_TABS), badges=CHEST_DECORATION)).target_label, "每周")
+
+    def test_decoration_alone_is_not_a_chest(self) -> None:
+        from test_live_rewards import MISSION_TABS
+
+        m, _ = _machine(claim_daily_weekly_missions=True)
+        m.decide(_obs(*MISSION_TABS))
+        self.assertEqual(m.decide(_px(_obs(*MISSION_TABS), badges=CHEST_DECORATION)).target_label, "每周")
+
+
+# 公会大厅 with the 贡献奖励 button badged, and its popup (live 2026-12-12 13:05).
+GUILD_HALL_CONTRIB_BADGE = ((0.276, 0.636),)
+CONTRIB_POPUP = (
+    _box("贡献奖励", 0.503, 0.267), _box("将于17:30:44后刷新", 0.501, 0.323), _box("公会今日贡献值", 0.500, 0.361),
+    _box("1814", 0.502, 0.412), _box("100", 0.388, 0.578), _box("500", 0.482, 0.578), _box("800", 0.577, 0.578),
+    _box("1000", 0.673, 0.578), _box("完成任务，累积公会贡献值，获得丰富奖励呦～", 0.510, 0.631),
+)
+CONTRIB_CHESTS = ((0.409, 0.489), (0.503, 0.488), (0.598, 0.488))
+
+
+class GuildContributionChestTest(unittest.TestCase):
+    def test_donate_then_open_contribution_chests_then_close(self) -> None:
+        from test_live_rewards import GUILD_HALL
+
+        hall = GUILD_HALL + (_box("贡献奖励", 0.195, 0.662),)
+        m, report = _machine(claim_guild_gold_donate=True)
+        self.assertEqual(m.decide(_obs(*GUILD_MAIN)).target_label, "公会大厅")
+        self.assertEqual(m.decide(_px(_obs(*hall), badges=GUILD_HALL_CONTRIB_BADGE)).target_label, "捐献")
+        plan = m.decide(_px(_obs(*hall), badges=GUILD_HALL_CONTRIB_BADGE))
+        self.assertEqual(plan.target_label, "贡献奖励")
+        popup = _px(_obs(*CONTRIB_POPUP), badges=CONTRIB_CHESTS)
+        plan = m.decide(popup)
+        self.assertEqual(plan.target_label, "贡献奖励宝箱")
+        x, y = _norm(plan)
+        self.assertAlmostEqual(x, 0.389, delta=0.01)
+        self.assertAlmostEqual(y, 0.524, delta=0.01)
+        self.assertTrue(m.guard.verify_click(popup, plan).allowed)
+        closed = m.decide(_obs(*CONTRIB_POPUP))  # opened: no badges left
+        self.assertEqual(closed.target_label, "关闭")
+        self.assertTrue(m.guard.verify_click(_obs(*CONTRIB_POPUP), closed).allowed)
+        self.assertIn("已领取公会贡献奖励宝箱", report.to_detailed_markdown())
+
+    def test_no_badge_no_popup(self) -> None:
+        from test_live_rewards import GUILD_HALL
+
+        hall = GUILD_HALL + (_box("贡献奖励", 0.195, 0.662),)
+        m, report = _machine(claim_guild_gold_donate=True)
+        m.decide(_obs(*GUILD_MAIN))
+        m.decide(_obs(*hall))  # 捐献
+        self.assertIsNone(m.decide(_obs(*hall)))  # donate was the last phase: done
+        self.assertIn("没有可领的宝箱", report.to_detailed_markdown())
+
+
+class BackArrowOnShopPageTest(unittest.TestCase):
+    # 市集 page (live 2026-12-12 11:41): title next to the back arrow is a spend word.
+    MARKET = (
+        _box("市集", 0.060, 0.033), _box("LV", 0.30, 0.03), _box("28", 0.309, 0.030), _box("42332+", 0.496, 0.030),
+        _box("钻石市集", 0.095, 0.212), _box("1200", 0.349, 0.464), _box("3600", 0.523, 0.463),
+    )
+
+    def _plan(self, label, x, y):
+        from cherrytale_auto.domain.models import ActionKind, ActionPlan, ScreenState
+
+        return ActionPlan(kind=ActionKind.CLICK, state=ScreenState.LOBBY_NAV, reason="t",
+                          target_px=(int(1136 * x), int(640 * y)), target_label=label)
+
+    def test_back_arrow_leaves_the_shop(self) -> None:
+        from cherrytale_auto.domain.navigation import navigate_back_to_lobby
+        from cherrytale_auto.domain.safety import DiamondSafetyGuard
+        from test_live_rewards import RULES
+
+        guard = DiamondSafetyGuard(RULES.safety)
+        obs = _obs(*self.MARKET)
+        # Navigation alternates the home icon and the back arrow: both must get through.
+        self.assertTrue(guard.verify_click(obs, self._plan("返回主页", 0.977, 0.045)).allowed)
+        self.assertTrue(guard.verify_click(obs, self._plan("返回", 0.045, 0.056)).allowed)
+        plan = navigate_back_to_lobby(obs, guard, purpose_zh="领取奖励")
+        self.assertTrue(guard.verify_click(obs, plan).allowed, plan.target_label)
+
+    def test_title_and_shop_items_still_blocked(self) -> None:
+        from cherrytale_auto.domain.safety import DiamondSafetyGuard
+        from test_live_rewards import RULES
+
+        guard = DiamondSafetyGuard(RULES.safety)
+        obs = _obs(*self.MARKET)
+        self.assertFalse(guard.verify_click(obs, self._plan("市集", 0.060, 0.033)).allowed)
+        self.assertFalse(guard.verify_click(obs, self._plan("钻石市集", 0.095, 0.212)).allowed)
+        # "返回" aimed anywhere but the arrow gets no exemption.
+        self.assertFalse(guard.verify_click(obs, self._plan("返回", 0.10, 0.20)).allowed)
+
+
 class ClaimPixelDetectorTest(unittest.TestCase):
     def _canvas(self) -> np.ndarray:
         a = np.zeros((640, 1136, 3), np.uint8)

@@ -52,6 +52,9 @@ class _SubStep:
     mining_claims: int = 0
     mining_drags: int = 0
     mining_dispatched: bool = False
+    # 任务 每日/每周 activity chests and 公会大厅 贡献奖励 chests clicked.
+    chest_clicks: int = 0
+    contrib_opens: int = 0
 
 
 # Lobby entries drawn as icons without text (or with labels OCR often misses).
@@ -710,6 +713,30 @@ class RewardsStateMachine:
                     f"【任务领奖】在「{tab}」页点击「{btn.text}」",
                     confirm=(f"已领取「{tab}」任务奖励", f"{tab}任务奖励"),
                 )
+            # Activity chests above the list (1/3/5/7/9 points) carry the same orange badge when
+            # ready; one click opens every ready chest (live 2026-12-12: never clicked before,
+            # 15000 gold and materials a day left behind). The badge row is y 0.07-0.105: a
+            # decoration at y 0.115 also reads as a badge and stays after the claim.
+            chests = obs.badges_in(0.38, 0.07, 0.85, 0.105) if step.cur_tab in ("每日", "每周") else []
+            if chests and step.chest_clicks < 3:
+                step.chest_clicks += 1
+                bx, by = min(chests)
+                if step.chest_clicks == 1:
+                    step.claimed = True
+                    self._record(
+                        step,
+                        status="completed",
+                        action=f"已领取「{step.cur_tab}」任务活跃度宝箱",
+                        reward=f"{step.cur_tab}活跃度宝箱",
+                    )
+                return ActionPlan(
+                    kind=ActionKind.CLICK,
+                    state=state_enum,
+                    reason=f"【任务领奖】「{step.cur_tab}」活跃度宝箱亮着角标，点击领取",
+                    target_px=obs.viewport.to_px(bx - 0.018, by + 0.037),
+                    target_label="活跃度宝箱",
+                    wait_sec=1.5,
+                )
             if step.cur_tab not in step.done_tabs:
                 step.done_tabs.append(step.cur_tab)
 
@@ -978,6 +1005,38 @@ class RewardsStateMachine:
         best = max(sorted(cells), key=lambda n: max(len(line & signed) for line in lines(n)))
         return cells[best]
 
+    def _decide_guild_contrib_popup(
+        self, step: _SubStep, obs: FrameObservation, state_enum: ScreenState
+    ) -> ActionPlan:
+        """`贡献奖励` popup: click a badged chest (one click opens all ready ones), then close it."""
+        chests = obs.badges_in(0.33, 0.44, 0.78, 0.53)
+        if chests and step.chest_clicks < 3:
+            step.chest_clicks += 1
+            if step.chest_clicks == 1:
+                step.claimed = True
+                self._record(step, status="completed", action="已领取公会贡献奖励宝箱", reward="公会贡献奖励宝箱")
+            bx, by = min(chests)
+            return ActionPlan(
+                kind=ActionKind.CLICK,
+                state=state_enum,
+                reason="【公会贡献奖励】宝箱亮着角标，点击领取",
+                target_px=obs.viewport.to_px(bx - 0.02, by + 0.035),
+                target_label="贡献奖励宝箱",
+                wait_sec=1.5,
+            )
+        step.sub_tab_idx += 1  # done with 贡献奖励: close the popup (measured ×)
+        if step.chest_clicks == 0:
+            self._record(step, status="completed", action="检查公会贡献奖励：没有可领的宝箱")
+        return ActionPlan(
+            kind=ActionKind.CLICK,
+            state=state_enum,
+            reason="【公会贡献奖励】关闭弹窗（右上角 ×）",
+            target_px=obs.viewport.to_px(0.727, 0.270),
+            target_label="关闭",
+            allow_on_promo_dismiss=True,
+            wait_sec=1.0,
+        )
+
     def _decide_guild(
         self, step: _SubStep, obs: FrameObservation, joined: str, state_enum: ScreenState
     ) -> ActionPlan | None:
@@ -988,6 +1047,9 @@ class RewardsStateMachine:
             for name, on in (
                 ("signin", acfg.claim_guild_signin),
                 ("donate", acfg.claim_guild_gold_donate),
+                # 公会大厅 → 贡献奖励: chests for the guild's daily contribution (free; live
+                # 2026-12-12 four chests were left unclaimed).
+                ("contrib", acfg.claim_guild_gold_donate),  # same page as the donation
                 ("mining", acfg.claim_guild_mining),
             )
             if on
@@ -1015,12 +1077,19 @@ class RewardsStateMachine:
                 step.claimed = True
                 self._record(step, status="completed", action="已完成公会每日签到（点选宾果格子）", reward="公会签到奖励")
                 return self._click(step, ok, state_enum, "【公会签到】确认签到")
+        if (
+            step.sub_tab_idx < len(phases)
+            and phases[step.sub_tab_idx] == "contrib"
+            and "公会今日贡献值" in joined
+            and find_box(obs, ("贡献奖励",), roi=(0.40, 0.20, 0.62, 0.32), exact=True) is not None
+        ):
+            return self._decide_guild_contrib_popup(step, obs, state_enum)
         if page is None:
             return self._navigate_into_route(step, obs, state_enum)
         if step.sub_tab_idx >= len(phases):
             return None
         phase = phases[step.sub_tab_idx]
-        want_page = {"signin": "公会签到", "donate": "公会大厅", "mining": "公会挖矿"}[phase]
+        want_page = {"signin": "公会签到", "donate": "公会大厅", "contrib": "公会大厅", "mining": "公会挖矿"}[phase]
 
         if page != want_page:
             if page == "公会":
@@ -1116,6 +1185,17 @@ class RewardsStateMachine:
                 reward="公会贡献",
             )
             return self._click(step, btn, state_enum, "【公会捐献】只点初级捐献的「捐献 5000 金币」按钮")
+
+        if phase == "contrib":
+            btn = find_box(obs, ("贡献奖励",), roi=(0.05, 0.58, 0.40, 0.72), exact=True)
+            lit = btn is not None and obs.badges_in(btn.norm_x, btn.norm_y - 0.06, btn.norm_x + 0.12, btn.norm_y)
+            if lit and step.contrib_opens < 2:
+                step.contrib_opens += 1
+                return self._click(step, btn, state_enum, "【公会】「贡献奖励」亮着角标，点开领取宝箱", wait_sec=1.3)
+            if step.chest_clicks == 0:
+                self._record(step, status="completed", action="检查公会贡献奖励：没有可领的宝箱")
+            step.sub_tab_idx += 1
+            return self._decide_guild(step, obs, joined, state_enum)
 
         # mining: claim every finished dig (each row has its own 领取), then dispatch idle heroes.
         # Live 2026-12-11: "可执行个人数量 0/8" was read as "all dispatched" while four finished
