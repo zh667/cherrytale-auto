@@ -42,6 +42,11 @@ _LEVEL_LOCK_RE = re.compile(r"^l?v(\d+)$")
 _REQ_LV_TEXT_RE = re.compile(r"达到(\d+)级")
 _PEOPLE_LIMIT_RE = re.compile(r"以([1-4])人完成关卡")
 _HERO_LV_RE = re.compile(r"^l?v(\d+)$")
+# Field hero HUD power line, e.g. 「战力：4250」 (OCR sometimes prefixes a stray digit: 「5战力：54373」).
+_FIELD_POWER_RE = re.compile(r"战力(\d{3,})")
+_FIELD_ROI = (0.05, 0.12, 0.66, 0.70)
+_SWAP_MAX_ATTEMPTS = 3
+_START_RETRY_AFTER_SEC = 4.0
 _STAGE_DIGIT_RE = re.compile(r"^[1-9]$")
 _DROP_LIMIT_RE = re.compile(r"^\d+/\d+$")
 
@@ -167,6 +172,10 @@ class CrusadeStateMachine:
         self._pre_deploy_power: str = ""
         self._one_touch_clicked_for_stage: bool = False
         self._undeploy_slot_cursor: int = 0
+        self._swap_attempts: int = 0
+        self._last_start_click_ts: float = -1e9
+        self._one_touch_settle: int = 0
+        self._one_touch_last_sig: tuple[int, ...] | None = None
 
         self._stage_prep_same_hash: str = ""
         self._stage_prep_clicks_on_hash: int = 0
@@ -303,6 +312,10 @@ class CrusadeStateMachine:
         self._toggled_element_icon = ""
         self._pre_deploy_power = ""
         self._one_touch_clicked_for_stage = False
+        self._swap_attempts = 0
+        self._undeploy_slot_cursor = 0
+        self._one_touch_settle = 0
+        self._one_touch_last_sig = None
 
     def _record_attempted_incomplete_stage(self) -> None:
         if self._active_stage_area is not None and self._active_stage_no > 0:
@@ -318,14 +331,26 @@ class CrusadeStateMachine:
         area: CrusadeAreaInfo | None,
         stage_no: int,
         stage_title: str,
+        *,
+        check_attempted: bool = True,
     ) -> tuple[bool, str]:
         """Decide whether a stage in `< 关卡` / `< 组队` should be skipped without spending stamina."""
         if (
-            area is not None
-            and stage_no > 0
-            and (self._area_key(area), stage_no) in self._attempted_incomplete_stages
-        ) or (stage_title and stage_title in self._attempted_incomplete_titles):
-            return True, "本轮已尝试过该关但未满三星（按设定不重打，跳往下一关）"
+            (self._config.skip_three_star_stages or self._config.sweep_from_start)
+            and len(stars) >= 3
+            and all(c.achieved for c in stars)
+        ):
+            # Checked first so the log tells a finished stage apart from one merely fought already.
+            return True, "已满 3/3 星，跳过不重复打"
+        if check_attempted and (
+            (
+                area is not None
+                and stage_no > 0
+                and (self._area_key(area), stage_no) in self._attempted_incomplete_stages
+            )
+            or (stage_title and stage_title in self._attempted_incomplete_titles)
+        ):
+            return True, "本轮已经打过该关（按设定不重打，跳往下一关）"
 
         if len(stars) < 3:
             return False, ""
@@ -588,6 +613,15 @@ class CrusadeStateMachine:
     def _find_lowest_deployed_hero_px(self, observation: FrameObservation) -> tuple[tuple[int, int], str]:
         """Locate a deployed hero's clickable `Role_Btn` body on the left/center formation field."""
         vp = observation.viewport
+        # The HUD power line above each field hero reads reliably (the Lv line often comes out as
+        # 「+Lv.28★」/「Ly28★南」, and the old fixed fallback spots were off the field - live
+        # 2026-12-12 the 2-1-4 wind swap never happened). Tapping a field hero takes it off.
+        powered = self._field_hero_powers(observation)
+        if powered:
+            power, pbox = powered[self._undeploy_slot_cursor % len(powered)]
+            self._undeploy_slot_cursor += 1
+            ty = min(pbox.bbox.center[1] + int(round(0.12 * vp.height)), vp.top + int(round(0.75 * vp.height)))
+            return (pbox.bbox.center[0], ty), f"战力 {power} 的角色"
         lv_candidates: list[tuple[int, OcrBox]] = []
         for b in observation.ocr_boxes:
             if not (0.05 <= b.norm_x <= 0.66 and 0.12 <= b.norm_y <= 0.68):
@@ -620,6 +654,18 @@ class CrusadeStateMachine:
             vp.left + int(round(nx * vp.width)),
             vp.top + int(round(ny * vp.height)),
         ), "场上末位角色"
+
+    def _field_hero_powers(self, observation: FrameObservation) -> list[tuple[int, OcrBox]]:
+        """(power, box) of each field hero's HUD power line, weakest first."""
+        x0, y0, x1, y1 = _FIELD_ROI
+        out: list[tuple[int, OcrBox]] = []
+        for b in observation.ocr_boxes:
+            if not (x0 <= b.norm_x <= x1 and y0 <= b.norm_y <= y1):
+                continue
+            m = _FIELD_POWER_RE.search(normalize_text(b.text))
+            if m:
+                out.append((int(m.group(1)), b))
+        return sorted(out, key=lambda item: item[0])
 
     def _is_filtered_hero_already_in_team(self, observation: FrameObservation) -> bool:
         """Return True if any hero in the filtered right-hand list is already deployed on the team."""
@@ -716,6 +762,10 @@ class CrusadeStateMachine:
             self._active_stage_area,
             self._active_stage_no,
             self._active_stage_title,
+            # Not here: right after 「战斗开始」 the team page lingers a frame or two while the battle
+            # loads, and a back tap then would abort the fight (live 2026-12-12). The detail page
+            # (`< 关卡`) is where an already-fought stage gets skipped.
+            check_attempted=False,
         )
         if should_skip:
             self.stats.skipped_three_star_stages += 1
@@ -763,6 +813,8 @@ class CrusadeStateMachine:
                 t_box, t_label = auto_team
                 self._one_touch_clicked_for_stage = True
                 self._toggled_element_icon = ""
+                self._one_touch_settle = 1
+                self._one_touch_last_sig = None  # the pre-click line-up must not count as "settled"
                 return ActionPlan(
                     kind=ActionKind.CLICK,
                     state=ScreenState.STAGE_PREP,
@@ -773,6 +825,23 @@ class CrusadeStateMachine:
                     matched_box=t_box,
                 )
             self._one_touch_clicked_for_stage = True
+
+        # 2.6 Let the one-touch line-up settle: a frame grabbed mid-animation still shows the old
+        # team, and the catalog pre-check then "finds" a hero who is about to leave (live
+        # 2026-12-12 2-2-2: 唐吉诃德 from the previous stage → wind marked met → fought without
+        # wind). Wait until the field power lines read the same twice in a row.
+        if self._one_touch_settle:
+            sig = tuple(p for p, _ in self._field_hero_powers(observation))
+            if sig != self._one_touch_last_sig and self._one_touch_settle <= 4:
+                self._one_touch_settle += 1
+                self._one_touch_last_sig = sig
+                return ActionPlan(
+                    kind=ActionKind.WAIT,
+                    state=ScreenState.STAGE_PREP,
+                    reason="等待「一键组队」换人动画结束、场上阵容稳定后再核对三星条件",
+                    wait_sec=0.6,
+                )
+            self._one_touch_settle = 0
 
         # 3. Auto-check & swap team for unmet element/type/people-limit star conditions
         if self._config.auto_adjust_team:
@@ -912,6 +981,8 @@ class CrusadeStateMachine:
                             s for s in self._pending_req_filters if s[1] not in self._team_checked_filters
                         ]
                         if not rem_e and not rem_f and not (0 < self._pending_max_team_size < 5):
+                            if self._config.incomplete_three_star_action == "skip_next":
+                                self._record_attempted_incomplete_stage()
                             return ActionPlan(
                                 kind=ActionKind.CLICK,
                                 state=ScreenState.STAGE_PREP,
@@ -924,12 +995,15 @@ class CrusadeStateMachine:
                         continue
 
                     # Team lacks this required attribute! Check if team already has 5 deployed heroes
-                    lv_count = sum(
-                        1
-                        for b in observation.ocr_boxes
-                        if 0.05 <= b.norm_x <= 0.66
-                        and 0.12 <= b.norm_y <= 0.68
-                        and _HERO_LV_RE.match(normalize_text(b.text))
+                    lv_count = max(
+                        sum(
+                            1
+                            for b in observation.ocr_boxes
+                            if 0.05 <= b.norm_x <= 0.66
+                            and 0.12 <= b.norm_y <= 0.68
+                            and _HERO_LV_RE.match(normalize_text(b.text))
+                        ),
+                        len(self._field_hero_powers(observation)),
                     )
                     slot_cap = (
                         self._pending_max_team_size
@@ -952,7 +1026,7 @@ class CrusadeStateMachine:
                         )
                     top_card = self._pick_preferred_card(observation)
                     self._pre_deploy_power = self._find_team_power_str(observation)
-                    self._team_swap_phase = "verify_or_undeploy"
+                    self._team_swap_phase = "verify_after_deploy"
                     self.stats.team_swaps += 1
                     return ActionPlan(
                         kind=ActionKind.CLICK,
@@ -985,10 +1059,44 @@ class CrusadeStateMachine:
                         wait_sec=self._rules.timings.post_click_delay_sec,
                     )
 
+                if self._team_swap_phase == "verify_after_deploy":
+                    # Only a gold-framed card in the filtered list proves the swap happened.
+                    if self._is_filtered_hero_already_in_team(observation):
+                        _mark_current_req_done()
+                        continue
+                    if self._swap_attempts + 1 >= _SWAP_MAX_ATTEMPTS:
+                        _mark_current_req_done()
+                        self.stats.report.record_task(
+                            "crusade",
+                            status="partial",
+                            skip_reason=(
+                                f"{self._active_stage_title or '当前关'}：试了 {_SWAP_MAX_ATTEMPTS} 次都没能把"
+                                f"「{req_target}」角色换上场，这一条三星条件本轮未满足"
+                            ),
+                        )
+                        continue
+                    self._swap_attempts += 1
+                    if self._field_hero_powers(observation):
+                        undep_px, undep_desc = self._find_lowest_deployed_hero_px(observation)
+                        self._team_swap_phase = "deploy_top_card"
+                        return ActionPlan(
+                            kind=ActionKind.CLICK,
+                            state=ScreenState.STAGE_PREP,
+                            reason=(
+                                f"「{req_target}」角色还没上场（第 {self._swap_attempts} 次重试），"
+                                f"先点击下阵{undep_desc}腾出位置"
+                            ),
+                            target_px=undep_px,
+                            target_label=f"下阵({undep_desc})",
+                            wait_sec=self._rules.timings.post_click_delay_sec,
+                        )
+                    self._team_swap_phase = "deploy_top_card"
+                    continue
+
                 if self._team_swap_phase == "deploy_top_card":
                     if observation.hero_cards:
                         top_card = self._pick_preferred_card(observation)
-                        _mark_current_req_done()
+                        self._team_swap_phase = "verify_after_deploy"
                         self.stats.team_swaps += 1
                         return ActionPlan(
                             kind=ActionKind.CLICK,
@@ -1025,6 +1133,16 @@ class CrusadeStateMachine:
                     )
 
         # 4. Empty-team safety fallback + Launch Battle (`战斗开始`)
+        # The team page lingers while the battle loads, and OCR can take 6-7 s on a busy PC; a second
+        # tap then lands inside the battle on the 「目标连线」 pause button (live 2026-12-12 2-4-5).
+        since_start = observation.timestamp - self._last_start_click_ts
+        if 0 <= since_start < _START_RETRY_AFTER_SEC:
+            return ActionPlan(
+                kind=ActionKind.WAIT,
+                state=ScreenState.STAGE_PREP,
+                reason=f"刚点过「{start_label}」，等待进入战斗（{since_start:.1f} 秒）",
+                wait_sec=1.0,
+            )
         if observation.frame_hash and observation.frame_hash == self._stage_prep_same_hash:
             self._stage_prep_clicks_on_hash += 1
         else:
@@ -1050,6 +1168,11 @@ class CrusadeStateMachine:
                     matched_box=t_box,
                 )
 
+        if self._config.incomplete_three_star_action == "skip_next":
+            # Fought once this run: not again, even if the result screen's stars were misread
+            # (live 2026-12-12: 2-1-4 was fought three times in one sweep).
+            self._record_attempted_incomplete_stage()
+        self._last_start_click_ts = observation.timestamp
         return ActionPlan(
             kind=ActionKind.CLICK,
             state=ScreenState.STAGE_PREP,
@@ -2555,6 +2678,33 @@ class CrusadeStateMachine:
                         target_label=box.text,
                         wait_sec=self._rules.timings.post_click_delay_sec,
                         matched_box=box,
+                    ),
+                )
+
+            # 7c2. In-battle 「目标连线」 pause page (battle frozen): top-left 「返回战斗」. Only the arrow
+            # icon left of the text reacts to taps (live 2026-12-12). Its white icon row also fooled
+            # the story ⏩ detector below for 14 minutes.
+            back_to_battle = next(
+                (
+                    b for b in observation.ocr_boxes
+                    if b.norm_x <= 0.30 and b.norm_y <= 0.25 and "返回战斗" in normalize_text(b.text)
+                ),
+                None,
+            )
+            if back_to_battle is not None and any(
+                k in joined for k in ("战斗类型", "攻击目标", "显示被动效果")
+            ):
+                vp = observation.viewport
+                arrow_x = back_to_battle.bbox.left - int(round(0.030 * vp.width))
+                return self._finalize(
+                    observation,
+                    ActionPlan(
+                        kind=ActionKind.CLICK,
+                        state=ScreenState.BATTLE_ACTIVE,
+                        reason="战斗被暂停在「目标连线」说明页，点击左上角「返回战斗」继续战斗",
+                        target_px=(max(arrow_x, vp.left + 2), back_to_battle.bbox.center[1]),
+                        target_label="返回战斗",
+                        wait_sec=self._rules.timings.post_click_delay_sec,
                     ),
                 )
 

@@ -836,7 +836,8 @@ class TestCrusadeStateMachine(unittest.TestCase):
         self.assertEqual(p_c1.kind, ActionKind.CLICK)
         p_c2 = sm.decide(obs([start_box], ts=7.9, h="prep_same"))
         self.assertEqual(p_c2.kind, ActionKind.WAIT)
-        p_c3 = sm.decide(obs([start_box], ts=9.0, h="prep_same"))
+        # 「战斗开始」 itself waits 4 s before a second tap (battle may still be loading).
+        p_c3 = sm.decide(obs([start_box], ts=11.5, h="prep_same"))
         self.assertEqual(p_c3.kind, ActionKind.CLICK)
 
         # 4. Completing `1-4` (first item in `1-4, 1-5` queue) marks `1-4` completed without stopping yet,
@@ -1077,6 +1078,9 @@ class TestCrusadeStateMachine(unittest.TestCase):
         p_ot = sm_auto.decide(obs([sort_box, one_touch_box, start_box], ts=2.5, h="tm2"))
         self.assertEqual(p_ot.target_label, "一键组队")
 
+        # One settle frame while the one-touch animation plays, then the line-up reads the same twice.
+        p_settle = sm_auto.decide(obs([sort_box, one_touch_box, start_box], ts=3.2, h="tm2"))
+        self.assertEqual(p_settle.kind, ActionKind.WAIT)
         p_water = sm_auto.decide(obs([sort_box, one_touch_box, start_box], ts=4.0, h="tm2"))
         self.assertEqual(p_water.target_label, "筛选(水系)")
         assert p_water.target_px is not None
@@ -1304,3 +1308,133 @@ class SweepRewindDragTest(unittest.TestCase):
         plans = [sm.decide(_map_at("2-6", "隐藏之力", None, float(i))) for i in range(1, 40)]
         self.assertEqual(plans[-1].kind, ActionKind.STOP)
         self.assertLessEqual(sum(p.kind == ActionKind.DRAG for p in plans), 30)
+
+
+class VerifiedTeamSwapTest(unittest.TestCase):
+    """Live 2026-12-12 2-1-4: the field Lv lines read 「+Lv.28★」/「Ly28★南」, the undeploy tap fell back
+    to a spot off the field, the wind hero was never deployed, the bot fought anyway (three times)."""
+
+    WIND_STARS = (
+        StarConditionItem("关卡通关", True, Rect(550, 170, 630, 190)),
+        StarConditionItem("队伍中有风系英雄", False, Rect(550, 205, 700, 225)),
+        StarConditionItem("在60秒内通关", True, Rect(550, 240, 680, 260)),
+    )
+    START = box("战斗开始", 1010, 580, 110, 34)
+    SORT = box("筛选", 860, 64, 50, 20)
+    # Field HUD power lines (live 2-1-4 positions), weakest = 4250.
+    POWERS = [
+        _cbox("战力：57619", 0.526, 0.192, 90), _cbox("战力：22409", 0.435, 0.277, 90),
+        _cbox("5战力：54373", 0.607, 0.361, 100), _cbox("战力：4250", 0.422, 0.480, 80),
+        _cbox("战力：13279", 0.549, 0.522, 90),
+    ]
+
+    def _cards(self, deployed: bool):
+        return (HeroCardSlot(center_px=(943, 170), norm_y=0.266, is_deployed=deployed, label="唐吉诃德+1"),)
+
+    def _to_team_page(self, sm: CrusadeStateMachine) -> None:
+        sm.decide(obs([box("关卡", 30, 12, 66, 26), box("战斗准备", 965, 502, 92, 32),
+                       box("2-1欢乐镇的糖衣关卡4", 700, 110, 200, 30)], ts=1.0, h="d", stars=self.WIND_STARS))
+        p = sm.decide(obs([self.SORT, self.START, *self.POWERS], ts=2.0, h="t0"))
+        self.assertEqual(p.target_label, "筛选(风系)")
+
+    def test_undeploys_by_power_line_and_checks_the_swap(self) -> None:
+        sm = CrusadeStateMachine(load_crusade_rules(), RunConfig())
+        self._to_team_page(sm)
+        p = sm.decide(obs([self.SORT, self.START, *self.POWERS], ts=3.0, h="t1", cards=self._cards(False)))
+        self.assertEqual(p.target_label, "下阵(战力 4250 的角色)")
+        self.assertAlmostEqual(p.target_px[1] / 640, 0.480 + 0.12, delta=0.01)
+        p = sm.decide(obs([self.SORT, self.START, *self.POWERS[:3], self.POWERS[4]], ts=4.0, h="t2",
+                          cards=self._cards(False)))
+        self.assertEqual(p.target_label, "上阵(唐吉诃德+1)")
+        # The tap did not take: the card has no gold frame -> no battle yet, try again.
+        p = sm.decide(obs([self.SORT, self.START, *self.POWERS], ts=5.0, h="t3", cards=self._cards(False)))
+        self.assertTrue(p.target_label.startswith("下阵("), p.target_label)
+        self.assertIn("重试", p.reason)
+        p = sm.decide(obs([self.SORT, self.START, *self.POWERS[1:]], ts=6.0, h="t4", cards=self._cards(False)))
+        self.assertEqual(p.target_label, "上阵(唐吉诃德+1)")
+        p = sm.decide(obs([self.SORT, self.START, *self.POWERS[1:]], ts=7.0, h="t5", cards=self._cards(True)))
+        self.assertEqual(p.target_label, "战斗开始")
+
+    def test_gives_up_after_three_tries_and_says_so(self) -> None:
+        sm = CrusadeStateMachine(load_crusade_rules(), RunConfig())
+        self._to_team_page(sm)
+        labels = []
+        for i in range(12):
+            p = sm.decide(obs([self.SORT, self.START, *self.POWERS], ts=3.0 + i, h=f"g{i}", cards=self._cards(False)))
+            labels.append(p.target_label)
+            if p.target_label == "战斗开始":
+                break
+        self.assertEqual(labels[-1], "战斗开始")
+        self.assertEqual(sum(l.startswith("上阵(") for l in labels), 3)
+        self.assertIn("没能把「风」角色换上场", sm.stats.report.to_detailed_markdown())
+
+    def test_a_stage_fought_once_is_not_fought_again_in_skip_next_mode(self) -> None:
+        sm = CrusadeStateMachine(load_crusade_rules(), RunConfig(sweep_from_start=True,
+                                                                 incomplete_three_star_action="skip_next"))
+        sm._sweep_rewind_done = True
+        detail = [box("关卡", 30, 12, 66, 26), box("战斗准备", 965, 502, 92, 32),
+                  box("2-1欢乐镇的糖衣关卡4", 700, 110, 200, 30)]
+        sm.decide(obs(detail, ts=1.0, h="d1", stars=self.WIND_STARS))
+        sm.decide(obs([self.SORT, self.START, *self.POWERS], ts=2.0, h="t0"))
+        p = sm.decide(obs([self.SORT, self.START, *self.POWERS], ts=3.0, h="t1", cards=self._cards(True)))
+        self.assertEqual(p.target_label, "战斗开始")
+        sm.decide(obs([box("自动战斗中无法操作", 480, 560)], ts=10.0, h="b"))
+        # Victory screen whose stars were not read -> back on the same stage's detail later.
+        p = sm.decide(obs(detail, ts=60.0, h="d2", stars=self.WIND_STARS))
+        self.assertNotEqual(p.target_label, "战斗准备")
+        self.assertIn("打过", p.reason)
+
+    def test_team_page_lingering_after_start_is_not_backed_out_of(self) -> None:
+        sm = CrusadeStateMachine(load_crusade_rules(), RunConfig(sweep_from_start=True,
+                                                                 incomplete_three_star_action="skip_next"))
+        sm._sweep_rewind_done = True
+        sm.decide(obs([box("关卡", 30, 12, 66, 26), box("战斗准备", 965, 502, 92, 32),
+                       box("2-1欢乐镇的糖衣关卡4", 700, 110, 200, 30)], ts=1.0, h="d1", stars=self.WIND_STARS))
+        sm.decide(obs([self.SORT, self.START, *self.POWERS], ts=2.0, h="t0"))
+        p = sm.decide(obs([self.SORT, self.START, *self.POWERS], ts=3.0, h="t1", cards=self._cards(True)))
+        self.assertEqual(p.target_label, "战斗开始")
+        # Same team page one frame later (battle still loading, 2-1 star list on the left).
+        p = sm.decide(obs([self.SORT, self.START, *self.POWERS], ts=4.5, h="t2", cards=self._cards(True),
+                          stars=self.WIND_STARS))
+        self.assertNotIn("返回", p.target_label, p.reason)
+
+    def test_one_touch_stale_frame_does_not_satisfy_wind(self) -> None:
+        """Live 2026-12-12 2-2-2: the frame after 「一键组队」 still showed last stage's 唐吉诃德."""
+        sm = CrusadeStateMachine(load_crusade_rules(), RunConfig(team_build_mode="auto_power"))
+        sm.decide(obs([box("关卡", 30, 12, 66, 26), box("战斗准备", 965, 502, 92, 32),
+                       box("2-2糖衣下的真相关卡2", 700, 110, 200, 30)], ts=1.0, h="d", stars=self.WIND_STARS))
+        one_touch = _cbox("一键组队", 0.753, 0.930, 100)
+        old_team = [*self.POWERS[:4], _cbox("战力：9000", 0.549, 0.522, 90), _cbox("唐吉诃德+1", 0.554, 0.547, 90)]
+        p = sm.decide(obs([self.SORT, self.START, one_touch, *old_team], ts=2.0, h="o0"))
+        self.assertEqual(p.target_label, "一键组队")
+        labels = []
+        for i, field in enumerate([old_team, self.POWERS, self.POWERS]):
+            p = sm.decide(obs([self.SORT, self.START, one_touch, *field], ts=3.0 + i, h=f"o{i + 1}"))
+            labels.append(p.target_label or p.kind.name)
+        self.assertEqual(labels[-1], "筛选(风系)", labels)
+
+
+class BattlePauseAndStartRetryTest(unittest.TestCase):
+    """Live 2026-12-12 2-4-5: a second 「战斗开始」 tap (team page still showing, slow OCR) opened the
+    in-battle 「目标连线」 pause page; the story ⏩ detector then tapped empty space for 14 minutes."""
+
+    def test_pause_page_taps_the_back_arrow_not_story_skip(self) -> None:
+        sm = CrusadeStateMachine(load_crusade_rules(), RunConfig())
+        page = [_cbox("返回战斗", 0.151, 0.153, 90), _cbox("战斗类型", 0.161, 0.233, 70),
+                _cbox("镇守型", 0.124, 0.275, 50), _cbox("我方攻击目标", 0.159, 0.794, 90),
+                _cbox("显示被动效果", 0.175, 0.861, 90)]
+        p = sm.decide(obs(page, ts=1.0, h="p", story_skip_px=(1412, 756)))
+        self.assertEqual(p.target_label, "返回战斗")
+        self.assertLess(p.target_px[0] / 1136, 0.12)
+
+    def test_no_second_start_tap_while_the_team_page_lingers(self) -> None:
+        sm = CrusadeStateMachine(load_crusade_rules(), RunConfig(team_build_mode="player_custom"))
+        start = box("战斗开始", 1010, 580, 110, 34)
+        sort_ = box("筛选", 860, 64, 50, 20)
+        p = sm.decide(obs([sort_, start], ts=10.0, h="s1"))
+        self.assertEqual(p.target_label, "战斗开始")
+        # Live frames kept changing (loading animation), so the same-frame debounce did not apply.
+        p = sm.decide(obs([sort_, start], ts=12.0, h="s2"))
+        self.assertEqual(p.kind, ActionKind.WAIT)
+        p = sm.decide(obs([sort_, start], ts=15.0, h="s3"))
+        self.assertEqual(p.target_label, "战斗开始")

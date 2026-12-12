@@ -360,11 +360,14 @@ class TestConfigAndVisionUtils(unittest.TestCase):
         # 2. Live dark-charcoal right hero panel (`rgb=(65, 58, 60)`): undeployed card MUST NOT false-positive!
         team_img = Image.new("RGB", (1136, 640), (65, 58, 60))
         t_draw = ImageDraw.Draw(team_img)
-        # Row 1 (`y=162`): deployed (red corner ribbon + gold checkmark over dark portrait)
-        t_draw.rectangle([782, 132, 808, 148], fill=(215, 90, 95))
-        t_draw.rectangle([802, 148, 842, 176], fill=(235, 198, 65))
-        # Row 2 (`y=240`): undeployed (normal bright face portrait, no red ribbon, no gold checkmark)
-        t_draw.rectangle([782, 210, 848, 270], fill=(155, 158, 165))
+        # Row 1 (`y~160`): deployed - thick gold frame round the portrait + gold `✔` in the middle.
+        t_draw.rectangle([795, 131, 859, 191], fill=(90, 70, 70))
+        t_draw.rectangle([795, 131, 859, 191], outline=(245, 205, 60), width=6)
+        t_draw.rectangle([814, 150, 840, 172], fill=(245, 205, 60))
+        # Row 2 (`y~238`): undeployed golden-brown monster portrait (live 巨杉树魔: gold in the
+        # middle of a dark picture, no gold frame) - the old rule took it for deployed.
+        t_draw.rectangle([795, 208, 859, 268], fill=(70, 52, 40))
+        t_draw.rectangle([812, 222, 842, 254], fill=(215, 172, 60))
         team_ocr = (
             OcrBox("战斗开始", 0.99, Rect(950, 560, 1080, 605), 0.89, 0.91, (0.83, 0.87, 0.95, 0.95)),
             OcrBox("亚瑟+2", 0.98, Rect(865, 138, 940, 160), 0.79, 0.23, (0.76, 0.21, 0.83, 0.25)),

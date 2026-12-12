@@ -338,6 +338,36 @@ def _clean_hero_base_name(raw: str) -> str:
     return norm
 
 
+def _yellow_mask(patch: np.ndarray) -> np.ndarray:
+    r = patch[..., 0].astype(np.int16)
+    g = patch[..., 1].astype(np.int16)
+    b = patch[..., 2].astype(np.int16)
+    return (r > 200) & (g > 165) & (b < 120) & ((r - b) > 110)
+
+
+def _portrait_gold_frame(cropped_rgb: np.ndarray, cy: float) -> tuple[float, float]:
+    """(yellow share of the frame ring, yellow share of the centre) of the card portrait at `cy`.
+
+    Portrait square on the 1136x640 canvas: x 0.698-0.758, cy +- 0.052; the ring is that square
+    minus x 0.708-0.748, cy +- 0.040; the centre (where `✔` sits) x 0.712-0.744, cy +- 0.030.
+    """
+    ch, cw, _ = cropped_rgb.shape
+
+    def box(x0: float, x1: float, y0: float, y1: float) -> np.ndarray:
+        return cropped_rgb[
+            max(int(y0 * ch), 0) : max(int(y1 * ch), 0), max(int(x0 * cw), 0) : max(int(x1 * cw), 0)
+        ]
+
+    outer = box(0.698, 0.758, cy - 0.052, cy + 0.052)
+    inner = box(0.708, 0.748, cy - 0.040, cy + 0.040)
+    centre = box(0.712, 0.744, cy - 0.030, cy + 0.030)
+    ring_area = outer.shape[0] * outer.shape[1] - inner.shape[0] * inner.shape[1]
+    if outer.size == 0 or centre.size == 0 or ring_area <= 0:
+        return 0.0, 0.0
+    ring_yellow = int(_yellow_mask(outer).sum()) - int(_yellow_mask(inner).sum())
+    return max(ring_yellow, 0) / ring_area, float(_yellow_mask(centre).mean())
+
+
 def extract_hero_cards(
     cropped_rgb: np.ndarray,
     viewport: Rect,
@@ -346,9 +376,9 @@ def extract_hero_cards(
     """Detect visible hero cards in `Fight_team_Anime` and whether each card is deployed.
 
     In live WebGL v2.3.0, the right-hand row text panel (`x_norm in [0.77..0.97]`) is dark charcoal
-    on ALL rows (deployed and undeployed alike), whereas deployed rows display a pink/red top-left
-    `出战` ribbon + dimmed `Image_dark` + gold `✔` checkmark on the hero portrait square
-    (`x_norm in [0.690..0.750]`) AND match the field `Role2DHUD` hero names.
+    on ALL rows (deployed and undeployed alike); a deployed row's portrait square
+    (`x_norm in [0.698..0.758]`) has a thick gold frame and a gold `✔`, and its name matches a
+    field `Role2DHUD` hero name.
     """
     ch, cw, _ = cropped_rgb.shape
     if cw < 100 or ch < 100:
@@ -489,37 +519,13 @@ def extract_hero_cards(
                 p80 = 200.0
             visual_deployed = p80 <= 150.0
         else:
-            # Inspect hero portrait square (`x in [0.690..0.748]`): top-left pink/red `出战` ribbon
-            # + center gold `✔` checkmark over darkened `Image_dark`
-            rx0, rx1 = int(round(0.688 * cw)), max(int(round(0.712 * cw)), int(round(0.688 * cw)) + 1)
-            ry0, ry1 = max(rel_y - int(round(0.048 * ch)), 0), max(rel_y - int(round(0.020 * ch)), 1)
-            ribbon = cropped_rgb[ry0:ry1, rx0:rx1]
-            ribbon_warm = False
-            if ribbon.size > 0 and ry1 > ry0:
-                rr = ribbon[:, :, 0].astype(np.float32)
-                rg = ribbon[:, :, 1].astype(np.float32)
-                ribbon_warm = (
-                    float(np.mean(rr - rg)) >= 24.0
-                    and float(np.mean(rr)) >= 125.0
-                    and float(np.mean(rg)) < 225.0
-                )
-
-            cx0, cx1 = int(round(0.704 * cw)), max(int(round(0.744 * cw)), int(round(0.704 * cw)) + 1)
-            cy0 = max(rel_y - int(round(0.022 * ch)), 0)
-            cy1 = min(rel_y + int(round(0.022 * ch)), ch)
-            chk_patch = cropped_rgb[cy0:cy1, cx0:cx1]
-            gold_chk_ratio = 0.0
-            p25_lum = 200.0
-            if chk_patch.size > 0 and cy1 > cy0:
-                cr = chk_patch[:, :, 0].astype(np.int16)
-                cg = chk_patch[:, :, 1].astype(np.int16)
-                cb = chk_patch[:, :, 2].astype(np.int16)
-                gold_chk_ratio = float(np.mean((cr > 160) & (cg > 130) & ((cr - cb) > 55)))
-                clum = 0.299 * cr + 0.587 * cg + 0.114 * cb
-                p25_lum = float(np.percentile(clum, 25))
-            visual_deployed = (ribbon_warm and gold_chk_ratio >= 0.06) or (
-                gold_chk_ratio >= 0.20 and p25_lum <= 115.0
-            )
+            # A deployed card wears a thick gold frame round its portrait plus a big gold `✔` in the
+            # middle. Live 2026-12-12 (2-1-4, 风 filter): frame ring yellow share 0.146-0.258 and centre
+            # 0.127-0.150 on the 5 deployed cards, ring <= 0.058 / centre <= 0.030 on 7 others. The old
+            # "gold in the centre + dark" rule took the golden-brown 巨杉树魔 portrait for deployed (and
+            # missed 织女), so the bot fought 2-1-2 without the required wind hero.
+            ring_share, centre_share = _portrait_gold_frame(cropped_rgb, rel_y / max(ch, 1))
+            visual_deployed = ring_share >= 0.10 and centre_share >= 0.07
 
         cards.append(
             HeroCardSlot(
