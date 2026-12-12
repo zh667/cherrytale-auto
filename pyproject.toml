@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "cherrytale-auto"
-version = "0.4.0"
+version = "0.5.0"
 description = "Local vision + OCR + state-machine daily routine, universal stage selector, and Crusade assistant for Cherry Tale with a Fluent (BAAS-style) Qt6 desktop UI and hard diamond spending guard"
 readme = "README.md"
 license = { text = "GPL-3.0-or-later" }

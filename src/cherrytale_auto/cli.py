@@ -27,6 +27,10 @@ def _build_parser() -> argparse.ArgumentParser:
     # gui
     sub.add_parser("gui", help="启动 Codex / BAAS 风格桌面图形界面")
 
+    # selftest
+    p_self = sub.add_parser("selftest", help="只读自检：路径、规则、识字模型、窗口、界面（绝不点击），结果写进 JSON 文件")
+    p_self.add_argument("--out", default="selftest_result.json", help="结果文件（默认当前目录 selftest_result.json）")
+
     # probe
     p_probe = sub.add_parser("probe", help="只读诊断：扫描窗口、测试后台截图与 OCR（绝不点击）")
     p_probe.add_argument("--target", choices=["auto", "chrome", "pc_client"], default="auto")
@@ -241,6 +245,12 @@ def main(argv: list[str] | None = None) -> int:
 
         launch_gui()
         return 0
+    if cmd == "selftest":
+        from pathlib import Path
+
+        from cherrytale_auto.selftest import run as run_selftest
+
+        return run_selftest(Path(args.out))
     if cmd == "probe":
         return _cmd_probe(args)
     if cmd == "capture":
