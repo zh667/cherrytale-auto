@@ -26,7 +26,7 @@ class TestCodexGuiSmoke(unittest.TestCase):
                 app.switch_tab(route_key)
                 self._qt_app.processEvents()
 
-            for gear_key in ("wakeup", "crusade", "chests", "guard", "post"):
+            for gear_key in ("wakeup", "crusade", "chests", "guard", "post", "awards"):
                 app.select_task_gear(gear_key)
                 self._qt_app.processEvents()
 
@@ -101,6 +101,7 @@ class TestCodexGuiSmoke(unittest.TestCase):
                 app1.daily_ui.var_banquet_diamond_invite.set(True)
                 app1.daily_ui.var_mat_count.set(12)
                 app1.daily_ui.var_win_toast.set(False)
+                app1.daily_ui.var_aw_guild_team.set(False)
 
                 # Add a stage to the Universal Stage Queue
                 sel1 = app1.selector_panel
@@ -125,6 +126,10 @@ class TestCodexGuiSmoke(unittest.TestCase):
                 self.assertTrue(app2.daily_ui.var_banquet_diamond_invite.get())
                 self.assertEqual(app2.daily_ui.var_mat_count.get(), 12)
                 self.assertFalse(app2.daily_ui.var_win_toast.get())
+                self.assertFalse(app2.daily_ui.var_aw_guild_team.get())
+                awards = app2.daily_ui.build_awards_config()
+                self.assertFalse(awards.claim_guild_team_mining)
+                self.assertTrue(awards.claim_guild_mining)
 
                 cfg2 = app2._parse_config(dry_run=True)
                 self.assertEqual(cfg2.clear_strategy, "push_only")

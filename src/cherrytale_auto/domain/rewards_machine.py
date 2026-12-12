@@ -54,6 +54,18 @@ class _SubStep:
     mining_dispatched: bool = False
     # 任务 每日/每周 activity chests and 公会大厅 贡献奖励 chests clicked.
     chest_clicks: int = 0
+    # 团队挖矿: rows opened on this screen of the list, slots clicked, result pending.
+    team_tab_clicks: int = 0
+    personal_tab_clicks: int = 0
+    team_top: bool = False
+    team_rows_done: list[float] = field(default_factory=list)
+    team_scrolled: bool = False
+    team_opened: int = 0
+    team_slot_clicks: int = 0
+    team_tried: list[tuple[float, float]] = field(default_factory=list)
+    team_pending: tuple[float, float] | None = None
+    team_placed: int = 0
+    team_done: bool = False
     contrib_opens: int = 0
 
 
@@ -209,8 +221,13 @@ class RewardsStateMachine:
                 steps.append(_SubStep("welfare", "福利页签到/登入/成长奖励", ("福利",), max_ticks=30))
             if acfg.claim_friend_gifts:
                 steps.append(_SubStep("friends", "好友一键收送礼", ("好友",), max_ticks=10))
-            if acfg.claim_guild_signin or acfg.claim_guild_gold_donate or acfg.claim_guild_mining:
-                steps.append(_SubStep("guild", "公会签到/金币捐献/挖矿", ("公会",), max_ticks=30))
+            if (
+                acfg.claim_guild_signin
+                or acfg.claim_guild_gold_donate
+                or acfg.claim_guild_mining
+                or acfg.claim_guild_team_mining
+            ):
+                steps.append(_SubStep("guild", "公会签到/金币捐献/挖矿", ("公会",), max_ticks=80))
             if acfg.claim_ceremony_pass:
                 # 征途指引 is a tab of the 任务 page (冒险里程 lives in 福利, see `_decide_welfare`).
                 steps.append(
@@ -480,7 +497,10 @@ class RewardsStateMachine:
         joined = screen_joined_norm(obs)
 
         # Detect system-locked hints immediately (e.g. "需冒险团等级16开启")
-        if any(k in joined for k in ("尚未开启", "未开放", "等级不足", "解锁条件", "尚未加入公会")):
+        # (Not the 团队挖矿 project popup: its 「角色等级不足。」 toast is about one hero slot.)
+        if "上阵额外奖励" not in joined and any(
+            k in joined for k in ("尚未开启", "未开放", "等级不足", "解锁条件", "尚未加入公会")
+        ):
             self._record(
                 step,
                 status="partial",
@@ -1051,6 +1071,7 @@ class RewardsStateMachine:
                 # 2026-12-12 four chests were left unclaimed).
                 ("contrib", acfg.claim_guild_gold_donate),  # same page as the donation
                 ("mining", acfg.claim_guild_mining),
+                ("team", acfg.claim_guild_team_mining),  # 团队 tab of the same page
             )
             if on
         ]
@@ -1084,12 +1105,26 @@ class RewardsStateMachine:
             and find_box(obs, ("贡献奖励",), roi=(0.40, 0.20, 0.62, 0.32), exact=True) is not None
         ):
             return self._decide_guild_contrib_popup(step, obs, state_enum)
+        if (
+            step.sub_tab_idx < len(phases)
+            and phases[step.sub_tab_idx] == "team"
+            and top_left["公会挖矿"] is None
+            and (
+                "上阵额外奖励" in joined
+                or "玩家资讯" in joined
+                or find_box(obs, ("发布",), roi=(0.40, 0.74, 0.60, 0.84), exact=True) is not None
+                # The frame right after a slot click: the popup is still up even if OCR
+                # missed both marks (live 2026-12-12: navigation clicked the home corner).
+                or step.team_pending is not None
+            )
+        ):
+            return self._decide_team_mining_popup(step, obs, joined, state_enum)
         if page is None:
             return self._navigate_into_route(step, obs, state_enum)
         if step.sub_tab_idx >= len(phases):
             return None
         phase = phases[step.sub_tab_idx]
-        want_page = {"signin": "公会签到", "donate": "公会大厅", "contrib": "公会大厅", "mining": "公会挖矿"}[phase]
+        want_page = {"signin": "公会签到", "donate": "公会大厅", "contrib": "公会大厅", "mining": "公会挖矿", "team": "公会挖矿"}[phase]
 
         if page != want_page:
             if page == "公会":
@@ -1210,9 +1245,19 @@ class RewardsStateMachine:
             step.sub_tab_idx += 1
             return self._decide_guild(step, obs, joined, state_enum)
 
+        if phase == "team":
+            return self._decide_team_mining(step, obs, joined, state_enum)
+
         # mining: claim every finished dig (each row has its own 领取), then dispatch idle heroes.
         # Live 2026-12-11: "可执行个人数量 0/8" was read as "all dispatched" while four finished
         # digs waited to be claimed.
+        if self._on_team_tab(obs, joined):
+            # The page reopens on the tab it was left on (live 2026-12-12: 团队, and the
+            # personal 一键挖矿 was "not found").
+            tab = find_box(obs, ("个人",), roi=(0.40, 0.10, 0.62, 0.19), exact=True)
+            if tab is not None and step.personal_tab_clicks < 2:
+                step.personal_tab_clicks += 1
+                return self._click(step, tab, state_enum, "【公会挖矿】切到「个人」页签", wait_sec=1.2)
         self._resolve_pending(step, obs)
         rows = [
             b
@@ -1261,9 +1306,170 @@ class RewardsStateMachine:
                 self._record(step, status="partial", skip_reason="公会挖矿：没找到「一键挖矿」按钮")
             else:
                 self._record(step, status="completed", action="公会挖矿：「一键挖矿」是灰的，没有可派遣的队伍")
-        if "团队" in joined:
-            self._record(step, status="skipped", skip_reason="公会团队挖矿：还没做自动派遣（请手动）")
-        return None
+        return self._decide_guild(step, obs, joined, state_enum)
+
+    def _decide_team_mining(
+        self, step: _SubStep, obs: FrameObservation, joined: str, state_enum: ScreenState
+    ) -> ActionPlan | None:
+        """团队 tab of 公会挖矿: open each recruiting project and try its empty hero slots.
+
+        A slot names a hero and a minimum level; clicking it places our copy of that hero, or
+        the game answers with a toast (live 2026-12-12: 「角色等级不足。」 for Lv26/29 slots).
+        The required level cannot be read from the frame, so the slots are simply tried.
+        """
+        def finish(action: str) -> ActionPlan | None:
+            step.team_done = True
+            step.sub_tab_idx += 1
+            if action:
+                self._record(step, status="completed", action=action)
+            return self._decide_guild(step, obs, joined, state_enum)
+
+        if step.team_done:
+            return finish("")
+        if not self._on_team_tab(obs, joined):
+            tab = find_box(obs, ("团队",), roi=(0.68, 0.10, 0.92, 0.19), exact=True)
+            if tab is None or step.team_tab_clicks >= 2:
+                step.team_done = True
+                step.sub_tab_idx += 1
+                self._record(step, status="partial", skip_reason="公会团队挖矿：没找到「团队」页签，未上阵")
+                return self._decide_guild(step, obs, joined, state_enum)
+            step.team_tab_clicks += 1
+            return self._click(step, tab, state_enum, "【团队挖矿】切到「团队」页签", wait_sec=1.2)
+        if not step.team_top:
+            # The list keeps its scroll position between visits: start from the top.
+            step.team_top = True
+            return ActionPlan(
+                kind=ActionKind.DRAG,
+                state=state_enum,
+                reason="【团队挖矿】把项目列表拉回最上面",
+                target_px=obs.viewport.to_px(0.70, 0.30),
+                drag_to_px=obs.viewport.to_px(0.70, 0.88),
+                target_label="团队挖矿列表",
+                wait_sec=1.2,
+            )
+        left = re.search(r"可执行团队数量[:：]?\s*(\d+)\s*/\s*(\d+)", joined)
+        if left is not None and int(left.group(1)) == 0:
+            done = "" if step.team_placed else f"团队挖矿：今天的 {left.group(2)} 次都已上阵"
+            return finish(done)
+        rows = [
+            b
+            for b in obs.ocr_boxes
+            if normalize_text(b.text) == "挖矿"
+            and b.norm_x >= 0.83
+            and 0.18 <= b.norm_y <= 0.90
+            and not any(abs(b.norm_y - y) < 0.03 for y in step.team_rows_done)
+        ]
+        if rows and step.team_slot_clicks < self._TEAM_MAX_SLOT_CLICKS:
+            btn = min(rows, key=lambda b: b.norm_y)
+            step.team_rows_done.append(btn.norm_y)
+            step.team_opened += 1
+            step.team_tried.clear()
+            return self._click(step, btn, state_enum, "【团队挖矿】打开一个招人中的项目，看有没有能上阵的空位", wait_sec=1.2)
+        if not step.team_scrolled and step.team_slot_clicks < self._TEAM_MAX_SLOT_CLICKS:
+            step.team_scrolled = True
+            step.team_rows_done.clear()
+            return ActionPlan(
+                kind=ActionKind.DRAG,
+                state=state_enum,
+                reason="【团队挖矿】往下翻看后面的项目",
+                target_px=obs.viewport.to_px(0.70, 0.80),
+                drag_to_px=obs.viewport.to_px(0.70, 0.25),
+                target_label="团队挖矿列表",
+                wait_sec=1.5,
+            )
+        if step.team_placed:
+            return finish("")
+        return finish(
+            f"团队挖矿：试了 {step.team_opened} 个项目的 {step.team_slot_clicks} 个空位，"
+            "都没有等级够的指定英雄（游戏提示「角色等级不足」等），今天没上阵"
+        )
+
+    @staticmethod
+    def _on_team_tab(obs: FrameObservation, joined: str) -> bool:
+        return "团队挖矿每个项目最多" in joined or sum(normalize_text(b.text) == "额外" for b in obs.ocr_boxes) >= 3
+
+    # Hero slots of the project popup (icon centres, measured live 2026-12-12): 2 columns x 3 rows.
+    _TEAM_SLOTS = tuple((x, y) for y in (0.489, 0.589, 0.689) for x in (0.251, 0.528))
+    _TEAM_SLOT_FAIL = ("等级不足", "未拥有该角色", "其他玩家已上阵", "今日已上阵过", "条件不符")
+    _TEAM_FULL = ("可上阵的团队挖矿数量已达上限", "团队挖矿已达执行上限")
+    _TEAM_MAX_SLOT_CLICKS = 24
+
+    def _decide_team_mining_popup(
+        self, step: _SubStep, obs: FrameObservation, joined: str, state_enum: ScreenState
+    ) -> ActionPlan | None:
+        title = next(
+            (b.text for b in obs.ocr_boxes if 0.35 <= b.norm_x <= 0.65 and 0.17 <= b.norm_y <= 0.25), "项目"
+        )
+
+        def named(sx: float, sy: float) -> bool:
+            return any(
+                sx + 0.04 < b.norm_x < sx + 0.26 and abs(b.norm_y - sy) < 0.03 and normalize_text(b.text)
+                for b in obs.ocr_boxes
+            )
+
+        if "玩家资讯" in joined:
+            # A slot whose member name OCR missed: clicking it opens that player's profile
+            # (live 2026-12-12). Close the profile with its own ×; the slot stays "tried".
+            step.team_pending = None
+            x_box = find_box(obs, ("×", "x", "X"), exact=True)
+            return ActionPlan(
+                kind=ActionKind.CLICK,
+                state=state_enum,
+                reason="【团队挖矿】点到的是已有成员的位置（打开了玩家资讯），关掉",
+                target_px=x_box.bbox.center if x_box is not None else obs.viewport.to_px(0.976, 0.048),
+                target_label="关闭",
+                matched_box=x_box,
+                allow_on_promo_dismiss=True,
+                wait_sec=0.8,
+            )
+
+        def close(reason: str) -> ActionPlan:
+            step.team_pending = None
+            return ActionPlan(
+                kind=ActionKind.CLICK,
+                state=state_enum,
+                reason=f"【团队挖矿】{reason}，关闭项目弹窗",
+                target_px=obs.viewport.to_px(0.797, 0.198),
+                target_label="关闭",
+                allow_on_promo_dismiss=True,
+                wait_sec=0.8,
+            )
+
+        if any(k in joined for k in self._TEAM_FULL):
+            step.team_done = True
+            if not step.team_placed:
+                self._record(step, status="completed", action="团队挖矿：今天能上阵的次数已经用完")
+            return close("今天能上阵的次数已用完")
+        if "该挖矿已上阵其他角色" in joined:
+            return close("这个项目我们已经上阵过一名角色")
+        if step.team_pending is not None:
+            sx, sy = step.team_pending
+            step.team_pending = None
+            if not any(k in joined for k in self._TEAM_SLOT_FAIL) and named(sx, sy):
+                step.team_placed += 1
+                step.claimed = True
+                self._record(
+                    step,
+                    status="completed",
+                    action=f"团队挖矿「{title}」：已上阵一名角色",
+                    reward="团队挖矿上阵额外奖励（项目开挖完成后发放）",
+                )
+                return close("已上阵（每个项目只能上阵一名）")
+        free = [s for s in self._TEAM_SLOTS if not named(*s) and s not in step.team_tried]
+        if free and step.team_slot_clicks < self._TEAM_MAX_SLOT_CLICKS:
+            sx, sy = free[0]
+            step.team_tried.append((sx, sy))
+            step.team_pending = (sx, sy)
+            step.team_slot_clicks += 1
+            return ActionPlan(
+                kind=ActionKind.CLICK,
+                state=state_enum,
+                reason=f"【团队挖矿】「{title}」点空位尝试上阵（等级不够游戏会提示）",
+                target_px=obs.viewport.to_px(sx, sy),
+                target_label="团队挖矿空位",
+                wait_sec=0.4,
+            )
+        return close("这个项目没有能上阵的空位")
 
     def _decide_generic_claim(
         self, step: _SubStep, obs: FrameObservation, state_enum: ScreenState

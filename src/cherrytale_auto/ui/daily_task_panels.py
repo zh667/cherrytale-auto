@@ -134,7 +134,7 @@ class DailyTaskSettingsState(QObject):
         self.var_aw_friends = ValueBox(True, emit)
         self.var_aw_guild_sign = ValueBox(True, emit)
         self.var_aw_guild_gold = ValueBox(True, emit)
-        self.var_aw_guild_mine = ValueBox(True, emit)
+        self.var_aw_guild_mine, self.var_aw_guild_team = ValueBox(True, emit), ValueBox(True, emit)
         self.var_aw_ceremony = ValueBox(True, emit)
 
         # 6. Windows Toast Notification & Report
@@ -193,12 +193,9 @@ class DailyTaskSettingsState(QObject):
             preview = " → ".join(it.area_name for it in items[:2])
             return (f"队列：{preview}" + (f" 等 {len(items)} 项" if len(items) > 2 else ""), f"{len(items)} 项")
         if key == "awards":
-            flags = (
-                self.var_aw_missions, self.var_aw_mail, self.var_aw_welfare, self.var_aw_free_pack,
-                self.var_aw_friends, self.var_aw_guild_sign, self.var_aw_guild_gold,
-                self.var_aw_guild_mine, self.var_aw_ceremony,
-            )
-            return ("日常周常 · 邮件 · 福利签到 · 好友收送 · 公会签到与5000金币捐献 · 挖矿", f"{sum(1 for f in flags if f.get())}/9 项")
+            flags = [box for name, box in vars(self).items() if name.startswith("var_aw_")]
+            text = "日常周常 · 邮件 · 福利签到 · 好友收送 · 公会签到与每日一次捐献 · 挖矿"
+            return (text, f"{sum(1 for f in flags if f.get())}/{len(flags)} 项")
         if key == "chests":
             return ("识别章节右下角 6★ / 12★ / 18★ 星数宝箱红点并自动领取", "红点核验")
         if key == "guard":
@@ -308,10 +305,12 @@ class DailyTaskSettingsState(QObject):
                 ("日常 / 周常任务与成就", "一键收取每日活跃度、周常宝箱与成就进度奖励。", self.var_aw_missions),
                 ("信箱未读奖励邮件", "一键领取所有带附件奖励的系统与活动邮件。", self.var_aw_mail),
                 ("福利签到与登入活动", "福利页亮角标的页签：15 日签到、7 日登入、期间登入、成长应援/冒险里程免费档。", self.var_aw_welfare),
-                ("商城每日免费特惠礼", "暂未实现：勾选后只在战报里提醒手动领取。", self.var_aw_free_pack),
+                ("商城每日免费特惠礼", "免费礼包要冒险团 Rank 30/45 或 VIP2 才能领；目前只在战报里提醒。", self.var_aw_free_pack),
                 ("好友一键赠送与收取", "收送友情点与好友体力。", self.var_aw_friends),
-                ("公会宾果签到与挖矿收取", "完成每日免费宾果格签到并收取已完成矿脉。", self.var_aw_guild_sign),
-                ("公会初级金币捐献", "仅执行 5,000 金币初级捐献，硬件级封锁 50/200 钻捐献。", self.var_aw_guild_gold),
+                ("公会宾果签到", "完成每日免费宾果格签到并领取连线奖励。", self.var_aw_guild_sign),
+                ("公会初级金币捐献", "每天只捐一次 5,000 金币初级捐献（顺带领贡献奖励宝箱），封锁 50/200 钻捐献。", self.var_aw_guild_gold),
+                ("公会挖矿（个人）", "领取挖完的队伍，再点「一键挖矿」派出（不点 100 钻刷新）。", self.var_aw_guild_mine),
+                ("公会团队挖矿上阵", "逐个打开招人中的团队项目点空位，有等级够的指定英雄就上阵；都不够时约花 2 分钟。", self.var_aw_guild_team),
                 ("盛典 / 征途指引 / 冒险里程", "领取通行证与征途中的免费档位奖励。", self.var_aw_ceremony),
             ):
                 card.add_row(title, sub, self._bind_switch(box, tokens, card), tokens=tokens)
@@ -587,6 +586,7 @@ class DailyTaskSettingsState(QObject):
             claim_guild_signin=bool(self.var_aw_guild_sign.get()),
             claim_guild_gold_donate=bool(self.var_aw_guild_gold.get()),
             claim_guild_mining=bool(self.var_aw_guild_mine.get()),
+            claim_guild_team_mining=bool(self.var_aw_guild_team.get()),
             claim_ceremony_pass=bool(self.var_aw_ceremony.get()),
         )
 

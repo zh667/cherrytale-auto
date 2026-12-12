@@ -113,6 +113,8 @@ class AwardsClaimConfig(BaseModel):
     claim_guild_signin: bool = True
     claim_guild_gold_donate: bool = True  # Strictly 初级捐献 (5,000 gold), blocks 50/200-diamond tiers!
     claim_guild_mining: bool = True
+    # 团队挖矿: try each recruiting project's empty slots (~2 min when no hero qualifies).
+    claim_guild_team_mining: bool = True
     claim_ceremony_pass: bool = True
 
 

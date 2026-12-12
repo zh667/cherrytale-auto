@@ -677,6 +677,125 @@ class ArenaPageLoadingTest(unittest.TestCase):
         self.assertNotIn("没有找到可执行的操作", report.to_detailed_markdown())
 
 
+# 公会挖矿 团队 tab and a project popup (live 2026-12-12 13:3x).
+TEAM_LIST = (
+    _box("公会挖矿", 0.082, 0.034), _box("个人", 0.491, 0.145), _box("团队", 0.792, 0.144),
+    _box("纵横拽阁", 0.529, 0.219), _box("额外", 0.415, 0.255), _box("额外", 0.364, 0.428),
+    _box("挖矿", 0.890, 0.298), _box("纵横阁", 0.529, 0.394), _box("额外", 0.415, 0.428),
+    _box("挖矿", 0.890, 0.472), _box("挖矿", 0.890, 0.645), _box("挖矿", 0.890, 0.819),
+    _box("可执行个人数量：1/8", 0.170, 0.820), _box("可执行团队数量：4/4", 0.171, 0.853),
+    _box("团队挖矿每个项目最多可以上阵1位角色。", 0.484, 0.948),
+)
+PERSONAL_DONE = (
+    _box("公会挖矿", 0.083, 0.033), _box("个人", 0.491, 0.144), _box("团队", 0.792, 0.144),
+    _box("牛刀小试", 0.530, 0.220), _box("挖矿", 0.890, 0.298), _box("锦上添花", 0.529, 0.394),
+    _box("可执行个人数量：1/8", 0.170, 0.820), _box("可执行团队数量：4/4", 0.171, 0.853),
+    _box("100", 0.383, 0.952), _box("刷新", 0.441, 0.952), _box("一键挖矿", 0.691, 0.952),
+)
+TEAM_POPUP = (
+    _box("42332", 0.413, 0.031), _box("纵横拽阖", 0.501, 0.214), _box("奖励", 0.250, 0.283),
+    _box("上阵额外奖励", 0.562, 0.283), _box("x5", 0.539, 0.391), _box("Pezzy", 0.326, 0.492),
+    _box("悠宝三岁", 0.614, 0.489), _box("发布", 0.501, 0.792), _box("02:00:00", 0.721, 0.794),
+)
+LEVEL_TOAST = TEAM_POPUP + (_box("角色等级不足。", 0.498, 0.408),)
+
+
+class TeamMiningTest(unittest.TestCase):
+    def _to_popup(self):
+        m, report = _machine(claim_guild_mining=True, claim_guild_team_mining=True)
+        # Personal digs: nothing to claim, 一键挖矿 grey -> on to the 团队 tab.
+        plan = m.decide(_px(_obs(*PERSONAL_DONE), buttons=((0.691, 0.952, False),)))
+        self.assertEqual(plan.target_label, "团队")
+        self.assertEqual(m.decide(_obs(*TEAM_LIST)).target_label, "团队挖矿列表")  # back to the top
+        plan = m.decide(_obs(*TEAM_LIST))
+        self.assertEqual(plan.target_label, "挖矿")
+        self.assertAlmostEqual(_norm(plan)[1], 0.298, delta=0.01)
+        return m, report
+
+    def test_slots_are_tried_and_level_toast_moves_on(self) -> None:
+        m, report = self._to_popup()
+        plan = m.decide(_obs(*TEAM_POPUP))
+        # Top row is taken (names beside the icons): first free slot is row 2, left.
+        self.assertEqual(plan.target_label, "团队挖矿空位")
+        self.assertEqual(tuple(round(v, 2) for v in _norm(plan)), (0.25, 0.59))
+        self.assertTrue(m.guard.verify_click(_obs(*TEAM_POPUP), plan).allowed)
+        seen = [_norm(plan)]
+        for _ in range(3):
+            plan = m.decide(_obs(*LEVEL_TOAST))
+            self.assertEqual(plan.target_label, "团队挖矿空位")
+            seen.append(_norm(plan))
+        self.assertEqual(len(set(seen)), 4)
+        plan = m.decide(_obs(*LEVEL_TOAST))
+        self.assertEqual(plan.target_label, "关闭")
+        self.assertTrue(m.guard.verify_click(_obs(*LEVEL_TOAST), plan).allowed)
+        # Back on the list: the next project, not the same one.
+        plan = m.decide(_obs(*TEAM_LIST))
+        self.assertAlmostEqual(_norm(plan)[1], 0.472, delta=0.01)
+        self.assertNotIn("已上阵一名角色", report.to_detailed_markdown())
+
+    def test_name_in_the_slot_counts_as_placed(self) -> None:
+        m, report = self._to_popup()
+        m.decide(_obs(*TEAM_POPUP))  # clicks (0.251, 0.589)
+        placed = TEAM_POPUP + (_box("zh667", 0.326, 0.590),)
+        plan = m.decide(_obs(*placed))
+        self.assertEqual(plan.target_label, "关闭")
+        self.assertIn("团队挖矿「纵横拽阖」：已上阵一名角色", report.to_detailed_markdown())
+
+    def test_popup_without_ocr_marks_after_a_slot_click(self) -> None:
+        m, _ = self._to_popup()
+        m.decide(_obs(*TEAM_POPUP))
+        bare = tuple(b for b in TEAM_POPUP if b.text not in ("上阵额外奖励", "发布"))
+        plan = m.decide(_obs(*bare))
+        self.assertIn(plan.target_label, ("团队挖矿空位", "关闭"))
+        self.assertNotAlmostEqual(_norm(plan)[0], 0.976, delta=0.05)  # not the home corner
+
+    def test_page_left_on_team_tab_goes_back_to_personal_first(self) -> None:
+        m, _ = _machine(claim_guild_mining=True, claim_guild_team_mining=True)
+        plan = m.decide(_obs(*TEAM_LIST))
+        self.assertEqual(plan.target_label, "个人")
+
+    def test_member_profile_is_closed_and_slot_not_retried(self) -> None:
+        m, _ = self._to_popup()
+        first = _norm(m.decide(_obs(*TEAM_POPUP)))
+        profile = (_box("×", 0.976, 0.048), _box("玩家资讯", 0.10, 0.10), _box("队伍情报", 0.30, 0.10),
+                   _box("伺服器", 0.20, 0.30), _box("[区域46]S138", 0.40, 0.30))
+        plan = m.decide(_obs(*profile))
+        self.assertEqual(plan.target_label, "关闭")
+        self.assertAlmostEqual(_norm(plan)[0], 0.976, delta=0.01)
+        self.assertTrue(m.guard.verify_click(_obs(*profile), plan).allowed)
+        plan = m.decide(_obs(*TEAM_POPUP))
+        self.assertNotEqual(_norm(plan), first)
+
+    def test_daily_limit_stops(self) -> None:
+        m, report = self._to_popup()
+        m.decide(_obs(*TEAM_POPUP))
+        plan = m.decide(_obs(*(TEAM_POPUP + (_box("自身可上阵的团队挖矿数量已达上限。", 0.5, 0.408),))))
+        self.assertEqual(plan.target_label, "关闭")
+        self.assertIsNone(m.decide(_obs(*TEAM_LIST)))
+        self.assertIn("次数已经用完", report.to_detailed_markdown())
+
+    def test_all_rows_tried_ends_with_report(self) -> None:
+        m, report = self._to_popup()
+        # Open and exhaust each of the four rows, then the scrolled screen.
+        frames = 0
+        plan = m.decide(_obs(*LEVEL_TOAST))
+        while plan is not None and frames < 200:
+            frames += 1
+            frame = TEAM_LIST if plan.target_label in ("关闭", "团队挖矿列表") else LEVEL_TOAST
+            plan = m.decide(_obs(*frame))
+        self.assertIsNone(plan)
+        md = report.to_detailed_markdown()
+        self.assertIn("都没有等级够的指定英雄", md)
+        self.assertNotIn("还没做自动派遣", md)
+
+
+class TeamMiningSwitchTest(unittest.TestCase):
+    def test_team_switch_off_skips_the_team_tab(self) -> None:
+        m, report = _machine(claim_guild_mining=True, claim_guild_team_mining=False)
+        self.assertIsNone(m.decide(_px(_obs(*PERSONAL_DONE), buttons=((0.691, 0.952, False),))))
+        self.assertNotIn("团队挖矿", report.to_detailed_markdown())
+
+
 class ClaimPixelDetectorTest(unittest.TestCase):
     def _canvas(self) -> np.ndarray:
         a = np.zeros((640, 1136, 3), np.uint8)
