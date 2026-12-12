@@ -143,6 +143,31 @@ class TestRunnerIntegration(unittest.TestCase):
         self.assertNotEqual(stats.stop_reason, StopReason.VIEWPORT_INCOMPLETE)
         self.assertTrue(win.clicks)
 
+    def test_locked_pc_stops_without_clicking_and_says_why(self) -> None:
+        def run(locks: list[bool]):
+            win = _FakeWindow()
+            seq = iter(locks + [locks[-1]] * 50)
+            win.is_session_locked = lambda: next(seq)  # type: ignore[attr-defined]
+            ocr = _SequenceOcr([[_box("开始战斗", 860, 540)]])
+            r = CrusadeRunner(window=win, ocr=ocr, rules=self.rules, config=RunConfig(dry_run=False), clock=lambda: 100.0)
+            n = [0]
+
+            def sleep(_s: float) -> bool:
+                n[0] += 1
+                return n[0] >= 12
+
+            r._sleep_interruptible = sleep  # type: ignore[method-assign]
+            return win, r.run()
+
+        win, stats = run([True])
+        self.assertEqual(stats.stop_reason, StopReason.SESSION_LOCKED)
+        self.assertEqual(win.clicks, [])
+        self.assertIn("锁屏", StopReason.SESSION_LOCKED.zh_label)
+        # a UAC prompt or an unlock in time: the run carries on
+        win, stats = run([True, True, False])
+        self.assertNotEqual(stats.stop_reason, StopReason.SESSION_LOCKED)
+        self.assertTrue(win.clicks)
+
     def test_user_stop_marks_the_running_task_paused_not_done(self) -> None:
         win = _FakeWindow()
         ocr = _SequenceOcr(

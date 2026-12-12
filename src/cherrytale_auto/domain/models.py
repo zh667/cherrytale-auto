@@ -283,6 +283,7 @@ class StopReason(str, Enum):
     WEBGL_CRASH = "webgl_crash"
     WINDOW_LOST = "window_lost"
     VIEWPORT_INCOMPLETE = "viewport_incomplete"
+    SESSION_LOCKED = "session_locked"
     INTERNAL_ERROR = "internal_error"
 
     @property
@@ -305,6 +306,7 @@ _STOP_REASON_ZH: dict[StopReason, str] = {
     StopReason.RECONNECT_LIMIT: "网络断线重连次数超限，已安全停机",
     StopReason.STUCK_TIMEOUT: "画面长时间静止或无响应，已自动防卡死停机",
     StopReason.WEBGL_CRASH: "网页版 Unity WebGL 内存溢出弹窗（请按 F5 刷新网页或改用本地客户端）",
+    StopReason.SESSION_LOCKED: "电脑锁屏了：锁屏后浏览器不再更新游戏画面，没法继续（挂机时请关掉自动锁屏和屏保）",
     StopReason.VIEWPORT_INCOMPLETE: "Chrome 窗口里的游戏画面没有完整显示（请把窗口拉大，或按 Ctrl+减号 缩小网页，或点游戏右下角的全屏按钮）",
     StopReason.WINDOW_LOST: "目标游戏窗口已关闭、失效或被最小化",
     StopReason.INTERNAL_ERROR: "程序内部异常（已停机，详情见日志）",

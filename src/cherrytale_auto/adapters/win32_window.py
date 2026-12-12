@@ -30,6 +30,19 @@ def enable_dpi_awareness() -> None:
     _DPI_INITIALIZED = True
 
 
+def session_locked() -> bool:
+    """The Windows session is locked (or another secure desktop, e.g. a UAC prompt, has input).
+
+    Seen live 2026-12-13: after the PC locked itself the Chrome canvas stopped changing (not even
+    the lobby's particles) and clicks did nothing visible, so a run only ever ended "stuck"."""
+    user32 = ctypes.windll.user32
+    desk = user32.OpenInputDesktop(0, False, 0x0100)  # DESKTOP_SWITCHDESKTOP
+    if not desk:
+        return True
+    user32.CloseDesktop(desk)
+    return False
+
+
 def screen_metrics() -> list[dict[str, int]]:
     """Every monitor's pixel size and Windows scaling (read-only)."""
     enable_dpi_awareness()
@@ -222,6 +235,9 @@ class Win32WindowAdapter:
         import win32gui
 
         return bool(win32gui.IsIconic(self.hwnd))
+
+    def is_session_locked(self) -> bool:
+        return session_locked()
 
     def get_client_size(self) -> tuple[int, int]:
         import win32gui

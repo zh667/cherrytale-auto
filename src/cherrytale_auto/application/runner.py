@@ -33,6 +33,8 @@ from cherrytale_auto.vision.frame_utils import is_mostly_black, render_debug_ove
 
 # Frames in a row with the canvas not completely visible before stopping (about 10-20 s).
 VIEWPORT_INCOMPLETE_FRAMES = 6
+# Checks in a row with the session locked before stopping (a UAC prompt passes in a moment).
+SESSION_LOCKED_CHECKS = 3
 
 
 class WindowController(Protocol):
@@ -93,6 +95,7 @@ class CrusadeRunner:
         self._started_at: float | None = None
         self._prev_frame_hash: str = ""
         self._incomplete_frames = 0
+        self._locked_checks = 0
         self._still_since_ts: float | None = None
 
     @property
@@ -164,6 +167,36 @@ class CrusadeRunner:
         suffix = f" 等共 {len(observation.ocr_boxes)} 处文字" if more > 0 else f"（共 {len(observation.ocr_boxes)} 处）"
         return "、".join(parts) + suffix
 
+    def _session_lock_gate(self) -> ActionPlan | None:
+        """Locked PC: the browser stops drawing, so wait briefly, then stop and say why."""
+        check = getattr(self._window, "is_session_locked", None)
+        try:
+            locked = bool(check()) if callable(check) else False
+        except Exception:
+            locked = False
+        if not locked:
+            self._locked_checks = 0
+            return None
+        self._locked_checks += 1
+        if self._locked_checks >= SESSION_LOCKED_CHECKS:
+            self.stats.stop_reason = StopReason.SESSION_LOCKED
+            plan = ActionPlan(
+                kind=ActionKind.STOP,
+                state=self.stats.last_state,
+                reason="电脑锁屏了，没有点击",
+                stop_reason=StopReason.SESSION_LOCKED,
+            )
+            self._emit_log("WARN", f"{plan.reason}（停机原因：{plan.stop_reason.zh_label}）")
+            return plan
+        plan = ActionPlan(
+            kind=ActionKind.WAIT,
+            state=self.stats.last_state,
+            reason=f"电脑好像锁屏了（第 {self._locked_checks} 次），先不点",
+            wait_sec=2.0,
+        )
+        self._emit_log("WARN", plan.reason)
+        return plan
+
     def _viewport_gate(self, observation: FrameObservation, black: bool) -> ActionPlan | None:
         """In a Chrome window whose game canvas is not completely visible, do not act on a guess.
 
@@ -222,6 +255,12 @@ class CrusadeRunner:
             if self._on_state:
                 self._on_state(self.stats, plan)
             return plan
+
+        locked_plan = self._session_lock_gate()
+        if locked_plan is not None:
+            if self._on_state:
+                self._on_state(self.stats, locked_plan)
+            return locked_plan
 
         t0 = time.perf_counter()
         image = self._window.capture()
@@ -567,6 +606,7 @@ class CrusadeRunner:
             StopReason.WEBGL_CRASH,
             StopReason.WINDOW_LOST,
             StopReason.VIEWPORT_INCOMPLETE,
+            StopReason.SESSION_LOCKED,
             StopReason.INTERNAL_ERROR,
         )
         if self.stats.stop_reason in (
