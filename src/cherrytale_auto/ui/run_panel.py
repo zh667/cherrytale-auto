@@ -200,6 +200,7 @@ class RunPanel(QWidget):
         on_preview_toggled: Callable[[bool], None],
         on_open_logs: Callable[[], None],
         on_open_report: Callable[[], None],
+        on_export_bundle: Callable[[], None],
         on_detail_changed: Callable[[bool], None],
         parent: QWidget | None = None,
     ) -> None:
@@ -253,8 +254,8 @@ class RunPanel(QWidget):
         self.btn_report = PushButton("上次战报", self.log_card)
         self.btn_report.clicked.connect(on_open_report)
         self.btn_bundle = PushButton("导出问题包", self.log_card)
-        self.btn_bundle.setEnabled(False)
-        self.btn_bundle.setToolTip("下一步（第 5 步）再做")
+        self.btn_bundle.setToolTip("把最近几次的日志、战报、停机截图和设置打成一个 zip，出问题时发给开发者")
+        self.btn_bundle.clicked.connect(on_export_bundle)
         foot.addWidget(self.btn_logs)
         foot.addStretch(1)
         foot.addWidget(self.btn_report)

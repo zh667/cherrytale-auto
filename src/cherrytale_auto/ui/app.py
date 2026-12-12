@@ -20,6 +20,7 @@ from cherrytale_auto.application import CrusadeRunner, get_logs_dir
 from cherrytale_auto.domain.daily_models import DEFAULT_DAILY_TASK_ORDER, ExecutionReport, StageQueueItem
 from cherrytale_auto.ui import fluent_theme as ft
 from cherrytale_auto.ui import preferences as prefs
+from cherrytale_auto.ui.bundle_dialog import run_bundle_export
 from cherrytale_auto.ui.daily_task_panels import (
     CRUSADE_INCOMP_OPTS,
     CRUSADE_PART_OPTS,
@@ -216,6 +217,7 @@ class CherryTaleAutoApp(PresetsMixin, RunControlMixin, MSFluentWindow):
             on_preview_toggled=lambda _on: self._schedule_save_preferences(),
             on_open_logs=self._open_logs_dir,
             on_open_report=self._show_last_report_dialog,
+            on_export_bundle=lambda: run_bundle_export(self),
             on_detail_changed=lambda _on: self._schedule_save_preferences(),
         )
         self.home_page = HomePage(task_panel=self.task_panel, run_panel=self.run_panel)

@@ -13,6 +13,7 @@ venv/
 
 # Local runtime artifacts, screenshots & user profiles (NEVER commit game assets!)
 local_captures/
+问题包/
 logs/
 debug_runs/
 *.png

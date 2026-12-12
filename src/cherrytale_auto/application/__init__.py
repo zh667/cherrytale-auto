@@ -13,6 +13,7 @@ from .diagnostics import (
     probe_windows,
     replay_image,
 )
+from .problem_bundle import BundlePlan, BundleResult, collect, export_problem_bundle
 from .runner import CrusadeRunner, OcrProvider, WindowController
 
 
@@ -28,6 +29,10 @@ def trigger_test_windows_toast(*, play_sound: bool = True) -> NotificationSendRe
 
 
 __all__ = [
+    "BundlePlan",
+    "BundleResult",
+    "collect",
+    "export_problem_bundle",
     "CrusadeRunner",
     "NotificationSendResult",
     "OcrProvider",

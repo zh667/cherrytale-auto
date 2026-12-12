@@ -282,6 +282,49 @@ class TestFluentWindow(unittest.TestCase):
         self.assertFalse(app._is_running)
         self.assertIn("已最小化", app.run_panel.banner._pills[0])
 
+    def test_problem_bundle_button_asks_then_exports_what_was_chosen(self) -> None:
+        from unittest import mock
+
+        from qfluentwidgets import InfoBar
+
+        from cherrytale_auto.application import BundleResult
+        from cherrytale_auto.ui import bundle_dialog
+
+        app = self._new()
+        self.assertTrue(app.run_panel.btn_bundle.isEnabled())
+        calls: list[dict] = []
+        out = Path(tempfile.gettempdir()) / "樱境物语自动化_问题包_test.zip"
+
+        def fake_export(**kw):
+            calls.append(kw)
+            return BundleResult(path=out, size=3 * 1024 * 1024, runs=3, images_in=4, images_dropped=2)
+
+        def user_unticks_and_writes(dlg) -> int:
+            self.assertTrue(dlg.cb_images.isEnabled() == (dlg.plan.scene_count() > 0))
+            dlg.cb_images.setChecked(False)
+            dlg.note.setPlainText("卡在讨伐地图")
+            return 1
+
+        with mock.patch.object(bundle_dialog.BundleDialog, "exec", user_unticks_and_writes), \
+                mock.patch.object(bundle_dialog, "export_problem_bundle", fake_export):
+            app.run_panel.btn_bundle.click()
+        self.assertEqual(calls, [{"note": "卡在讨伐地图", "include_images": False}])
+        bars = app.findChildren(InfoBar)
+        self.assertTrue(any("问题包已导出" in b.title and "2 个截图" in b.content for b in bars), [(b.title, b.content) for b in bars])
+
+        with mock.patch.object(bundle_dialog.BundleDialog, "exec", lambda d: 0), \
+                mock.patch.object(bundle_dialog, "export_problem_bundle", fake_export):
+            app.run_panel.btn_bundle.click()
+        self.assertEqual(len(calls), 1)  # cancelled: nothing exported
+
+        def disk_full(**kw):
+            raise OSError("磁盘满了")
+
+        with mock.patch.object(bundle_dialog.BundleDialog, "exec", lambda d: 1), \
+                mock.patch.object(bundle_dialog, "export_problem_bundle", disk_full):
+            self.assertIsNone(bundle_dialog.run_bundle_export(app))
+        self.assertTrue(any("没导出来" in b.title for b in app.findChildren(InfoBar)))
+
     def test_chapter_index_sets_the_crusade_end_point(self) -> None:
         app = self._new()
         app.select_task("crusade")

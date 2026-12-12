@@ -30,6 +30,24 @@ def enable_dpi_awareness() -> None:
     _DPI_INITIALIZED = True
 
 
+def screen_metrics() -> list[dict[str, int]]:
+    """Every monitor's pixel size and Windows scaling (read-only)."""
+    enable_dpi_awareness()
+    import win32api
+
+    out: list[dict[str, int]] = []
+    for hmon, _hdc, (left, top, right, bottom) in win32api.EnumDisplayMonitors(None, None):
+        scale = ctypes.c_int(0)
+        try:
+            ctypes.windll.shcore.GetScaleFactorForMonitor(ctypes.c_void_p(int(hmon)), ctypes.byref(scale))
+        except Exception:
+            pass
+        out.append(
+            {"width": right - left, "height": bottom - top, "left": left, "top": top, "scale_percent": int(scale.value) or 100}
+        )
+    return out
+
+
 @dataclass(frozen=True)
 class WindowCandidate:
     """Discovered top-level Windows candidate for Chrome WebGL or PC client."""
