@@ -90,6 +90,25 @@ class TestAppPaths(unittest.TestCase):
         blocker.write_text("x")
         self.assertFalse(app_paths.is_writable_dir(blocker / "sub"))  # parent is a file
 
+    @unittest.skipUnless(os.name == "nt", "Windows folder permissions")
+    def test_folder_without_write_permission_is_detected_quickly(self) -> None:
+        import subprocess
+        import time
+
+        ro = self.tmp / "只读 文件夹"
+        ro.mkdir()
+        user = os.environ.get("USERNAME", "")
+        subprocess.run(["icacls", str(ro), "/deny", f"{user}:(OI)(CI)(WD,AD)"], check=True, capture_output=True)
+        try:
+            t0 = time.perf_counter()
+            self.assertFalse(app_paths.is_writable_dir(ro))
+            self.assertLess(time.perf_counter() - t0, 2.0)
+        finally:
+            subprocess.run(["icacls", str(ro), "/reset", "/T", "/Q"], capture_output=True)
+        self.assertEqual(list(ro.iterdir()), [])
+        self.assertTrue(app_paths.is_writable_dir(ro))
+        self.assertEqual(list(ro.iterdir()), [])  # the probe file is removed again
+
     def test_module_uses_only_the_standard_library(self) -> None:
         tree = ast.parse(Path(app_paths.__file__).read_text(encoding="utf-8"))
         mods = {a.name.split(".")[0] for n in ast.walk(tree) if isinstance(n, ast.Import) for a in n.names}

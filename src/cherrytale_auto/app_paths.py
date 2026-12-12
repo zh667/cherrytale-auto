@@ -21,7 +21,6 @@ from __future__ import annotations
 
 import os
 import sys
-import tempfile
 from pathlib import Path
 
 APP_FOLDER_NAME = "CherryTaleAuto"
@@ -61,11 +60,16 @@ def _local_appdata_dir() -> Path:
 
 def is_writable_dir(path: Path) -> bool:
     """Can we create files in ``path``? (Checked by really writing one: folder ACLs and
-    'Program Files' virtualisation make permission bits unreliable on Windows.)"""
+    'Program Files' virtualisation make permission bits unreliable on Windows.)
+
+    Not ``tempfile``: on Windows it takes "access denied" for a name clash and retries 10 000
+    names, which hung the packaged exe for minutes in a folder without write permission."""
+    probe = path / f".write_test_{os.getpid()}"
     try:
         path.mkdir(parents=True, exist_ok=True)
-        with tempfile.NamedTemporaryFile(dir=path, prefix=".write_test_", delete=True):
-            pass
+        with open(probe, "wb") as fh:
+            fh.write(b"ok")
+        probe.unlink()
         return True
     except OSError:
         return False
