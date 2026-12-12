@@ -42,7 +42,14 @@
 
 ## 快速开始
 
-### 环境要求
+### 直接用打包版（不用装 Python）
+下载 `樱境物语自动化_<版本>_<提交>.zip`，解压到任意文件夹，双击 `樱境物语自动化.exe`。
+第一次用：设置 → 游戏窗口与点击方式 → 「打开专用游戏窗口」，在里面登录进入游戏，回主页勾任务点开始。
+包里的 `使用说明.txt` 讲了文件放在哪、怎么更新、出问题怎么导出问题包。
+
+### 从源码运行
+
+#### 环境要求
 - Windows 10 / 11
 - Python 3.11+
 - 依赖包：`numpy`、`opencv-python`、`pillow`、`pydantic`、`PySide6-Essentials`、`pywin32`、`rapidocr-onnxruntime`
@@ -51,7 +58,7 @@
 pip install -e .
 ```
 
-### 1. 先做窗口连通诊断（推荐首次运行）
+#### 1. 先做窗口连通诊断（推荐首次运行）
 先打开你的游戏窗口（推荐「游戏专用Chrome」独立窗口，不最小化），然后执行只读诊断：
 
 ```powershell
@@ -65,23 +72,47 @@ python -m cherrytale_auto probe
 python -m cherrytale_auto run --dry-run --max-ticks 10
 ```
 
-### 2. 启动桌面界面
+#### 2. 启动桌面界面
 双击仓库根目录的 `Start-CherryTaleAuto.cmd`，或命令行运行：
 
 ```powershell
 python -m cherrytale_auto gui
 ```
 
-### 3. 常用 CLI 命令
+#### 3. 常用 CLI 命令
 ```powershell
 python -m cherrytale_auto gui                                    # 启动桌面界面
 python -m cherrytale_auto probe                                  # 扫描窗口 + 测试后台截图与 OCR（零点击）
+python -m cherrytale_auto selftest --out r.json                  # 只读自检：路径、规则、识字模型、窗口、界面，结果写进文件
 python -m cherrytale_auto capture --label stage                  # 保存当前窗口截图与 OCR 文本到 local_captures/
 python -m cherrytale_auto replay path/to/frame.png               # 离线回放任意截图，验证状态识别与护栏决策
 python -m cherrytale_auto run --dry-run                          # 干跑模式（只识别不点击）
 python -m cherrytale_auto run --target-area "第一部 3-6"          # 推进到第一部 3-6 通关后自动停机
 python -m cherrytale_auto run --max-stages 10 --post-action beep # 最多推 10 关，结束后播放提示音
 ```
+
+### 文件放在哪
+- 规则和关卡表：程序文件夹的 `configs/`（源码运行时就是仓库的 `configs/`）。
+- 日志 `logs/`、截图 `local_captures/`、设置 `configs/user_settings.local.json`、问题包 `问题包/`、专用 Chrome 资料 `GameChrome/`：放在**数据文件夹**。
+  源码运行时数据文件夹是仓库根目录；打包版是 exe 所在文件夹，那里不能写时改用 `%LOCALAPPDATA%\CherryTaleAuto`。
+  环境变量 `CHERRYTALE_DATA_DIR` 可以指定别的位置。设置页「关于」里写着实际位置。
+
+### 出了问题
+主页右下「导出问题包」：最近 3 次运行的日志、战报、停机截图（可不带）、设置、屏幕和游戏窗口信息打成一个 zip（最大 30 MB）。
+日志里的用户文件夹路径会替换掉；只记录标题含「樱境」的窗口，其他窗口只记个数。
+
+### 打包（维护者）
+在 Windows 上用单独的打包环境（只装 `PySide6-Essentials`，Fluent 组件 `--no-deps`，见 `packaging/requirements-build.txt`）：
+
+```powershell
+python -m venv E:\projects\cherrytale-auto-build\venv
+E:\projects\cherrytale-auto-build\venv\Scripts\python.exe -m pip install -r packaging\requirements-build.txt
+E:\projects\cherrytale-auto-build\venv\Scripts\python.exe -m pip install --no-deps PySide6-Fluent-Widgets==1.11.3
+E:\projects\cherrytale-auto-build\venv\Scripts\python.exe packaging\build.py
+```
+
+`build.py` 只打包已提交的代码（`git archive HEAD`），产物和 SHA-256 在 `E:\projects\output\樱境物语自动化\`。
+打完包解压到新文件夹，跑 `樱境物语自动化.exe selftest --out r.json` 检查。
 
 ---
 
