@@ -52,6 +52,9 @@ _VICTORY_STAR_WAITS = 3
 _BOOK_ROW_PITCH = 0.111
 _BOOK_ROW1_Y = (0.250, 0.350)
 _BOOK_VISIBLE_MAX_Y = 0.840
+_BOOK_ROW_TRIES = 2
+# One star of 18 is 0.056 of the bar; live full bars read 0.98-0.99, 17/18 read 0.93.
+_AREA_BAR_FULL = 0.97
 _STAGE_DIGIT_RE = re.compile(r"^[1-9]$")
 _DROP_LIMIT_RE = re.compile(r"^\d+/\d+$")
 
@@ -134,7 +137,8 @@ class CrusadeStateMachine:
         self._victory_counted_for_screen: bool = False
         self._victory_star_rechecked: bool = False
         self._victory_star_waits: int = 0
-        self._book_rows_tried: set[tuple[str, int]] = set()
+        # Taps on a book row this run; a tap during the sub-chapter's slide-in can miss (live 4-5).
+        self._book_rows_tried: dict[tuple[str, int], int] = {}
         self._advance_note: str = ""
         self._just_finished_area: CrusadeAreaInfo | None = None
         self._defeat_counted_for_screen: bool = False
@@ -1537,7 +1541,7 @@ class CrusadeStateMachine:
         tap the first stage row in the book still short of 3 stars. None = fall back to walking from stage 1."""
         key = self._area_key(area)
         fill = observation.area_star_fill
-        if fill is not None and fill >= 0.985:
+        if fill is not None and fill >= _AREA_BAR_FULL:
             self._completed_areas.add(key)
             self._advance_to_next_area = True
             self._advance_note = f"（星数条已满 {fill:.2f}）"
@@ -1563,7 +1567,7 @@ class CrusadeStateMachine:
         offset = sum(offsets) / len(offsets)
 
         def usable(no: int) -> bool:
-            return (key, no) not in self._attempted_incomplete_stages and (key, no) not in self._book_rows_tried
+            return (key, no) not in self._attempted_incomplete_stages and self._book_rows_tried.get((key, no), 0) < _BOOK_ROW_TRIES
 
         pick: tuple[int, float, str] | None = None
         for no in sorted(by_stage):
@@ -1591,7 +1595,7 @@ class CrusadeStateMachine:
             )
             return None
         no, ny, why = pick
-        self._book_rows_tried.add((key, no))
+        self._book_rows_tried[(key, no)] = self._book_rows_tried.get((key, no), 0) + 1
         vp = observation.viewport
         return ActionPlan(
             kind=ActionKind.CLICK,

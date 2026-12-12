@@ -1527,9 +1527,10 @@ class SweepReadsMapStarsTest(unittest.TestCase):
         p = sm.decide(_map_at("5-1", "海边夜色", 0.5, 1.0, fill=0.72, stars=(3, 2, 3, 3, 2, 0), x50=True))
         self.assertEqual(p.target_label, "讨伐第2关(缺星)", p.reason)
         self.assertAlmostEqual((p.target_px[1]) / 640, 0.372, delta=0.003)
+        sm._attempted_incomplete_stages.add(("part1:5-1", 2))  # fought, still 2/3
         p = sm.decide(_map_at("5-1", "海边夜色", 0.5, 30.0, fill=0.72, stars=(3, 2, 3, 3, 2, 0), x50=True))
         self.assertEqual(p.target_label, "讨伐第5关(缺星)", p.reason)
-        sm.decide(_map_at("5-1", "海边夜色", 0.5, 60.0, fill=0.72, stars=(3, 2, 3, 3, 2, 0), x50=True))
+        sm._attempted_incomplete_stages.update({("part1:5-1", 5), ("part1:5-1", 6)})
         p = sm.decide(_map_at("5-1", "海边夜色", 0.5, 90.0, fill=0.72, stars=(3, 2, 3, 3, 2, 0), x50=True))
         self.assertEqual(p.target_label, "小章(2)", p.reason)
 
@@ -1547,13 +1548,22 @@ class SweepReadsMapStarsTest(unittest.TestCase):
         p = sm.decide(_map_at("4-5", "永生魔法", 0.5, 1.0, fill=0.929, rows=tuple((y, 3) for y in self.TOP)))
         self.assertEqual(p.target_label, "讨伐第6关(缺星)", p.reason)
         self.assertAlmostEqual(p.target_px[1] / 640, 0.84, delta=0.003)
+        # Live 4-5: the first tap landed while the book slid in and the map stayed; one more try.
+        p = sm.decide(_map_at("4-5", "永生魔法", 0.5, 4.0, fill=0.929, rows=tuple((y, 3) for y in self.TOP)))
+        self.assertEqual(p.target_label, "讨伐第6关(缺星)", p.reason)
         p = sm.decide(_map_at("4-5", "永生魔法", 0.5, 30.0, fill=0.929, rows=tuple((y, 3) for y in self.TOP)))
         self.assertEqual(p.target_label, "小章(6)", p.reason)
+
+    def test_bar_at_0_98_counts_as_full(self) -> None:
+        p = self._sm().decide(_map_at("4-1", "", 0.5, 1.0, fill=0.98, stars=(3,) * 6))
+        self.assertEqual(p.target_label, "小章(2)", p.reason)
+        self.assertIn("星数条已满", p.reason)
 
     def test_hidden_row_is_left_alone_when_the_bar_accounts_for_every_missing_star(self) -> None:
         sm = self._sm()
         rows = tuple((y, 2 if i == 1 else 3) for i, y in enumerate(self.TOP))
         p = sm.decide(_map_at("4-5", "永生魔法", 0.5, 1.0, fill=0.94, rows=rows))
         self.assertEqual(p.target_label, "讨伐第2关(缺星)", p.reason)
+        sm.decide(_map_at("4-5", "永生魔法", 0.5, 4.0, fill=0.94, rows=rows))
         p = sm.decide(_map_at("4-5", "永生魔法", 0.5, 30.0, fill=0.94, rows=rows))
         self.assertEqual(p.target_label, "小章(6)", p.reason)
