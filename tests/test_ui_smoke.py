@@ -255,6 +255,44 @@ class TestFluentWindow(unittest.TestCase):
         self.assertNotIn("#C42B1C", qss)
         self.assertIn("PrimaryPushButton", qss)  # the library's own style is still there
 
+    def test_start_without_a_usable_game_window_warns_and_stays_idle(self) -> None:
+        from types import SimpleNamespace
+        from unittest import mock
+
+        from cherrytale_auto.ui import run_control
+
+        app = self._new()
+        shown: list[str] = []
+        warn = mock.patch.object(run_control.QMessageBox, "warning", side_effect=lambda *a: shown.append(a[1]))
+        app.set_all_tasks(False)
+        app.var_task_crusade.set(True)
+        with warn, mock.patch.object(run_control, "list_candidate_windows", return_value=[]):
+            app._candidates = []
+            app.task_panel.btn_start.click()
+        self.assertEqual(shown, ["未发现窗口"])
+        self.assertFalse(app._is_running)
+        self.assertEqual(app.task_panel.btn_start.text(), "开始")
+
+        minimized = SimpleNamespace(display_label=lambda: "[专用Chrome] 樱境物语", is_minimized=True, kind="chrome", hwnd=1)
+        app._candidates = [minimized]
+        app.var_window_choice.set("[专用Chrome] 樱境物语")
+        with warn:
+            app.task_panel.btn_start.click()
+        self.assertEqual(shown, ["未发现窗口", "窗口已最小化"])
+        self.assertFalse(app._is_running)
+        self.assertIn("已最小化", app.run_panel.banner._pills[0])
+
+    def test_setting_rows_put_the_control_below_when_narrow(self) -> None:
+        from cherrytale_auto.ui.task_settings import SettingRow, combo
+
+        row = SettingRow("讨伐部数", "说明", combo(ValueBox("甲"), ["甲", "乙"]))
+        self.addCleanup(row.deleteLater)
+        row.fit(320)  # 1180-wide window: title would get ~40 px next to the combo
+        self.assertGreaterEqual(row.bottom.indexOf(row.widget), 0)
+        row.fit(600)
+        self.assertGreaterEqual(row.top.indexOf(row.widget), 0)
+        self.assertEqual(row.bottom.indexOf(row.widget), -1)
+
     def test_run_panel_log_levels_and_report_dialog(self) -> None:
         app = self._new()
         app._append_log("ACTION", "【主线讨伐】进入关卡 → 已执行后台静默点击 (100, 200)")

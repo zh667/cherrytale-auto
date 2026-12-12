@@ -64,33 +64,62 @@ TASK_SUBTITLES: dict[str, str] = {
 
 
 class SettingRow(QWidget):
-    """Title and control on one line, the description wrapped underneath at full width."""
+    """Title and control on one line, the description wrapped underneath at full width.
+
+    When the row is too narrow for the title next to the control (small window, large scaling),
+    the control moves onto its own line under the description. Wide controls always sit there."""
+
+    MIN_TITLE_W = 120
+    _MARGINS = (20, 10, 16, 10)
 
     def __init__(self, title: str, content: str, widget: QWidget, parent: QWidget | None = None) -> None:
         super().__init__(parent)
         self.widget = widget
+        self._always_below = widget.minimumWidth() >= 260
+        self._below: bool | None = None
         v = QVBoxLayout(self)
-        v.setContentsMargins(20, 10, 16, 10)
+        v.setContentsMargins(*self._MARGINS)
         v.setSpacing(3)
-        # Wide controls (long option texts) go on their own line under the description.
-        stacked = widget.minimumWidth() >= 260
-        top = QHBoxLayout()
-        top.setSpacing(12)
+        self.top = QHBoxLayout()
+        self.top.setSpacing(12)
         self.titleLabel = BodyLabel(title, self)
         self.titleLabel.setWordWrap(True)
-        top.addWidget(self.titleLabel, 1)
-        widget.setParent(self)
-        if not stacked:
-            top.addWidget(widget, 0, Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter)
-        v.addLayout(top)
+        self.top.addWidget(self.titleLabel, 1)
+        v.addLayout(self.top)
         self.contentLabel = CaptionLabel(content, self)
         self.contentLabel.setWordWrap(True)
         self.contentLabel.setTextColor(QColor(118, 118, 118), QColor(165, 165, 165))
         self.contentLabel.setVisible(bool(content))
         v.addWidget(self.contentLabel)
-        if stacked:
-            v.addSpacing(4)
-            v.addWidget(widget, 0, Qt.AlignmentFlag.AlignLeft)
+        self.bottom = QVBoxLayout()
+        self.bottom.setContentsMargins(0, 4, 0, 0)
+        v.addLayout(self.bottom)
+        widget.setParent(self)
+        self._place(self._always_below)
+
+    def wants_below(self, width: int) -> bool:
+        if self._always_below:
+            return True
+        side = self._MARGINS[0] + self._MARGINS[2] + self.top.spacing()
+        w = self.widget
+        need = w.sizeHint().expandedTo(w.minimumSize()).boundedTo(w.maximumSize()).width()
+        return width - side - need < self.MIN_TITLE_W
+
+    def fit(self, width: int) -> None:
+        """Pick the layout for this width (called by the card before it measures the rows)."""
+        self._place(self.wants_below(width))
+
+    def _place(self, below: bool) -> None:
+        if below == self._below:
+            return
+        self._below = below
+        self.top.removeWidget(self.widget)
+        self.bottom.removeWidget(self.widget)
+        if below:
+            self.bottom.addWidget(self.widget, 0, Qt.AlignmentFlag.AlignLeft)
+        else:
+            self.top.addWidget(self.widget, 0, Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter)
+        self.bottom.setContentsMargins(0, 4 if below else 0, 0, 0)
 
 
 class RowCard(ExpandGroupSettingCard):
@@ -141,6 +170,8 @@ class RowCard(ExpandGroupSettingCard):
         for w in self.widgets:
             if w.isHidden():
                 continue
+            if isinstance(w, SettingRow):
+                w.fit(width)
             h += w.heightForWidth(width) if w.hasHeightForWidth() else w.sizeHint().height()
             sep = self._seps.get(id(w))
             if sep is not None and not sep.isHidden():
