@@ -398,6 +398,8 @@ class YimoPartAttackTest(unittest.TestCase):
 
     def test_all_parts_destroyed_moves_on(self) -> None:
         m, report = _arena(enable_yimo=True)
+        # Leaving 炼成阵: the kill chest first, then the skip.
+        self.assertEqual(m.decide(_obs(*YIMO_ALL_BROKEN)).target_label, "全服击杀宝箱")
         m.decide(_obs(*YIMO_ALL_BROKEN))
         self.assertIn("部位都已被破坏", report.to_detailed_markdown())
 
@@ -627,6 +629,52 @@ class BackArrowOnShopPageTest(unittest.TestCase):
         self.assertFalse(guard.verify_click(obs, self._plan("钻石市集", 0.095, 0.212)).allowed)
         # "返回" aimed anywhere but the arrow gets no exemption.
         self.assertFalse(guard.verify_click(obs, self._plan("返回", 0.10, 0.20)).allowed)
+
+
+# 失控炼成阵 boss page with attempts used up (live 2026-12-12 13:20); kill-chest badges stay lit.
+YIMO_DONE = (
+    _box("失控炼成阵", 0.099, 0.034), _box("42332+", 0.484, 0.031), _box("LV412.暴走锡樵夫", 0.103, 0.136),
+    _box("头部", 0.633, 0.292), _box("31%", 0.635, 0.325), _box("攻击", 0.576, 0.388),
+    _box("本日全服击杀", 0.126, 0.823), _box("我的排名", 0.255, 0.911), _box("332", 0.349, 0.914),
+    _box("攻击次数", 0.772, 0.903), _box("0/5", 0.855, 0.903), _box("1", 0.409, 0.920), _box("2", 0.514, 0.922),
+    _box("3", 0.613, 0.922), _box("市集", 0.101, 0.973), _box("排行榜", 0.181, 0.972), _box("积分", 0.243, 0.966),
+)
+KILL_BADGES = ((0.485, 0.916), (0.592, 0.921), (0.696, 0.921))
+ALREADY = (_box("宝箱内容", 0.500, 0.273), _box("此宝箱已领", 0.364, 0.331), _box("x12000", 0.358, 0.605),
+           _box("确认", 0.498, 0.711))
+
+
+class YimoKillChestTest(unittest.TestCase):
+    def test_chest_clicked_once_and_payout_recorded(self) -> None:
+        m, report = _arena(enable_yimo=True)
+        page = _obs(*YIMO_DONE)  # badges are not needed (unreliable there)
+        plan = m.decide(page)
+        self.assertEqual(plan.target_label, "全服击杀宝箱")
+        self.assertAlmostEqual(_norm(plan)[0], 0.468, delta=0.01)
+        self.assertTrue(m.guard.verify_click(page, plan).allowed)
+        m.decide(_obs(_box("x60000", 0.445, 0.586), _box("请点击任一处", 0.503, 0.977)))
+        self.assertIn("已领取失控炼成阵全服击杀宝箱", report.to_detailed_markdown())
+        again = m.decide(page)  # once per run (0/5 attempts left: the mode is done)
+        self.assertTrue(again is None or again.target_label != "全服击杀宝箱")
+
+    def test_already_claimed_is_closed(self) -> None:
+        m, report = _arena(enable_yimo=True)
+        m.decide(_px(_obs(*YIMO_DONE), badges=KILL_BADGES))
+        plan = m.decide(_obs(*ALREADY))
+        self.assertEqual(plan.target_label, "确认")
+        self.assertTrue(m.guard.verify_click(_obs(*ALREADY), plan).allowed)
+        self.assertIn("今天已经领过", report.to_detailed_markdown())
+
+
+class ArenaPageLoadingTest(unittest.TestCase):
+    def test_title_only_frame_is_waited_on(self) -> None:
+        from cherrytale_auto.domain.models import ActionKind
+
+        m, report = _arena(enable_wudou=True)
+        loading = _obs(_box("天命对决", 0.08, 0.034), _box("42332", 0.42, 0.03), _box("400", 0.6, 0.03))
+        for _ in range(3):
+            self.assertEqual(m.decide(loading).kind, ActionKind.WAIT)
+        self.assertNotIn("没有找到可执行的操作", report.to_detailed_markdown())
 
 
 class ClaimPixelDetectorTest(unittest.TestCase):

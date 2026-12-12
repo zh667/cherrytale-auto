@@ -46,6 +46,9 @@ class _ArenaModeJob:
     losses: int = 0
     refreshes_done: int = 0
     claimed_boxes: bool = False
+    box_pending: bool = False
+    # Frames in a row where the mode handler found nothing to do (page still loading).
+    idle_frames: int = 0
     one_touch_clicked: bool = False
     exit_clicks: int = 0
     skip_clicks: int = 0
@@ -128,6 +131,32 @@ class ArenaStateMachine:
                 target_label="天命对决翻牌",
                 wait_sec=1.3,
             )
+
+        # 失控炼成阵 kill chest clicked last tick: the game either pays out (reward popup) or says
+        # "此宝箱已领" with a 确认 (its badges stay lit after the claim, live 2026-12-12).
+        if job.box_pending:
+            if "此宝箱已领" in joined:
+                job.box_pending = False
+                self._rec(job, status="completed", action="失控炼成阵全服击杀宝箱：今天已经领过")
+                ok = find_box(obs, ("确认", "确定"), exact=True)
+                if ok is not None:
+                    return ActionPlan(
+                        kind=ActionKind.CLICK,
+                        state=state_enum,
+                        reason="【失控炼成阵】击杀宝箱已领过，点「确认」关闭",
+                        target_px=ok.bbox.center,
+                        target_label=ok.text,
+                        matched_box=ok,
+                        wait_sec=1.0,
+                    )
+            elif "请点击任一处" in joined or "congratulations" in joined:
+                job.box_pending = False
+                self._rec(
+                    job,
+                    status="completed",
+                    action="已领取失控炼成阵全服击杀宝箱",
+                    reward="失控炼成阵全服击杀宝箱",
+                )
 
         # 2. Clear generic reward / rank-up popups
         pop = try_dismiss_reward_or_popup(obs, self.guard, state=state_enum)
@@ -231,7 +260,18 @@ class ArenaStateMachine:
         else:
             plan = self._decide_pvp_or_wudou(job, obs, joined, state_enum)
         if plan is not None or self._finished or self._jobs[self._idx] is not job:
+            job.idle_frames = 0
             return plan
+        # A page that names itself before its content loads (live 天命对决 2026-12-12: title and
+        # currencies only) gets a few more looks before the sub-mode is given up.
+        job.idle_frames += 1
+        if job.idle_frames <= 3 and not job.reported:
+            return ActionPlan(
+                kind=ActionKind.WAIT,
+                state=state_enum,
+                reason=f"【{job.title}】页面内容还没加载完，再看一次",
+                wait_sec=1.0,
+            )
         # The handler found nothing to do: never end a sub-mode without a report line,
         # and move on to the next sub-mode instead of ending the whole arena task.
         if not job.reported:
@@ -242,6 +282,30 @@ class ArenaStateMachine:
             )
         self._next_job()
         return self.decide(obs)
+
+    def _kill_chest_plan(
+        self, job: _ArenaModeJob, obs: FrameObservation, joined: str, state_enum: ScreenState
+    ) -> ActionPlan | None:
+        """Click the first 本日全服击杀 chest once per run, when leaving 失控炼成阵.
+
+        The bar holds three icon chests without text (live 2026-12-12: the old search for a 领取
+        label never matched; 60000 gold + 36000 EXP potion were waiting). One click opens every
+        ready chest. Their badges stay lit after the claim and the badge detector does not see
+        them reliably there, so the answer (payout / "此宝箱已领") is read on the next frame.
+        Done last because more chests open as the server's kills grow during our own fights.
+        """
+        if not self.config.daily.arena.yimo_claim_boxes or job.claimed_boxes or "本日全服击杀" not in joined:
+            return None
+        job.claimed_boxes = True
+        job.box_pending = True
+        return ActionPlan(
+            kind=ActionKind.CLICK,
+            state=state_enum,
+            reason="【失控炼成阵】点「本日全服击杀」第一个宝箱领取（已领过会提示，点确认关掉）",
+            target_px=obs.viewport.to_px(0.468, 0.945),
+            target_label="全服击杀宝箱",
+            wait_sec=1.5,
+        )
 
     @staticmethod
     def _daily_reward_entry(obs: FrameObservation) -> tuple[int, int] | None:
@@ -622,30 +686,12 @@ class ArenaStateMachine:
             return self._navigate_to_coliseum_mode(job, obs, joined, state_enum)
 
         # Claim server-wide Yimo kill chests if present
-        if self.config.daily.arena.yimo_claim_boxes and not job.claimed_boxes:
-            claim_box = find_box(obs, ("一键领取", "领取奖励", "领取"))
-            if claim_box is not None:
-                job.claimed_boxes = True
-                self._rec(
-                    job,
-                    status="completed",
-                    action="已领取失控炼成阵全服讨伐进度宝箱",
-                    reward="失控炼成阵全服讨伐宝箱",
-                )
-                return ActionPlan(
-                    kind=ActionKind.CLICK,
-                    state=state_enum,
-                    reason="【失控炼成阵】点击领取全服讨伐宝箱奖励",
-                    target_px=claim_box.bbox.center,
-                    target_label=claim_box.text,
-                    matched_box=claim_box,
-                    wait_sec=1.1,
-                )
-            job.claimed_boxes = True
-
         # Check remaining free attempts (`0/5` -> never buy attempts, finish cleanly!)
         rem = extract_remaining_attempts(obs)
         if (rem is not None and rem[0] == 0) or "次数已达上限" in joined or "次数不足" in joined:
+            chest = self._kill_chest_plan(job, obs, joined, state_enum)
+            if chest is not None:
+                return chest
             if job.fights_done == 0:
                 self._rec(
                     job,
@@ -661,6 +707,9 @@ class ArenaStateMachine:
             # (live 2026-12-12: none of the labels above exist there, 0 of 5 attempts were used).
             atk_btn = self._weakest_part_attack(obs)
         if atk_btn is None and "已破坏" in joined and find_box(obs, ("攻击次数",), exact=True) is not None:
+            chest = self._kill_chest_plan(job, obs, joined, state_enum)
+            if chest is not None:
+                return chest
             self._rec(
                 job,
                 status="partial" if job.fights_done else "skipped",
