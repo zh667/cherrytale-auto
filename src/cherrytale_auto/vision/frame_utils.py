@@ -51,7 +51,9 @@ def _detect_embedded_webgl_canvas(rgb: np.ndarray) -> Rect | None:
     (>99%) 4-sided rectangle edges, while rejecting full-width Chrome/EROLABS header bars.
     """
     h, w, _ = rgb.shape
-    if w < 1200 or h < 700:
+    # Down to ~half the 100 % size: a 1366x768 laptop needs Chrome at 67-80 % to show the whole
+    # canvas (761x429 at 67 %; the old 800 px floor missed it, offline simulation 2026-12-13).
+    if w < 640 or h < 400:
         return None
 
     y_browser_skip = int(h * 0.14)
@@ -80,16 +82,18 @@ def _detect_embedded_webgl_canvas(rgb: np.ndarray) -> Rect | None:
     for lx in left_peaks:
         for rx in right_peaks:
             cw = rx - lx
-            if cw < 800 or cw > w - 40:
+            if cw < 560 or cw > w - 40:
                 continue
             if abs((lx + rx) / 2.0 - mid_x) > max_center_err:
                 continue
 
             exp_h = int(round(cw * 640.0 / 1136.0))
-            if exp_h < 400 or exp_h > h - y_browser_skip:
+            if exp_h < 315 or exp_h > h - y_browser_skip:
                 continue
 
-            max_ty = h - exp_h + 16
+            # the whole canvas with at least 4 rows of page under it: a canvas at or past the
+            # window bottom is not "found" (a cut canvas's inner panels look like canvases)
+            max_ty = h - exp_h - 4
             if max_ty <= y_browser_skip:
                 continue
 
@@ -117,11 +121,13 @@ def _detect_embedded_webgl_canvas(rgb: np.ndarray) -> Rect | None:
 
             for top_rel in ranked_rels:
                 ty = y_browser_skip + top_rel
-                by = min(ty + exp_h, h)
+                by = ty + exp_h
 
+                # The canvas sides are sharp all the way down (>= 0.93 on 175 simulated views,
+                # 2026-12-13); inner game panels mistaken for it reached 0.45-0.93.
                 v_left = float((gx[ty:by, max(lx - 1, 0) : min(lx + 2, w - 1)] > 12.0).max(axis=1).mean())
                 v_right = float((gx[ty:by, max(rx - 1, 0) : min(rx + 2, w - 1)] > 12.0).max(axis=1).mean())
-                if v_left < 0.45 or v_right < 0.45:
+                if v_left < 0.9 or v_right < 0.9:
                     continue
 
                 b_lo = max(by - 12, ty + 100)
@@ -140,7 +146,25 @@ def _detect_embedded_webgl_canvas(rgb: np.ndarray) -> Rect | None:
                     best_score = score
                     best_rect = Rect(lx, ty, rx, by)
 
+    if best_rect is not None and _inside_a_wider_frame(gx, best_rect, mid_x, max_center_err):
+        return None
     return best_rect
+
+
+def _inside_a_wider_frame(gx: np.ndarray, rect: Rect, mid_x: float, max_center_err: float) -> bool:
+    """A centred pair of sharp vertical edges further out than ``rect``, over its full height.
+
+    That is the real canvas's sides with ``rect`` a popup inside it (the part-select panel is
+    nearly 16:9): the canvas itself did not fit in the window. Page art beside a real canvas
+    (characters, halftone) never gave such a pair in the simulation."""
+    h, w = gx.shape[0], gx.shape[1] + 1
+    band = gx[rect.top : rect.bottom] > 12.0
+    if band.shape[0] < 10:
+        return False
+    cover = np.maximum(np.maximum(band[:, :-2], band[:, 1:-1]), band[:, 2:]).mean(axis=0)  # x-1..x+1
+    lefts = [x + 1 for x in np.where(cover[: max(rect.left - 21, 0)] >= 0.9)[0] if x + 1 >= 10]
+    rights = [x + 1 for x in np.where(cover >= 0.9)[0] if x + 1 > rect.right + 20 and x + 1 < w - 10]
+    return any(abs((lx + rx) / 2.0 - mid_x) <= max_center_err for lx in lefts for rx in rights)
 
 
 def embedded_canvas_still_at(image: Image.Image, rect: Rect) -> bool:
@@ -174,22 +198,80 @@ def embedded_canvas_still_at(image: Image.Image, rect: Rect) -> bool:
     return float((bottom > 12).mean(axis=1).max()) >= 0.30
 
 
+CANVAS_ASPECT = 1136.0 / 640.0
+
+
+def _is_canvas_shaped(w: int, h: int) -> bool:
+    """The whole image is 16:9: the game itself fills the window (game full screen, PC client,
+    or the browser in F11 full screen)."""
+    return abs(w / max(h, 1) - CANVAS_ASPECT) <= 0.02
+
+
+def _has_site_header(rgb: np.ndarray, rows: int = 48) -> bool:
+    """A dark, even bar across the top: the EROLABS page header, seen when the browser is in F11
+    full screen with the page (and the canvas inside it) showing.
+
+    On 35 saved frames: page header 0.95 evenness, colour (29, 38, 48); the game's own screens
+    shown full screen reach 0.77-1.0 only with grey or light tops (defeat / result screens)."""
+    band = rgb[: min(rows, rgb.shape[0])].astype(np.int16)
+    if band.size == 0:
+        return False
+    med = np.median(band, axis=1, keepdims=True)
+    evenness = float(np.median((np.abs(band - med).max(axis=2) <= 14).mean(axis=1)))
+    colour = np.median(band.reshape(-1, 3), axis=0)
+    return evenness >= 0.9 and float(colour.max()) < 80.0
+
+
+def locate_game_viewport(image: Image.Image) -> tuple[Rect, str]:
+    """Where the game canvas is, and how sure we are.
+
+    Returns ``(rect, source)`` with ``source``:
+
+    * ``"embedded"`` - the Unity canvas found as a centred 16:9 rectangle inside a browser page;
+    * ``"full"``     - the image itself is 16:9, so the game fills it;
+    * ``"fallback"`` - neither: a best guess (letterbox trimming). In a Chrome window this means
+      the canvas is not completely visible (window too small, page zoomed too far, scrolled).
+    """
+    w, h = image.size
+    if w < 100 or h < 100:
+        return Rect(0, 0, w, h), "full"
+
+    arr = np.asarray(image.convert("RGB"), dtype=np.uint8)
+
+    if _is_canvas_shaped(w, h):
+        # A game popup centred in a full-screen game looks like an embedded canvas (the part
+        # select panel did, in simulation); only look for one when a page header is showing.
+        if _has_site_header(arr):
+            embedded = _detect_embedded_webgl_canvas(arr)
+            if embedded is not None:
+                return embedded, "embedded"
+        # Trim only real (near-black) letterbox bars: a dimmed scene behind a modal panel is not
+        # black, and trimming it would cut the game down to the panel.
+        trimmed = _trim_letterbox(arr)
+        if trimmed != Rect(0, 0, w, h):
+            outside = np.ones((h, w), dtype=bool)
+            outside[trimmed.top : trimmed.bottom, trimmed.left : trimmed.right] = False
+            if float(arr[outside].max(axis=1).mean()) > 20.0:
+                trimmed = Rect(0, 0, w, h)
+        return trimmed, "full"
+
+    embedded = _detect_embedded_webgl_canvas(arr)
+    if embedded is not None:
+        return embedded, "embedded"
+    return _trim_letterbox(arr), "fallback"
+
+
 def detect_game_viewport(image: Image.Image) -> Rect:
     """Estimate active game canvas viewport inside a captured window client image.
 
     Supports both embedded Chrome Unity WebGL (1136x640 centered inside page background)
     and full-window PC clients, falling back cleanly to the full client rectangle.
     """
-    w, h = image.size
-    if w < 100 or h < 100:
-        return Rect(0, 0, w, h)
+    return locate_game_viewport(image)[0]
 
-    arr = np.asarray(image.convert("RGB"), dtype=np.uint8)
 
-    embedded = _detect_embedded_webgl_canvas(arr)
-    if embedded is not None:
-        return embedded
-
+def _trim_letterbox(arr: np.ndarray) -> Rect:
+    h, w = arr.shape[:2]
     gray = cv2.cvtColor(arr, cv2.COLOR_RGB2GRAY)
 
     # Trim dark near-uniform letterbox margins only if clearly larger than 4% of dimension.

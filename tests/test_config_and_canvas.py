@@ -4,6 +4,7 @@ import tempfile
 import unittest
 from pathlib import Path
 
+import numpy as np
 from PIL import Image, ImageDraw
 
 from cherrytale_auto.adapters.storage import RunStorage
@@ -75,11 +76,11 @@ class TestConfigAndVisionUtils(unittest.TestCase):
 
         # Also verify OcrEngine caches confirmed 1136x640 viewport across dark transition frames
         engine = OcrEngine()
-        resolved_1 = engine._resolve_viewport(img)
+        resolved_1, source_1 = engine._resolve_viewport(img)
         self.assertAlmostEqual(resolved_1.width, 1136, delta=4)
+        self.assertEqual(source_1, "embedded")
         fade_black = Image.new("RGB", (1920, 1032), (5, 5, 5))
-        resolved_2 = engine._resolve_viewport(fade_black)
-        self.assertEqual(resolved_2, resolved_1)
+        self.assertEqual(engine._resolve_viewport(fade_black), (resolved_1, "embedded"))
 
     def test_cached_viewport_skips_full_detection_until_the_canvas_moves(self) -> None:
         from unittest import mock
@@ -96,12 +97,112 @@ class TestConfigAndVisionUtils(unittest.TestCase):
 
         engine = OcrEngine()
         first = engine._resolve_viewport(page(272))
-        with mock.patch.object(ocr_mod, "detect_game_viewport", wraps=ocr_mod.detect_game_viewport) as full:
+        with mock.patch.object(ocr_mod, "locate_game_viewport", wraps=ocr_mod.locate_game_viewport) as full:
             self.assertEqual(engine._resolve_viewport(page(272)), first)
             self.assertEqual(full.call_count, 0)
-            moved = engine._resolve_viewport(page(312))  # e.g. a browser bar pushed the page down
+            moved, _ = engine._resolve_viewport(page(312))  # e.g. a browser bar pushed the page down
             self.assertEqual(full.call_count, 1)
         self.assertAlmostEqual(moved.top, 312, delta=2)
+
+    @staticmethod
+    def _page(w: int, h: int, canvas: tuple[int, int, int, int], *, bar: int = 120, header: tuple[int, int] = (120, 196)) -> Image.Image:
+        """A Chrome window: light browser bar, dark site header, pink wallpaper, a busy canvas."""
+        rng = np.random.default_rng(7)
+        img = Image.new("RGB", (w, h), (250, 200, 232))
+        draw = ImageDraw.Draw(img)
+        if bar:
+            draw.rectangle([0, 0, w, bar], fill=(242, 244, 248))
+        draw.rectangle([0, header[0], w, header[1]], fill=(29, 38, 48))
+        l, t, r, b = canvas
+        cw, ch = max(r - l, 1), max(b - t, 1)
+        # a game scene: smooth shading plus a few UI panels and buttons (not per-pixel noise)
+        gx = np.linspace(60, 160, cw, dtype=np.float32)[None, :, None]
+        gy = np.linspace(0, 50, ch, dtype=np.float32)[:, None, None]
+        scene = Image.fromarray(np.clip(gx + gy + np.array([10, 30, 50], np.float32), 0, 255).astype(np.uint8))
+        sd = ImageDraw.Draw(scene)
+        for _ in range(8):
+            x0, y0 = int(rng.integers(0, cw - 120)), int(rng.integers(0, ch - 60))
+            sd.rectangle([x0, y0, x0 + 110, y0 + 50], fill=tuple(int(c) for c in rng.integers(30, 250, 3)))
+        img.paste(scene, (l, t))
+        return img
+
+    def test_zoomed_out_canvas_in_a_small_window_is_found(self) -> None:
+        from cherrytale_auto.vision.frame_utils import locate_game_viewport
+
+        # Chrome at 67 %: the 1136x640 canvas is 761x429 (the old 800 px floor missed it)
+        rect, source = locate_game_viewport(self._page(1366, 728, (302, 222, 1063, 651), header=(120, 170)))
+        self.assertEqual(source, "embedded")
+        self.assertAlmostEqual(rect.width, 761, delta=4)
+        self.assertAlmostEqual(rect.top, 222, delta=4)
+
+    def test_canvas_cut_by_the_window_is_reported_as_a_guess(self) -> None:
+        from cherrytale_auto.vision.frame_utils import locate_game_viewport
+
+        # 1280x640 window at 100 %: the canvas runs past the bottom edge
+        _, source = locate_game_viewport(self._page(1280, 640, (72, 272, 1208, 912)))
+        self.assertEqual(source, "fallback")
+
+    def test_popup_inside_a_canvas_cut_by_the_window_is_not_taken_for_the_canvas(self) -> None:
+        from cherrytale_auto.vision.frame_utils import locate_game_viewport
+
+        # Chrome at 125 %: the canvas (245..1665) runs off the bottom; the part-select panel
+        # inside it is nearly 16:9 and fully visible (simulation 2026-12-13 took it for the canvas)
+        img = self._page(1920, 1032, (245, 310, 1665, 1032))
+        draw = ImageDraw.Draw(img)
+        draw.rectangle([490, 445, 1418, 968], fill=(236, 228, 214))
+        draw.rectangle([520, 480, 930, 930], fill=(90, 140, 200))
+        draw.rectangle([980, 480, 1390, 930], fill=(160, 60, 70))
+        rect, source = locate_game_viewport(img)
+        self.assertEqual(source, "fallback", rect)
+
+    def test_canvas_a_few_rows_past_the_window_bottom_is_not_found(self) -> None:
+        from cherrytale_auto.vision.frame_utils import locate_game_viewport
+
+        # the canvas (640 tall from y 272) loses its last 12 rows in a 900 px window
+        _, source = locate_game_viewport(self._page(1920, 900, (392, 272, 1528, 912)))
+        self.assertEqual(source, "fallback")
+        # only 2 rows of page under it: too close to the edge to tell a cut canvas from a whole one
+        _, source = locate_game_viewport(self._page(1920, 914, (392, 272, 1528, 912)))
+        self.assertEqual(source, "fallback")
+        _, source = locate_game_viewport(self._page(1920, 930, (392, 272, 1528, 912)))
+        self.assertEqual(source, "embedded")
+
+    def test_frame_whose_sides_stop_halfway_is_not_the_canvas(self) -> None:
+        from cherrytale_auto.vision.frame_utils import locate_game_viewport
+
+        # top and bottom lines of a 16:9 box, side lines over its upper 60 % only (a game panel
+        # pattern, not a canvas: canvas sides are sharp all the way down)
+        img = Image.new("RGB", (1920, 1032), (250, 200, 232))
+        draw = ImageDraw.Draw(img)
+        draw.rectangle([0, 0, 1920, 120], fill=(242, 244, 248))
+        draw.rectangle([0, 120, 1920, 196], fill=(29, 38, 48))
+        draw.rectangle([392, 272, 1528, 280], fill=(40, 40, 40))
+        draw.rectangle([392, 904, 1528, 912], fill=(40, 40, 40))
+        for x in (392, 1520):
+            draw.rectangle([x, 272, x + 8, 656], fill=(40, 40, 40))
+        _, source = locate_game_viewport(img)
+        self.assertEqual(source, "fallback")
+
+    def test_popup_in_a_full_screen_game_is_not_taken_for_the_canvas(self) -> None:
+        from cherrytale_auto.vision.frame_utils import locate_game_viewport
+
+        # the game dims its scene behind a modal panel: smooth dark backdrop, a bright 16:9 panel
+        gx = np.linspace(20, 60, 1920, dtype=np.float32)[None, :, None]
+        gy = np.linspace(0, 20, 1080, dtype=np.float32)[:, None, None]
+        scene = Image.fromarray(np.clip(gx + gy + np.array([5, 10, 20], np.float32), 0, 255).astype(np.uint8))
+        draw = ImageDraw.Draw(scene)
+        draw.rectangle([334, 182, 1586, 887], fill=(236, 228, 214))  # the 16:9 part-select panel
+        for x in (420, 980):  # its two big buttons
+            draw.rectangle([x, 420, x + 500, 700], fill=(120, 90, 160))
+        rect, source = locate_game_viewport(scene)
+        self.assertEqual((source, rect), ("full", Rect(0, 0, 1920, 1080)))
+
+    def test_f11_page_with_its_header_still_finds_the_canvas(self) -> None:
+        from cherrytale_auto.vision.frame_utils import locate_game_viewport
+
+        rect, source = locate_game_viewport(self._page(1920, 1080, (392, 152, 1528, 792), bar=0, header=(0, 76)))
+        self.assertEqual(source, "embedded")
+        self.assertAlmostEqual(rect.left, 392, delta=4)
 
     def test_black_detection_and_frame_hash(self) -> None:
         black = Image.new("RGB", (640, 360), (0, 0, 0))

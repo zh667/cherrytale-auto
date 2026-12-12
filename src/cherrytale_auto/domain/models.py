@@ -97,6 +97,9 @@ class FrameObservation:
     viewport: Rect
     frame_hash: str
     ocr_boxes: tuple[OcrBox, ...] = ()
+    # "embedded" (canvas found inside a browser page), "full" (the game fills the image) or
+    # "fallback" (a guess: in a Chrome window the canvas is not completely visible).
+    viewport_source: str = "full"
     star_conditions: tuple[StarConditionItem, ...] = ()
     hero_cards: tuple[HeroCardSlot, ...] = ()
     claimable_star_chest_px: tuple[int, int] | None = None
@@ -279,6 +282,7 @@ class StopReason(str, Enum):
     STUCK_TIMEOUT = "stuck_timeout"
     WEBGL_CRASH = "webgl_crash"
     WINDOW_LOST = "window_lost"
+    VIEWPORT_INCOMPLETE = "viewport_incomplete"
     INTERNAL_ERROR = "internal_error"
 
     @property
@@ -301,6 +305,7 @@ _STOP_REASON_ZH: dict[StopReason, str] = {
     StopReason.RECONNECT_LIMIT: "网络断线重连次数超限，已安全停机",
     StopReason.STUCK_TIMEOUT: "画面长时间静止或无响应，已自动防卡死停机",
     StopReason.WEBGL_CRASH: "网页版 Unity WebGL 内存溢出弹窗（请按 F5 刷新网页或改用本地客户端）",
+    StopReason.VIEWPORT_INCOMPLETE: "Chrome 窗口里的游戏画面没有完整显示（请把窗口拉大，或按 Ctrl+减号 缩小网页，或点游戏右下角的全屏按钮）",
     StopReason.WINDOW_LOST: "目标游戏窗口已关闭、失效或被最小化",
     StopReason.INTERNAL_ERROR: "程序内部异常（已停机，详情见日志）",
 }

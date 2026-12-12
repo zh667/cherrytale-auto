@@ -17,7 +17,7 @@ from cherrytale_auto.vision.frame_utils import (
     extract_reward_badges,
     extract_battle_auto_toggle,
     compute_frame_hash,
-    detect_game_viewport,
+    locate_game_viewport,
     embedded_canvas_still_at,
     extract_claimable_star_chest,
     extract_hero_cards,
@@ -67,19 +67,19 @@ class OcrEngine:
             self._engine = RapidOCR(intra_op_num_threads=min(4, os.cpu_count() or 4))
         return self._engine
 
-    def _resolve_viewport(self, image: Image.Image) -> Rect:
+    def _resolve_viewport(self, image: Image.Image) -> tuple[Rect, str]:
         w, h = image.size
         cached = self._cached_viewports.get((w, h))
         if cached is not None and embedded_canvas_still_at(image, cached):
-            return cached
-        detected = detect_game_viewport(image)
-        if is_embedded_subviewport(detected, w, h):
+            return cached, "embedded"
+        detected, source = locate_game_viewport(image)
+        if source == "embedded" and is_embedded_subviewport(detected, w, h):
             self._cached_viewports[(w, h)] = detected
-            return detected
+            return detected, "embedded"
         cached = self._cached_viewports.get((w, h))
         if cached is not None:
-            return cached
-        return detected
+            return cached, "embedded"  # fade to black etc.: the canvas found earlier is still there
+        return detected, ("fallback" if source == "embedded" else source)
 
     def observe(
         self,
@@ -89,7 +89,7 @@ class OcrEngine:
     ) -> FrameObservation:
         ts = time.time() if timestamp is None else timestamp
         w, h = image.size
-        viewport = self._resolve_viewport(image)
+        viewport, viewport_source = self._resolve_viewport(image)
         cropped = image.crop((viewport.left, viewport.top, viewport.right, viewport.bottom))
         frame_hash = compute_frame_hash(cropped)
 
@@ -160,6 +160,7 @@ class OcrEngine:
             image_width=w,
             image_height=h,
             viewport=viewport,
+            viewport_source=viewport_source,
             frame_hash=frame_hash,
             ocr_boxes=box_tuple,
             star_conditions=star_conditions,

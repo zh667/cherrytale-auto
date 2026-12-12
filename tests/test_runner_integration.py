@@ -98,6 +98,50 @@ class TestRunnerIntegration(unittest.TestCase):
         self.assertEqual(stats.clicks_dry_run, 2)
         self.assertEqual(stats.stop_reason, StopReason.STAMINA_EXHAUSTED)
 
+    def test_chrome_window_with_the_canvas_cut_off_waits_then_stops_without_clicking(self) -> None:
+        from dataclasses import replace
+
+        from cherrytale_auto.application import runner as runner_mod
+
+        class CutOcr(_SequenceOcr):
+            def __init__(self, frames, sources) -> None:
+                super().__init__(frames)
+                self.sources = sources
+
+            def observe(self, image, *, timestamp=None):
+                src = self.sources[min(self._idx, len(self.sources) - 1)]
+                return replace(super().observe(image, timestamp=timestamp), viewport_source=src)
+
+        def run(kind: str, sources: list[str]):
+            win = _FakeWindow()
+            win.kind = kind  # type: ignore[attr-defined]
+            ocr = CutOcr([[_box("开始战斗", 860, 540)]], sources)
+            cfg = RunConfig(dry_run=False, poll_interval_sec=0.3)
+            r = CrusadeRunner(window=win, ocr=ocr, rules=self.rules, config=cfg, clock=lambda: 100.0)
+            sleeps = [0]
+
+            def sleep(_s: float) -> bool:  # the user presses 停止 after 14 frames
+                sleeps[0] += 1
+                return sleeps[0] >= 14
+
+            r._sleep_interruptible = sleep  # type: ignore[method-assign]
+            return win, r.run()
+
+        win, stats = run("chrome", ["fallback"])
+        self.assertEqual(stats.stop_reason, StopReason.VIEWPORT_INCOMPLETE)
+        self.assertEqual(win.clicks, [])
+        self.assertEqual(runner_mod.VIEWPORT_INCOMPLETE_FRAMES, 6)
+
+        # a canvas that comes back in time resets the count, and then the game is played
+        win, stats = run("chrome", ["fallback"] * 5 + ["embedded"] + ["fallback"] * 5 + ["embedded"])
+        self.assertNotEqual(stats.stop_reason, StopReason.VIEWPORT_INCOMPLETE)
+        self.assertTrue(win.clicks)
+
+        # the PC client fills its window: a letterbox guess there is normal
+        win, stats = run("pc_client", ["fallback"])
+        self.assertNotEqual(stats.stop_reason, StopReason.VIEWPORT_INCOMPLETE)
+        self.assertTrue(win.clicks)
+
     def test_user_stop_marks_the_running_task_paused_not_done(self) -> None:
         win = _FakeWindow()
         ocr = _SequenceOcr(

@@ -24,10 +24,15 @@ from cherrytale_auto.domain.models import (
     FrameObservation,
     RunConfig,
     RunStats,
+    ScreenState,
     StopReason,
 )
 from cherrytale_auto.domain.suite_coordinator import DailySuiteStateMachine
 from cherrytale_auto.vision.frame_utils import is_mostly_black, render_debug_overlay
+
+
+# Frames in a row with the canvas not completely visible before stopping (about 10-20 s).
+VIEWPORT_INCOMPLETE_FRAMES = 6
 
 
 class WindowController(Protocol):
@@ -87,6 +92,7 @@ class CrusadeRunner:
         self._stop_event = threading.Event()
         self._started_at: float | None = None
         self._prev_frame_hash: str = ""
+        self._incomplete_frames = 0
         self._still_since_ts: float | None = None
 
     @property
@@ -158,6 +164,36 @@ class CrusadeRunner:
         suffix = f" 等共 {len(observation.ocr_boxes)} 处文字" if more > 0 else f"（共 {len(observation.ocr_boxes)} 处）"
         return "、".join(parts) + suffix
 
+    def _viewport_gate(self, observation: FrameObservation, black: bool) -> ActionPlan | None:
+        """In a Chrome window whose game canvas is not completely visible, do not act on a guess.
+
+        Offline simulation (2026-12-13, 35 frames): with the canvas cut by the window (window under
+        ~920 px tall at 100 %, page zoomed to 125 %+, Windows scaling 125 %) the whole window is
+        taken as the game and only about half the decisions match. Wait instead, then stop and say
+        what to change. Black frames keep their own handling (page still loading).
+        """
+        if black or getattr(self._window, "kind", None) != "chrome" or observation.viewport_source != "fallback":
+            self._incomplete_frames = 0
+            return None
+        self._incomplete_frames += 1
+        if self._incomplete_frames >= VIEWPORT_INCOMPLETE_FRAMES:
+            self.stats.stop_reason = StopReason.VIEWPORT_INCOMPLETE
+            return ActionPlan(
+                kind=ActionKind.STOP,
+                state=ScreenState.UNKNOWN,
+                reason=f"连续 {self._incomplete_frames} 次在 Chrome 窗口里找不到完整的游戏画面，没有点击",
+                stop_reason=StopReason.VIEWPORT_INCOMPLETE,
+            )
+        return ActionPlan(
+            kind=ActionKind.WAIT,
+            state=ScreenState.UNKNOWN,
+            reason=(
+                f"Chrome 窗口里没找到完整的游戏画面（第 {self._incomplete_frames} 次），先不点；"
+                "窗口太小或网页放大了的话，请把窗口拉大或按 Ctrl+减号"
+            ),
+            wait_sec=self._config.poll_interval_sec,
+        )
+
     def step_once(self) -> ActionPlan:
         """Execute a single capture -> observe -> decide -> verify -> act tick."""
         if not self._window.is_valid():
@@ -214,7 +250,7 @@ class CrusadeRunner:
             still_sec = max(now_ts - (self._still_since_ts or now_ts), 0.0)
             motion_desc = f"画面已静止 {still_sec:.1f} 秒"
 
-        plan = self._machine.decide(observation)
+        plan = self._viewport_gate(observation, black) or self._machine.decide(observation)
         tick_no = self.stats.ticks
 
         vp = observation.viewport
@@ -353,6 +389,7 @@ class CrusadeRunner:
                 StopReason.DEFEAT_LIMIT,
                 StopReason.THREE_STAR_INCOMPLETE,
                 StopReason.WEBGL_CRASH,
+                StopReason.VIEWPORT_INCOMPLETE,
             ):
                 ann = render_debug_overlay(image, observation, plan, guard_blocked=guard_blocked)
                 saved = self._storage.save_capture(
@@ -528,6 +565,7 @@ class CrusadeRunner:
             StopReason.DEFEAT_LIMIT,
             StopReason.WEBGL_CRASH,
             StopReason.WINDOW_LOST,
+            StopReason.VIEWPORT_INCOMPLETE,
             StopReason.INTERNAL_ERROR,
         )
         if self.stats.stop_reason in (
