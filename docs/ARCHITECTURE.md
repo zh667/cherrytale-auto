@@ -24,7 +24,7 @@ flowchart LR
 | `vision` | RapidOCR 封装、游戏画布边界探测、帧变化指纹、标注调试图绘制 | 窗口枚举、输入发送、状态跳转策略 | `OcrEngine`, `detect_game_viewport`, `compute_frame_hash`, `render_debug_overlay` | `application` |
 | `adapters` | Win32 窗口发现、DPI 感知、`PrintWindow` 截图、`PostMessage`/前台点击、本地快照日志存储 | 状态判断、安全策略决策 | `Win32WindowAdapter`, `WindowCandidate`, `RunStorage` | `application` |
 | `application` | 主运行循环、干跑模式、安全闸门强制执行、暂停/停止控制、`probe`/`capture`/`replay` 流程 | 直接拼装 Win32 底层 ctypes、直接操作 Tk 控件 | `CrusadeRunner`, `probe_windows`, `capture_window_snapshot`, `replay_image` | `ui`, `cli` |
-| `ui` | MAA 风格深色桌面界面（任务队列、参数与锁定护栏、实时画面预览、彩色日志） | 业务规则与 Win32 API 细节 | `launch_gui()` | `cli` |
+| `ui` | Fluent（BAAS 风格）桌面界面：`app`（主窗口）、`presets`（标题栏预设）、`run_control`（启停与事件）、`task_list` / `task_settings` / `run_panel`（主页三栏）、`pages` / `settings_page`（其他页）；`stage_selector_panel` / `inspector_page` 沿用旧控件，样式只作用在各自页面 | 业务规则与 Win32 API 细节 | `launch_gui()` | `cli` |
 | `cli` | 命令行解析与各子命令入口 | 具体业务循环 | `main()` | `__main__` |
 
 ## 依赖规则（由 `tests/test_architecture_bounds.py` 自动验证）
@@ -35,7 +35,7 @@ flowchart LR
 | `vision` | 标准库、`domain`、`numpy`、`cv2`、`PIL`、`rapidocr_onnxruntime` | `adapters`, `application`, `ui`, `win32*`, `tkinter` | 识别层不耦合窗口控制与界面 |
 | `adapters` | 标准库、`domain`、`PIL`、`win32*`/`ctypes` | `vision`, `application`, `ui`, `tkinter` | 平台副作用层不耦合识别策略与业务编排 |
 | `application` | `domain`, `vision`, `adapters` | `ui`, `tkinter` | 运行编排可在 CLI / GUI / 测试中复用 |
-| `ui` | `domain`, `application`, `tkinter`, `PIL` | 直接导入 `win32*` / `cv2` | UI 只通过 `application` 驱动与订阅状态 |
+| `ui` | `domain`, `application`, `PySide6`, `qfluentwidgets`, `PIL` | `adapters`, `vision`, `win32*`, `cv2`, `rapidocr*`, `tkinter` | UI 只通过 `application` 驱动与订阅状态 |
 
 ## 关键状态和数据流
 

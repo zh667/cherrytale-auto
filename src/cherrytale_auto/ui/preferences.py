@@ -67,17 +67,16 @@ def export_app_preferences(app: Any) -> dict[str, Any]:
     return {
         "schema_version": 1,
         "shell": {
-            "theme": app._tokens.name,
-            "sidebar_open": bool(app._sidebar_open),
-            "is_topmost": bool(app._is_topmost),
+            "theme": app._theme_mode,
             "width": int(app.width()),
             "height": int(app.height()),
-            "verbose_scan_logs": bool(app.home_page._verbose_scan),
-            "preview_open": bool(app.home_page._preview_open),
+            "verbose_scan_logs": bool(app.run_panel.detailed),
+            "preview_open": bool(app.run_panel.banner.expanded),
         },
         "scheduler": {
             "active_preset": app._active_preset,
             "preset_tasks": preset_map,
+            "preset_titles": {k: v for k, v in app._preset_titles.items() if k.startswith("user_")},
             "task_order": [k for k in app._task_order if k != "guard"],
             "task_switches": task_switches,
             "post_action": str(app.var_post_action.get()),
@@ -155,6 +154,12 @@ def apply_boxes_from_preferences(app: Any, data: dict[str, Any]) -> None:
         return
 
     sched = data.get("scheduler") or {}
+    titles = sched.get("preset_titles")
+    if isinstance(titles, dict):
+        for pk, title in titles.items():
+            if str(pk).startswith("user_") and isinstance(title, str) and title.strip():
+                app._preset_titles[str(pk)] = title.strip()
+                app._preset_tasks.setdefault(str(pk), [])
     if isinstance(sched.get("preset_tasks"), dict):
         for pk, lst in sched["preset_tasks"].items():
             if pk in app._preset_tasks and isinstance(lst, list):
@@ -279,36 +284,19 @@ def apply_boxes_from_preferences(app: Any, data: dict[str, Any]) -> None:
 
 
 def apply_widgets_from_preferences(app: Any, data: dict[str, Any]) -> None:
-    """Restore post-build widget state (theme, sidebar, size, preset highlight, stage queue)."""
+    """Restore post-build widget state (window size, log detail, preview, stage queue)."""
     if not data:
         return
     shell = data.get("shell") or {}
     w, h = shell.get("width"), shell.get("height")
     if isinstance(w, int) and isinstance(h, int):
-        app.resize(max(min(w, 3840), 1020), max(min(h, 2160), 680))
-
-    if shell.get("theme") in ("dark", "light"):
-        app.apply_theme(shell["theme"])
-
-    if "sidebar_open" in shell and bool(shell["sidebar_open"]) != app._sidebar_open:
-        app.toggle_sidebar()
+        app.resize(max(min(w, 3840), 1180), max(min(h, 2160), 700))
 
     if "verbose_scan_logs" in shell:
-        v_on = bool(shell["verbose_scan_logs"])
-        app.home_page._verbose_scan = v_on
-        app.home_page.sw_verbose.setChecked(v_on, emit=False)
+        app.run_panel.set_detailed(bool(shell["verbose_scan_logs"]))
 
-    if shell.get("preview_open") and not app.home_page._preview_open:
-        app.home_page.toggle_preview()
-
-    for pk, btn in app._preset_btns.items():
-        btn.set_selected(pk == app._active_preset)
-    preset_titles = {
-        "daily_all": "日常一条龙",
-        "crusade_only": "仅推主线讨伐",
-        "custom_queue": "自定义关卡刷取",
-    }
-    app.home_page.lbl_title.setText(preset_titles.get(app._active_preset, "日常一条龙"))
+    if "preview_open" in shell:
+        app.run_panel.banner.set_expanded(bool(shell["preview_open"]))
 
     raw_q = data.get("universal_queue")
     if isinstance(raw_q, list):
