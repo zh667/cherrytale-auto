@@ -3,7 +3,7 @@
 # which drags in WebEngine and Pdf (hundreds of MB) that this program never uses.
 numpy==2.4.6
 opencv-python==5.0.0.93
-pillow==12.3.0
+pillow==13.0.0
 pydantic==2.7.0
 PySide6-Essentials==6.12.1
 PySideSix-Frameless-Window==0.8.2
