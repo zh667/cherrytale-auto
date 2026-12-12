@@ -293,7 +293,7 @@ def apply_widgets_from_preferences(app: Any, data: dict[str, Any]) -> None:
     shell = data.get("shell") or {}
     w, h = shell.get("width"), shell.get("height")
     if isinstance(w, int) and isinstance(h, int):
-        app.resize(max(min(w, 3840), 1180), max(min(h, 2160), 700))
+        app.resize(max(min(w, 3840), app.minimumWidth()), max(min(h, 2160), app.minimumHeight()))
 
     if "verbose_scan_logs" in shell:
         app.run_panel.set_detailed(bool(shell["verbose_scan_logs"]))

@@ -517,8 +517,8 @@ class TestFluentWindow(unittest.TestCase):
             )
             app = self._new(old)
             self.assertEqual(app._theme_mode, "light")
-            self.assertGreaterEqual(app.width(), 1180)  # old small sizes are raised to the new minimum
-            self.assertGreaterEqual(app.height(), 700)
+            self.assertGreaterEqual(app.width(), app.minimumWidth())  # old small sizes are raised to the minimum
+            self.assertGreaterEqual(app.height(), app.minimumHeight())
             self.assertTrue(app.run_panel.detailed)
             self.assertEqual(app._active_preset, "crusade_only")
             self.assertEqual(app._task_order[:2], ["crusade", "wakeup"])

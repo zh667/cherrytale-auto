@@ -20,6 +20,7 @@ from qfluentwidgets import (
 
 from cherrytale_auto import __version__, app_paths
 from cherrytale_auto.ui.daily_task_panels import ValueBox
+from cherrytale_auto.ui.fit import FitComboBox
 from cherrytale_auto.ui.fluent_theme import THEME_MODES, normalize_mode
 from cherrytale_auto.application import DEFAULT_GAME_URL, default_profile_dir
 from cherrytale_auto.ui.task_settings import RowCard, _expanded, dspin, spin, switch, text
@@ -62,9 +63,8 @@ class SettingsPage(QWidget):
         # 连接与输入 ---------------------------------------------------------------------
         lay.addWidget(SubtitleLabel("连接与输入", body))
         c_conn = RowCard(FluentIcon.LINK, "游戏窗口与点击方式", "绑定哪个游戏窗口、怎么把点击送进去", body)
-        self.cb_target = ComboBox()
+        self.cb_target = FitComboBox()
         self.cb_target.addItems(list(TARGET_TYPES.values()))
-        self.cb_target.setFixedWidth(240)
         self.cb_target.setCurrentText(TARGET_TYPES.get(str(app.var_target_type.get()), TARGET_TYPES["auto"]))
         self.cb_target.currentTextChanged.connect(self._on_target_changed)
         self.btn_open_game = PrimaryPushButton(FluentIcon.GLOBE, "打开专用游戏窗口")
@@ -86,17 +86,15 @@ class SettingsPage(QWidget):
         wl = QHBoxLayout(win_box)
         wl.setContentsMargins(0, 0, 0, 0)
         wl.setSpacing(6)
-        self.cb_window = ComboBox(win_box)
-        self.cb_window.setFixedWidth(280)
+        self.cb_window = FitComboBox(win_box, min_w=200, max_w=1100)  # window titles are long
         self.cb_window.currentTextChanged.connect(lambda t: t and app.var_window_choice.set(t))
         btn_ref = PushButton(FluentIcon.SYNC, "刷新", win_box)
         btn_ref.clicked.connect(on_refresh_windows)
         wl.addWidget(self.cb_window)
         wl.addWidget(btn_ref)
         c_conn.add_row("当前绑定游戏窗口", "挂机期间请勿最小化游戏窗口；可以用别的窗口盖住它。", win_box)
-        self.cb_input = ComboBox()
+        self.cb_input = FitComboBox()
         self.cb_input.addItems(list(INPUT_MODES.values()))
-        self.cb_input.setFixedWidth(240)
         self.cb_input.setCurrentText(INPUT_MODES.get(str(app.var_input_mode.get()), INPUT_MODES["background"]))
         self.cb_input.currentTextChanged.connect(
             lambda t: app.var_input_mode.set(next(k for k, v in INPUT_MODES.items() if v == t))

@@ -250,7 +250,8 @@ class TaskListPanel(QWidget):
         parent: QWidget | None = None,
     ) -> None:
         super().__init__(parent)
-        self.setFixedWidth(330)
+        self.setMinimumWidth(300)
+        self.setMaximumWidth(420)
         self._on_select = on_select
         self._on_check = on_check
         self.cards: dict[str, TaskCard] = {}

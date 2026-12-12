@@ -58,6 +58,8 @@ TASK_TITLES: dict[str, str] = {
 POST_SHORT = {k: k.replace("完成后：", "") for k in POST_ACTION_LABELS}
 
 # Old route names (tests, buttons inside the old panels) -> (page, tools section)
+MIN_WINDOW_W, MIN_WINDOW_H = 1180, 620
+
 _ROUTES: dict[str, tuple[str, str]] = {
     "home": ("home", ""),
     "scheduler": ("home", ""),
@@ -95,7 +97,9 @@ class CherryTaleAutoApp(PresetsMixin, RunControlMixin, MSFluentWindow):
         self.setCustomBackgroundColor(QColor(243, 243, 243), QColor(32, 32, 32))
         self.setWindowTitle(f"樱境物语自动化 {__version__}")
         self.resize(1400, 880)
-        self.setMinimumSize(1180, 700)
+        # 620 tall fits a 1920x1080 screen at 150 % (1280x720, about 680 above the taskbar);
+        # 700 did not (2026-12-13). Narrower than 1180 squeezes the three home columns.
+        self.setMinimumSize(MIN_WINDOW_W, MIN_WINDOW_H)
         self._settings_path = settings_path or prefs.default_user_settings_path()
         self._persist_enabled = bool(auto_poll or settings_path is not None) if persist_settings is None else persist_settings
         self._loading_prefs = True
@@ -453,6 +457,29 @@ class CherryTaleAutoApp(PresetsMixin, RunControlMixin, MSFluentWindow):
     def _append_log(self, level: str, message: str) -> None:
         ts = datetime.now().strftime("%H:%M:%S")
         self.run_panel.append(ts, level, message)
+
+    def showEvent(self, event) -> None:  # type: ignore[override]
+        super().showEvent(event)
+        if not getattr(self, "_fitted_to_screen", False):
+            self._fitted_to_screen = True
+            self.fit_to_screen()
+
+    def fit_to_screen(self) -> None:
+        """A remembered size from a bigger screen or lower scaling: shrink and move it on screen."""
+        screen = self.screen()
+        if screen is None:
+            return
+        avail = screen.availableGeometry()
+        frame_extra_h = max(self.frameGeometry().height() - self.height(), 0)
+        w = max(min(self.width(), avail.width()), self.minimumWidth())
+        h = max(min(self.height(), avail.height() - frame_extra_h), self.minimumHeight())
+        if (w, h) != (self.width(), self.height()):
+            self.resize(w, h)
+        g = self.frameGeometry()
+        x = min(max(g.left(), avail.left()), max(avail.right() - g.width() + 1, avail.left()))
+        y = min(max(g.top(), avail.top()), max(avail.bottom() - g.height() + 1, avail.top()))
+        if (x, y) != (g.left(), g.top()):
+            self.move(x, y)
 
     def closeEvent(self, event) -> None:  # type: ignore[override]
         self._save_timer.stop()

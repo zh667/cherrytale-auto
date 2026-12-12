@@ -10,9 +10,9 @@ from __future__ import annotations
 from collections.abc import Callable
 from typing import Any
 
-from PySide6.QtCore import Qt
+from PySide6.QtCore import QPoint, Qt
 from PySide6.QtGui import QColor
-from PySide6.QtWidgets import QHBoxLayout, QVBoxLayout, QWidget
+from PySide6.QtWidgets import QHBoxLayout, QLabel, QSizePolicy, QVBoxLayout, QWidget
 from qfluentwidgets import (
     BodyLabel,
     CaptionLabel,
@@ -30,6 +30,7 @@ from qfluentwidgets import (
 from qfluentwidgets.components.settings.expand_setting_card import GroupSeparator
 
 from cherrytale_auto.domain.daily_models import ROLE_MATERIAL_TYPES
+from cherrytale_auto.ui.fit import FitComboBox, fit_line_edit
 from cherrytale_auto.ui.daily_task_panels import (
     CRUSADE_INCOMP_OPTS,
     CRUSADE_PART_OPTS,
@@ -75,7 +76,7 @@ class SettingRow(QWidget):
     def __init__(self, title: str, content: str, widget: QWidget, parent: QWidget | None = None) -> None:
         super().__init__(parent)
         self.widget = widget
-        self._always_below = widget.minimumWidth() >= 260
+        self._always_below = self._preferred_width(widget) >= 260
         self._below: bool | None = None
         v = QVBoxLayout(self)
         v.setContentsMargins(*self._MARGINS)
@@ -97,13 +98,18 @@ class SettingRow(QWidget):
         widget.setParent(self)
         self._place(self._always_below)
 
+    @staticmethod
+    def _preferred_width(w: QWidget) -> int:
+        pref = w.property("fit_pref_width")
+        if isinstance(pref, int):
+            return pref
+        return w.sizeHint().expandedTo(w.minimumSize()).boundedTo(w.maximumSize()).width()
+
     def wants_below(self, width: int) -> bool:
         if self._always_below:
             return True
         side = self._MARGINS[0] + self._MARGINS[2] + self.top.spacing()
-        w = self.widget
-        need = w.sizeHint().expandedTo(w.minimumSize()).boundedTo(w.maximumSize()).width()
-        return width - side - need < self.MIN_TITLE_W
+        return width - side - self._preferred_width(self.widget) < self.MIN_TITLE_W
 
     def fit(self, width: int) -> None:
         """Pick the layout for this width (called by the card before it measures the rows)."""
@@ -115,11 +121,18 @@ class SettingRow(QWidget):
         self._below = below
         self.top.removeWidget(self.widget)
         self.bottom.removeWidget(self.widget)
-        if below:
+        if below and self.widget.sizePolicy().horizontalPolicy() == QSizePolicy.Policy.Expanding:
+            self.bottom.addWidget(self.widget)  # text boxes take the whole row (up to their maximum)
+        elif below:
+            # its preferred width, or the row width when narrower (the combo box then shrinks)
             self.bottom.addWidget(self.widget, 0, Qt.AlignmentFlag.AlignLeft)
         else:
             self.top.addWidget(self.widget, 0, Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter)
         self.bottom.setContentsMargins(0, 4 if below else 0, 0, 0)
+
+
+# Header space right of the description: the expand arrow and the card's right padding.
+HEADER_RIGHT_RESERVE = 64
 
 
 class RowCard(ExpandGroupSettingCard):
@@ -127,6 +140,7 @@ class RowCard(ExpandGroupSettingCard):
 
     def __init__(self, icon: Any, title: str, content: str, parent: QWidget | None = None) -> None:
         super().__init__(icon, title, content, parent)
+        self._header_text = content
         self._seps: dict[int, QWidget] = {}
         self._last_w = -1
 
@@ -196,6 +210,19 @@ class RowCard(ExpandGroupSettingCard):
         if self.width() != self._last_w:
             self._last_w = self.width()
             self._adjustViewSize()
+        self._fit_header()
+
+    def _fit_header(self) -> None:
+        """The one-line description under the card title: as much as the header has room for,
+        … and a tooltip when cut (2026-12-13: it ran under the expand arrow at 1180 wide)."""
+        lbl = getattr(self.card, "contentLabel", None)
+        if not isinstance(lbl, QLabel) or not self._header_text:
+            return
+        room = self.card.width() - lbl.mapTo(self.card, QPoint(0, 0)).x() - HEADER_RIGHT_RESERVE
+        shown = lbl.fontMetrics().elidedText(self._header_text, Qt.TextElideMode.ElideRight, max(room, 40))
+        if lbl.text() != shown:
+            lbl.setText(shown)
+        lbl.setToolTip("" if shown == self._header_text else self._header_text)
 
 
 # Controls bound to ValueBoxes --------------------------------------------------------------
@@ -212,10 +239,9 @@ def switch(box: ValueBox, parent: QWidget | None = None, *, locked: bool = False
     return sw
 
 
-def combo(box: ValueBox, options: list[str], parent: QWidget | None = None, width: int = 230) -> ComboBox:
-    cb = ComboBox(parent)
+def combo(box: ValueBox, options: list[str], parent: QWidget | None = None) -> ComboBox:
+    cb = FitComboBox(parent)
     cb.addItems(options)
-    cb.setFixedWidth(width)
     cur = str(box.get())
     if cur in options:
         cb.setCurrentText(cur)
@@ -244,7 +270,7 @@ def text(box: ValueBox, placeholder: str = "", parent: QWidget | None = None, wi
     ed.setText(str(box.get()))
     ed.setPlaceholderText(placeholder)
     ed.setClearButtonEnabled(True)
-    ed.setFixedWidth(width)
+    fit_line_edit(ed, pref=width)
     ed.textChanged.connect(box.set)
     return ed
 
@@ -341,10 +367,10 @@ def _material(app: Any, p: QWidget) -> list[tuple[RowCard, bool]]:
     c1 = RowCard(FluentIcon.BOOK_SHELF, "素材类型", "角色素材关：0 体力且免扫荡券", p)
     c1.add_block(chips([(m, m.replace("挑战", "")) for m in ROLE_MATERIAL_TYPES], du.material_vars))
     c2 = RowCard(FluentIcon.SPEED_HIGH, "怎么刷", "扫荡还是手打、刷几次", p)
-    cb = combo(du.var_mat_strategy, MAT_STRAT_OPTS, width=300)
+    cb = combo(du.var_mat_strategy, MAT_STRAT_OPTS)
     c2.add_row("刷取策略", "已三星直接扫荡，或挑战能打过的最高难度（未三星自动看条件配队手打）。", cb)
     c2.add_row("每种刷取次数", "设为 0 表示刷完该素材今日全部剩余免费次数。", spin(du.var_mat_count, 0, 99, " 次"))
-    row_team = c2.add_row("手打时出战编队", "仅在手打推进未三星难度时生效；纯扫荡模式无需编队。", combo(du.var_mat_team, TEAM_COND_OPTS, width=300))
+    row_team = c2.add_row("手打时出战编队", "仅在手打推进未三星难度时生效；纯扫荡模式无需编队。", combo(du.var_mat_team, TEAM_COND_OPTS))
     cb.currentTextChanged.connect(lambda t: c2.set_row_visible(row_team, "最高难度" in t))
     c2.set_row_visible(row_team, "最高难度" in cb.currentText())
     return [(c1, True), (c2, True)]
@@ -356,12 +382,12 @@ def _relic(app: Any, p: QWidget) -> list[tuple[RowCard, bool]]:
     c1.add_block(chips([(el, f"{el}属性") for el in RELIC_ELEMENTS], du.relic_elem_vars))
     c1.add_block(chips([("phys", "物理遗迹"), ("magic", "魔法遗迹")], {"phys": du.var_relic_phys, "magic": du.var_relic_magic}))
     c2 = RowCard(FluentIcon.SPEED_HIGH, "怎么刷", "扫荡、次数、扫荡券不够时", p)
-    cb_strat = combo(du.var_relic_strategy, RELIC_STRAT_OPTS, width=290)
-    cb_ticket = combo(du.var_relic_no_ticket, RELIC_TICKET_OPTS, width=290)
+    cb_strat = combo(du.var_relic_strategy, RELIC_STRAT_OPTS)
+    cb_ticket = combo(du.var_relic_no_ticket, RELIC_TICKET_OPTS)
     c2.add_row("刷取策略", "优先一键扫荡已三星最高层，或进图手打最高可通关难度。", cb_strat)
     c2.add_row("每处刷取次数", "设为 0 表示按顺序刷至体力耗尽自动安全停机。", spin(du.var_relic_count, 0, 99, " 次"))
     row_ticket = c2.add_row("扫荡券不足时", "仅在一键扫荡模式下生效；手打最高难度不消耗扫荡券。", cb_ticket)
-    row_team = c2.add_row("手打时出战编队", "需要进图手打时采用的配队基准。", combo(du.var_relic_team, TEAM_COND_OPTS, width=290))
+    row_team = c2.add_row("手打时出战编队", "需要进图手打时采用的配队基准。", combo(du.var_relic_team, TEAM_COND_OPTS))
 
     def _sync(_: object = None) -> None:
         is_sweep = "一键扫荡" in cb_strat.currentText()
@@ -379,14 +405,14 @@ def _arena(app: Any, p: QWidget) -> list[tuple[RowCard, bool]]:
     c1 = RowCard(FluentIcon.GAME, "失控炼成阵", "每日 01:00~23:00 免费挑战 5 次，顺手领取全服讨伐宝箱", p)
     sw_yimo = switch(du.var_arena_yimo)
     c1.add_row("失控炼成阵", "", sw_yimo)
-    row_yt = c1.add_row("炼成阵出战阵容", "默认点击一键组队上阵最高战力，也可保留玩家自选阵容。", combo(du.var_yimo_team, YIMO_TEAM_OPTS, width=270))
+    row_yt = c1.add_row("炼成阵出战阵容", "默认点击一键组队上阵最高战力，也可保留玩家自选阵容。", combo(du.var_yimo_team, YIMO_TEAM_OPTS))
     c2 = RowCard(FluentIcon.PEOPLE, "竞技场 · 天命对决", "只挑低战力对手", p)
     sw_pvp = switch(du.var_arena_pvp)
     sw_wd = switch(du.var_arena_wudou)
     c2.add_row("竞技场（只挑低战力对手）", "对比我方与对手战力，优先挑全场战力最低的对手。", sw_pvp)
     c2.add_row("天命对决（只挑低战力 · 自动翻牌）", "消耗每日免费次数，战后自动完成三选一翻牌与 10 秒冷却等待。", sw_wd)
     row_ref = c2.add_row("免费刷新上限", "当前列表对手战力全高于我方时，最多等待冷却刷新几次。", spin(du.var_arena_max_refresh, 0, 15, " 次"))
-    row_fb = c2.add_row("刷新后仍全比我方高时", "败场奖励与对手排名无关，挑最低战力打满日常次数收益最高。", combo(du.var_arena_all_stronger, ARENA_FB_OPTS, width=300))
+    row_fb = c2.add_row("刷新后仍全比我方高时", "败场奖励与对手排名无关，挑最低战力打满日常次数收益最高。", combo(du.var_arena_all_stronger, ARENA_FB_OPTS))
 
     def _sync(_: object = None) -> None:
         c1.set_row_visible(row_yt, sw_yimo.isChecked())
