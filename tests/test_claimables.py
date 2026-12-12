@@ -59,6 +59,43 @@ class MissionSubTabTest(unittest.TestCase):
         self.assertIn("已领取「知己知彼」任务奖励", report.to_detailed_markdown())
 
 
+# Live 2026-12-12 15:36: 每日 page (all claimed, 9/9) with a badge on 主线; clicking 主线 levelled the
+# account up and the 「Congratulations」 popup sent the page back to 每日 once closed.
+DAILY_DONE = (
+    _box("任务", 0.062, 0.033), _box("9/9", 0.293, 0.169), _box("每日", 0.135, 0.197), _box("每周", 0.135, 0.300),
+    _box("行动累积", 0.265, 0.300), _box("消耗80体力", 0.272, 0.361), _box("领取", 0.889, 0.358),
+    _box("征途指引", 0.136, 0.403), _box("主线", 0.136, 0.508), _box("公会", 0.135, 0.611),
+)
+DAILY_DONE_PX = dict(badges=((0.20, 0.48),), buttons=((0.889, 0.358, False),))
+
+
+class MissionTabPopupTest(unittest.TestCase):
+    def test_tab_is_clicked_again_after_a_level_up_popup(self) -> None:
+        m, report = _machine(claim_daily_weekly_missions=True)
+        m.decide(_obs(*LIVE_LOBBY))
+        self.assertEqual(m.decide(_px(_obs(*DAILY_DONE), **DAILY_DONE_PX)).target_label, "主线")
+        m.decide(_obs(_box("Congratulations", 0.5, 0.2)))  # level-up, closed with a blank tap
+        m.decide(_obs(*REWARD_POPUP))
+        plan = m.decide(_px(_obs(*DAILY_DONE), **DAILY_DONE_PX))
+        self.assertEqual(plan.target_label, "主线")
+        self.assertIn("重新点开「主线」", plan.reason)
+        self.assertEqual(m.decide(_px(_obs(*MAINQ), **MAINQ_PX)).target_label, "知己知彼")
+
+
+class SlowRepaintClaimTest(unittest.TestCase):
+    def test_claim_still_showing_one_frame_later_is_confirmed_by_the_next(self) -> None:
+        m, report = _machine(claim_daily_weekly_missions=True)
+        m.decide(_obs(*LIVE_LOBBY))
+        m.decide(_px(_obs(*MAINQ), **MAINQ_PX))
+        m.decide(_px(_obs(*MAINQ), **MAINQ_PX))
+        self.assertEqual(m.decide(_px(_obs(*ZJZB), **ZJZB_PX)).target_label, "领取")
+        # Live 2026-12-12: 1.2 s later the row still read 领取 (lit), one frame later COMPLETE.
+        self.assertEqual(m.decide(_px(_obs(*ZJZB), **ZJZB_PX)).kind.value, "wait")
+        done = tuple(_box("COMPLETE", 0.886, 0.256) if (b.text == "领取" and b.norm_y < 0.3) else b for b in ZJZB)
+        m.decide(_px(_obs(*done), badges=((0.202, 0.417),), buttons=((0.889, 0.739, False), (0.888, 0.898, False))))
+        self.assertIn("已领取「知己知彼」任务奖励", report.to_detailed_markdown())
+
+
 # 公会签到 after today's sign-in: four bingo line rewards wear the badge.
 GSIGN = (
     _box("公会签到", 0.084, 0.033), _box("2条连线", 0.146, 0.130), _box("豪华奖励", 0.820, 0.136),
@@ -83,6 +120,23 @@ class GuildBingoTest(unittest.TestCase):
         self.assertIn("已领取公会签到宾果连线奖励", report.to_detailed_markdown())
         plan = m.decide(_px(_obs(*GSIGN), badges=BINGO_BADGES[1:]))
         self.assertAlmostEqual(_norm(plan)[1], 0.243, delta=0.01)
+
+    def test_next_line_moving_into_a_claimed_slot_is_still_claimed(self) -> None:
+        m, report = _machine(claim_guild_signin=True)
+        m.decide(_obs(*GUILD_MAIN))
+        plan = m.decide(_px(_obs(*GSIGN), badges=BINGO_BADGES[:1]))  # 2条连线, top row
+        self.assertEqual(plan.target_label, "连线奖励")
+        m.decide(_obs(*REWARD_POPUP))
+        # Live 2026-12-12: claimed lines sink to the bottom; 3条连线 now sits in the top row.
+        moved = (
+            _box("公会签到", 0.084, 0.033), _box("3条连线", 0.146, 0.130), _box("豪华奖励", 0.820, 0.136),
+            _box("4条连线", 0.146, 0.234), _box("5条连线", 0.146, 0.339), _box("6条连线", 0.146, 0.444),
+            _box("7条连线", 0.146, 0.548), _box("1条连线", 0.146, 0.653), _box("COMPLETE", 0.251, 0.652),
+            _box("2条连线", 0.146, 0.758), _box("COMPLETE", 0.252, 0.756), _box("签到完成", 0.853, 0.808),
+        )
+        plan = m.decide(_px(_obs(*moved), badges=BINGO_BADGES[:2]))
+        self.assertEqual(plan.target_label, "连线奖励")
+        self.assertAlmostEqual(_norm(plan)[1], 0.138, delta=0.01)
 
     def test_badge_that_stays_is_not_reported_as_claimed(self) -> None:
         m, report = _machine(claim_guild_signin=True)
@@ -123,6 +177,25 @@ class GuildMiningClaimTest(unittest.TestCase):
         plan = m.decide(_px(_obs(*freed), buttons=((0.691, 0.952, True),)))
         self.assertEqual(plan.target_label, "一键挖矿")
         self.assertIn("已领取公会挖矿奖励", report.to_detailed_markdown())
+
+    def test_badged_claim_still_fading_in_is_claimed(self) -> None:
+        # Live 2026-12-12 15:45: right after opening the page 牛刀小试's ready 领取 read grey but
+        # wore its badge; the bot scrolled past it instead.
+        m, _ = _machine(claim_guild_mining=True)
+        rows = (
+            _box("公会挖矿", 0.082, 0.034), _box("个人", 0.491, 0.144), _box("团队", 0.792, 0.144),
+            _box("牛刀小试", 0.530, 0.220), _box("已完成", 0.891, 0.220), _box("领取", 0.891, 0.298),
+            _box("锦上添花", 0.529, 0.394), _box("已完成", 0.890, 0.395), _box("可执行个人数量：0/8", 0.170, 0.820),
+            _box("一键挖矿", 0.691, 0.952),
+        )
+        frame = _px(_obs(*rows), badges=((0.93, 0.27),), buttons=((0.891, 0.298, False), (0.691, 0.952, False)))
+        plan = m.decide(frame)
+        self.assertEqual(plan.target_label, "领取")
+        self.assertAlmostEqual(_norm(plan)[1], 0.298, delta=0.01)
+        # Grey and no badge: not a claim (already taken).
+        plain = _px(_obs(*rows), buttons=((0.891, 0.298, False), (0.691, 0.952, False)))
+        m2, _ = _machine(claim_guild_mining=True)
+        self.assertNotEqual(m2.decide(plain).target_label, "领取")
 
 
 ARENA_PAGE = (

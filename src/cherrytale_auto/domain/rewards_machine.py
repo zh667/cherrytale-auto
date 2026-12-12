@@ -36,6 +36,7 @@ class _SubStep:
     reported: bool = False
     # Click awaiting confirmation: (label, norm_x, norm_y, action_zh, reward_zh).
     pending: tuple[str, float, float, str, str] | None = None
+    pending_looked: bool = False
     # Buttons that stayed in place after a click (greyed out / not claimable).
     dead: list[tuple[float, float]] = field(default_factory=list)
     tabs: tuple[str, ...] = ()
@@ -43,10 +44,14 @@ class _SubStep:
     done_tabs: list[str] = field(default_factory=list)
     # Badged labels visited beyond `tabs` (e.g. 主线 sub-pages such as 知己知彼).
     extra_tabs: int = 0
+    # A popup we did not cause (level-up 「Congratulations」) came after a tab click: the page
+    # behind it may be another tab, so that tab is clicked again before it counts as checked.
+    tab_popup: bool = False
+    tab_reclicks: int = 0
     collapse_tries: int = 0
     # 公会签到: daily sign-in clicked; bingo line rewards already clicked (badge positions).
     signed: bool = False
-    bingo_clicked: list[tuple[float, float]] = field(default_factory=list)
+    bingo_clicked: list[str] = field(default_factory=list)
     cell_clicks: int = 0
     mail_oneclick: int = 0
     # 公会挖矿: claims clicked and list drags done.
@@ -282,9 +287,11 @@ class RewardsStateMachine:
             if cur.pending is not None:
                 # A reward popup right after our click confirms the claim.
                 _, _, _, action, reward = cur.pending
-                cur.pending = None
+                cur.pending, cur.pending_looked = None, False
                 cur.claimed = True
                 self._record(cur, status="completed", action=action, reward=reward)
+            elif cur.key in ("missions", "ceremony") and cur.cur_tab:
+                cur.tab_popup = True
             return popup
 
         step = self._steps[self._idx]
@@ -331,6 +338,7 @@ class RewardsStateMachine:
         """Click `box`; with `confirm=(action, reward)` the claim is recorded only once verified."""
         if confirm is not None:
             step.pending = (box.text, box.norm_x, box.norm_y, confirm[0], confirm[1])
+            step.pending_looked = False
         return ActionPlan(
             kind=ActionKind.CLICK,
             state=state_enum,
@@ -341,22 +349,36 @@ class RewardsStateMachine:
             wait_sec=wait_sec,
         )
 
-    def _resolve_pending(self, step: _SubStep, obs: FrameObservation) -> None:
-        """Previous click confirmed if its button is gone; still there = greyed out, never retry it."""
+    def _resolve_pending(self, step: _SubStep, obs: FrameObservation, *, grace: bool = True) -> bool:
+        """Previous click confirmed if its button is gone; still there = greyed out, never retry it.
+
+        With `grace`, a button still in place gets one more look first and True is returned (the
+        caller waits): the 任务 page repaints slowly (live 2026-12-12: 1.2 s after 「领取」 the row still
+        read 领取, a frame later COMPLETE, and the 100-diamond claim was reported as nothing).
+        """
         if step.pending is None:
-            return
+            return False
         label, x, y, action, reward = step.pending
-        step.pending = None
         want = normalize_text(label)
         still = any(
             normalize_text(b.text) == want and math.hypot(b.norm_x - x, b.norm_y - y) < 0.02
             for b in obs.ocr_boxes
         )
+        if still and grace and not step.pending_looked:
+            step.pending_looked = True
+            return True
+        step.pending = None
+        step.pending_looked = False
         if still:
             step.dead.append((x, y))
-            return
+            return False
         step.claimed = True
         self._record(step, status="completed", action=action, reward=reward)
+        return False
+
+    @staticmethod
+    def _wait_claim(state_enum: ScreenState) -> ActionPlan:
+        return ActionPlan(kind=ActionKind.WAIT, state=state_enum, reason="刚点了领取，画面还没刷新，再看一次", wait_sec=0.8)
 
     @staticmethod
     def _is_dead(step: _SubStep, box: OcrBox) -> bool:
@@ -573,7 +595,7 @@ class RewardsStateMachine:
                 step.gift_waits += 1
                 return ActionPlan(kind=ActionKind.WAIT, state=state_enum, reason="【特惠礼包免费礼】等领取结果", wait_sec=0.6)
             else:
-                self._resolve_pending(step, obs)
+                self._resolve_pending(step, obs, grace=False)
                 if step.dead:
                     step.dead.clear()
                     step.gift_notes.append(f"{step.gift_key}点了「免费」没有反应（多半条件未达到）")
@@ -644,7 +666,7 @@ class RewardsStateMachine:
                 if step.diamond_waits < 2:
                     step.diamond_waits += 1
                     return ActionPlan(kind=ActionKind.WAIT, state=state_enum, reason="【每日免费钻石】等领取结果", wait_sec=0.6)
-                self._resolve_pending(step, obs)
+                self._resolve_pending(step, obs, grace=False)
                 if step.dead:
                     step.dead.clear()
                     step.gift_notes.append("「每日免费钻石」点了「领取」没有反应")
@@ -794,7 +816,8 @@ class RewardsStateMachine:
         on_map = find_box(obs, ("辉煌航迹",), roi=(0.0, 0.0, 0.18, 0.09), exact=True) is not None
         if not on_map and "搜集物资" not in joined:
             return self._navigate_into_route(step, obs, state_enum)
-        self._resolve_pending(step, obs)
+        if self._resolve_pending(step, obs):
+            return self._wait_claim(state_enum)
         if step.claimed:
             return None
         # Locked ship: tapping it shows e.g. `通关初始试炼第42关之后解锁` (live 2026-12-11).
@@ -855,7 +878,8 @@ class RewardsStateMachine:
                 step.sub_tab_idx = 1
                 return self._click(step, entry, state_enum, "【荣耀之巅】进入荣耀之巅", wait_sec=1.5)
             return ActionPlan(kind=ActionKind.WAIT, state=state_enum, reason="【荣耀之巅】等待页面", wait_sec=1.0)
-        self._resolve_pending(step, obs)
+        if self._resolve_pending(step, obs):
+            return self._wait_claim(state_enum)
         if step.claimed:
             return None
         claim_btn = find_box(obs, ("一键领取", "领取奖励", "领取"), roi=(0.05, 0.25, 0.95, 0.92), exact=True)
@@ -878,7 +902,21 @@ class RewardsStateMachine:
         tab_boxes = {t: find_box(obs, (t,), roi=(0.0, 0.08, 0.32, 0.95), exact=True) for t in _MISSION_TABS}
         if title is None or not any(tab_boxes.values()):
             return self._navigate_into_route(step, obs, state_enum)
-        self._resolve_pending(step, obs)
+        if self._resolve_pending(step, obs):
+            return self._wait_claim(state_enum)
+
+        if step.tab_popup:
+            # live 2026-12-12: 主线 was clicked, the account levelled up, and after closing the
+            # 「Congratulations」 popup the page showed 每日 - 主线 was then counted as checked and its
+            # new 「冒险团等级达到29级」 row (100 diamonds) was left behind.
+            step.tab_popup = False
+            again = find_box(obs, (step.cur_tab,), roi=(0.0, 0.08, 0.32, 0.95), exact=True)
+            if again is not None and step.cur_tab not in step.done_tabs and step.tab_reclicks < 2:
+                step.tab_reclicks += 1
+                step.tab_claims = 0
+                return self._click(
+                    step, again, state_enum, f"【任务领奖】弹窗打断了切换，重新点开「{step.cur_tab}」", wait_sec=1.0
+                )
 
         if step.cur_tab and step.cur_tab not in step.done_tabs:
             buttons = [
@@ -1343,9 +1381,19 @@ class RewardsStateMachine:
             for bx, by in sorted(obs.badges_in(0.20, 0.05, 0.34, 0.80), key=lambda p: p[1]):
                 if len(step.bingo_clicked) >= 8:
                     break
-                if any(abs(bx - x) < 0.02 and abs(by - y) < 0.02 for x, y in step.bingo_clicked):
+                # Keyed by the row's 「N条连线」: claimed lines move to the bottom, so the next one
+                # takes the clicked badge's place (live 2026-12-12: 3条/4条 left with their badges).
+                label = next(
+                    (
+                        b for b in obs.ocr_boxes
+                        if b.norm_x <= 0.22 and abs(b.norm_y - (by + 0.03)) <= 0.05 and "条连线" in b.text
+                    ),
+                    None,
+                )
+                key = normalize_text(label.text) if label is not None else f"{bx:.2f},{by:.2f}"
+                if key in step.bingo_clicked:
                     continue
-                step.bingo_clicked.append((bx, by))
+                step.bingo_clicked.append(key)
                 step.pending = ("连线奖励", bx, by, "已领取公会签到宾果连线奖励", "公会签到连线奖励")
                 return ActionPlan(
                     kind=ActionKind.CLICK,
@@ -1427,14 +1475,17 @@ class RewardsStateMachine:
             if tab is not None and step.personal_tab_clicks < 2:
                 step.personal_tab_clicks += 1
                 return self._click(step, tab, state_enum, "【公会挖矿】切到「个人」页签", wait_sec=1.2)
-        self._resolve_pending(step, obs)
+        if self._resolve_pending(step, obs):
+            return self._wait_claim(state_enum)
         rows = [
             b
             for b in obs.ocr_boxes
             if normalize_text(b.text) in ("领取", "一键领取")
             and b.norm_x >= 0.75
             and 0.15 <= b.norm_y <= 0.90
-            and obs.button_lit(b)
+            # The page fades in: right after opening it a ready 领取 still reads grey, while its
+            # badge (top-right of the button) is already there (live 2026-12-12: 牛刀小试 skipped).
+            and (obs.button_lit(b) or obs.badges_in(b.norm_x, b.norm_y - 0.06, b.norm_x + 0.08, b.norm_y))
             and not self._is_dead(step, b)
         ]
         if rows and step.mining_claims < 12:

@@ -137,6 +137,7 @@ class MissionGreyButtonTest(unittest.TestCase):
         m = self._on_weekly()
         row = (_box("冒险展开！", 0.27, 0.30), _box("领取", 0.879, 0.354))  # progress not read by OCR
         self.assertEqual(m.decide(_obs(*MISSION_TABS, *row)).target_label, "领取")
+        self.assertEqual(m.decide(_obs(*MISSION_TABS, *row)).kind, ActionKind.WAIT)  # slow repaint: one more look
         plan = m.decide(_obs(*MISSION_TABS, *row))
         self.assertEqual(plan.target_label, "公会")
         self.assertNotIn("任务奖励", m.report.to_detailed_markdown())
