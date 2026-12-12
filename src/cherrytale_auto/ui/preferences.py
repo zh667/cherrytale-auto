@@ -6,6 +6,7 @@ import tempfile
 from pathlib import Path
 from typing import Any
 
+from cherrytale_auto import app_paths
 from cherrytale_auto.domain.daily_models import DEFAULT_DAILY_TASK_ORDER, StageQueueItem
 
 DEFAULT_PRESET_TASKS: dict[str, list[str]] = {
@@ -16,12 +17,8 @@ DEFAULT_PRESET_TASKS: dict[str, list[str]] = {
 
 
 def default_user_settings_path() -> Path:
-    """Return gitignored `<repo_root>/configs/user_settings.local.json`."""
-    repo_root = Path(__file__).resolve().parents[3]
-    cfg_dir = repo_root / "configs"
-    if cfg_dir.is_dir():
-        return cfg_dir / "user_settings.local.json"
-    return Path.cwd() / "user_settings.local.json"
+    """The user's settings file in the data folder (see ``app_paths``; gitignored)."""
+    return app_paths.user_settings_path()
 
 
 def load_json_atomic(path: Path) -> dict[str, Any]:

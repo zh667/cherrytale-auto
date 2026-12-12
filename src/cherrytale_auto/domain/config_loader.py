@@ -5,6 +5,8 @@ from pathlib import Path
 
 from pydantic import BaseModel, Field
 
+from cherrytale_auto import app_paths
+
 
 class SafetyRules(BaseModel):
     stamina_stop_phrases: list[str] = Field(min_length=1)
@@ -68,16 +70,8 @@ class CrusadeRules(BaseModel):
 
 
 def default_config_path() -> Path:
-    """Resolve configs/crusade_zhcn.json relative to the repository root."""
-    # .../src/cherrytale_auto/domain/config_loader.py -> repo root is 4 levels up
-    repo_root = Path(__file__).resolve().parents[3]
-    candidate = repo_root / "configs" / "crusade_zhcn.json"
-    if candidate.exists():
-        return candidate
-    cwd_candidate = Path.cwd() / "configs" / "crusade_zhcn.json"
-    if cwd_candidate.exists():
-        return cwd_candidate
-    return candidate
+    """configs/crusade_zhcn.json in the program's configs folder (see ``app_paths``)."""
+    return app_paths.configs_dir() / "crusade_zhcn.json"
 
 
 def load_crusade_rules(path: Path | None = None) -> CrusadeRules:

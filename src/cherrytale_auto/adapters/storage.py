@@ -7,6 +7,7 @@ from typing import Any
 
 from PIL import Image
 
+from cherrytale_auto import app_paths
 from cherrytale_auto.domain.models import FrameObservation
 
 
@@ -14,9 +15,12 @@ class RunStorage:
     """Writes local diagnostic captures and JSONL logs (both gitignored)."""
 
     def __init__(self, root_dir: Path | None = None) -> None:
-        base = root_dir or Path(__file__).resolve().parents[3]
-        self.captures_dir = base / "local_captures"
-        self.logs_dir = base / "logs"
+        if root_dir is not None:
+            self.captures_dir = root_dir / "local_captures"
+            self.logs_dir = root_dir / "logs"
+        else:
+            self.captures_dir = app_paths.captures_dir()
+            self.logs_dir = app_paths.logs_dir()
         self.captures_dir.mkdir(parents=True, exist_ok=True)
         self.logs_dir.mkdir(parents=True, exist_ok=True)
         ts = datetime.now().strftime("%Y%m%d_%H%M%S")

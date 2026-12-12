@@ -5,6 +5,7 @@ from __future__ import annotations
 from collections.abc import Callable
 from typing import Any
 
+from PySide6.QtCore import Qt
 from PySide6.QtWidgets import QHBoxLayout, QVBoxLayout, QWidget
 from qfluentwidgets import (
     CaptionLabel,
@@ -16,7 +17,7 @@ from qfluentwidgets import (
     SubtitleLabel,
 )
 
-from cherrytale_auto import __version__
+from cherrytale_auto import __version__, app_paths
 from cherrytale_auto.ui.daily_task_panels import ValueBox
 from cherrytale_auto.ui.fluent_theme import THEME_MODES, normalize_mode
 from cherrytale_auto.ui.task_settings import RowCard, _expanded, dspin, spin, switch
@@ -154,6 +155,12 @@ class SettingsPage(QWidget):
         c_about = RowCard(FluentIcon.INFO, "关于", f"樱境物语自动化 {__version__}", body)
         c_about.add_row("工作方式", "Windows 后台截屏 + 本地文字识别 + 状态机；不改内存、不改协议包。", CaptionLabel(""))
         c_about.add_row("许可证", "GNU GPL v3", CaptionLabel(""))
+        data_hint = "日志、截图和设置都在这里。"
+        if app_paths.data_dir_is_fallback():
+            data_hint = "程序所在文件夹不能写入，日志、截图和设置改放在这里。"
+        self.lbl_data_dir = CaptionLabel(str(app_paths.data_dir()))
+        self.lbl_data_dir.setTextInteractionFlags(Qt.TextInteractionFlag.TextSelectableByMouse)
+        c_about.add_row("数据文件夹", data_hint, self.lbl_data_dir)
         lay.addWidget(_expanded(c_about, False))
         lay.addStretch(1)
 

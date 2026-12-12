@@ -4,6 +4,8 @@ import json
 from dataclasses import dataclass
 from pathlib import Path
 
+from cherrytale_auto import app_paths
+
 from .catalog import CrusadeCatalog, load_crusade_catalog
 from .safety import normalize_text
 
@@ -192,7 +194,7 @@ class UniversalStageCatalog:
 
 
 def _default_configs_dir() -> Path:
-    return Path(__file__).resolve().parents[3] / "configs"
+    return app_paths.configs_dir()
 
 
 def load_universal_stage_catalog(configs_dir: Path | None = None) -> UniversalStageCatalog:
