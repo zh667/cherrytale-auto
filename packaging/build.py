@@ -25,6 +25,12 @@ APP_NAME = "樱境物语自动化"
 REPO_URL = "https://github.com/zh667/cherrytale-auto"
 BUILD_TOOLS = {"pyinstaller", "pyinstaller-hooks-contrib", "altgraph", "pefile", "pywin32-ctypes", "pip", "setuptools", "packaging", "wheel"}
 LICENSE_NAMES = ("LICENSE", "LICENCE", "COPYING", "NOTICE", "AUTHORS")
+# Bundled by the hooks but never used here; the selftest (OCR + capture + window) runs without them.
+UNUSED = (
+    "_internal/cv2/opencv_videoio_ffmpeg*.dll",  # video decoding (31 MB)
+    "_internal/PySide6/opengl32sw.dll",  # software OpenGL; the UI does not use OpenGL (21 MB)
+    "_internal/PIL/_avif*.pyd",  # AVIF images (8 MB)
+)
 
 
 def git(repo: Path, *args: str) -> str:
@@ -115,6 +121,10 @@ def main() -> int:
         return rc
 
     app = work / "dist" / APP_NAME
+    for pattern in UNUSED:
+        for f in app.glob(pattern):
+            print(f"removing unused {f.relative_to(app)} ({f.stat().st_size / 1e6:.1f} MB)")
+            f.unlink()
     cfg = app / "configs"
     cfg.mkdir()
     for f in (src / "configs").glob("*.json"):
