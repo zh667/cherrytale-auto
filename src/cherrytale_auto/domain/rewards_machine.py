@@ -443,6 +443,14 @@ class RewardsStateMachine:
                     reason=f"【{step.title}】这一帧没认出「{step.route[0]}」入口，再看一次",
                     wait_sec=0.8,
                 )
+            if step.key == "training":
+                # 锻炼草人 opens with the player level: no lobby entry means not unlocked yet.
+                self._record(
+                    step,
+                    status="skipped",
+                    skip_reason="锻炼草人：大厅上还没有「锻炼」入口（多半是等级不够、功能还没开放），已跳过",
+                )
+                return None
             self._record(
                 step,
                 status="partial",

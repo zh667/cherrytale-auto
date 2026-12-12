@@ -48,6 +48,7 @@ class _ArenaModeJob:
     claimed_boxes: bool = False
     one_touch_clicked: bool = False
     exit_clicks: int = 0
+    skip_clicks: int = 0
     last_fight_start_ts: float = 0.0
     ticks_idle: int = 0
     entry_wait: int = 0
@@ -132,6 +133,29 @@ class ArenaStateMachine:
         pop = try_dismiss_reward_or_popup(obs, self.guard, state=state_enum)
         if pop is not None:
             return pop
+
+        # 失控炼成阵 battles have a top-left "Skip" (跳过该场次战斗, added with the 炼成阵 update):
+        # a fight run out at X1 took ~4 minutes (live 2026-12-12), so skip it right away.
+        if job.mode_key == "yimo" and job.battle_pending and job.skip_clicks < 3:
+            skip = next(
+                (
+                    b for b in obs.ocr_boxes
+                    if normalize_text(b.text) == "skip" and b.norm_x <= 0.08 and 0.08 <= b.norm_y <= 0.20
+                ),
+                None,
+            )
+            if skip is not None:
+                job.skip_clicks += 1
+                job.ticks_idle = 0
+                return ActionPlan(
+                    kind=ActionKind.CLICK,
+                    state=state_enum,
+                    reason="【失控炼成阵】战斗已开始，点左上角「Skip」跳过战斗演出直接结算",
+                    target_px=skip.bbox.center,
+                    target_label="Skip",
+                    matched_box=skip,
+                    wait_sec=2.0,
+                )
 
         # 3. Handle active PvP/Yimo battle & settlement screens
         combat_plan = self._handle_active_or_settled_battle(job, obs, joined, state_enum)
@@ -449,6 +473,7 @@ class ArenaStateMachine:
             if start_btn is not None:
                 job.last_fight_start_ts = obs.timestamp
                 job.battle_pending = True
+                job.skip_clicks = 0
                 job.battle_waits = 0
                 return ActionPlan(
                     kind=ActionKind.CLICK,

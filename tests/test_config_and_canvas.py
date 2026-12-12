@@ -81,6 +81,28 @@ class TestConfigAndVisionUtils(unittest.TestCase):
         resolved_2 = engine._resolve_viewport(fade_black)
         self.assertEqual(resolved_2, resolved_1)
 
+    def test_cached_viewport_skips_full_detection_until_the_canvas_moves(self) -> None:
+        from unittest import mock
+
+        import cherrytale_auto.vision.ocr as ocr_mod
+
+        def page(top: int) -> Image.Image:
+            img = Image.new("RGB", (1920, 1032), (250, 200, 232))
+            draw = ImageDraw.Draw(img)
+            draw.rectangle([0, 0, 1920, 120], fill=(242, 244, 248))
+            draw.rectangle([0, 120, 1920, 196], fill=(24, 28, 36))
+            draw.rectangle([392, top, 1527, top + 639], fill=(210, 219, 224))
+            return img
+
+        engine = OcrEngine()
+        first = engine._resolve_viewport(page(272))
+        with mock.patch.object(ocr_mod, "detect_game_viewport", wraps=ocr_mod.detect_game_viewport) as full:
+            self.assertEqual(engine._resolve_viewport(page(272)), first)
+            self.assertEqual(full.call_count, 0)
+            moved = engine._resolve_viewport(page(312))  # e.g. a browser bar pushed the page down
+            self.assertEqual(full.call_count, 1)
+        self.assertAlmostEqual(moved.top, 312, delta=2)
+
     def test_black_detection_and_frame_hash(self) -> None:
         black = Image.new("RGB", (640, 360), (0, 0, 0))
         mostly_black, ratio = is_mostly_black(black)

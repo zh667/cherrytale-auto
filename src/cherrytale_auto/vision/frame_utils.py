@@ -143,6 +143,37 @@ def _detect_embedded_webgl_canvas(rgb: np.ndarray) -> Rect | None:
     return best_rect
 
 
+def embedded_canvas_still_at(image: Image.Image, rect: Rect) -> bool:
+    """Cheap re-check (a few thin strips, ~1 ms) that the embedded canvas is still at `rect`.
+
+    Same edge tests as `_detect_embedded_webgl_canvas` (left/right vertical edges over >= 45% of
+    the height, top row >= 42%, a bottom row >= 30%) but only on the cached borders, so the full
+    detector (~150 ms on 1920x1032, every frame before 2026-12-12) runs only when they fail.
+    """
+    w, h = image.size
+    lx, ty, rx, by = rect.left, rect.top, rect.right, rect.bottom
+    if lx < 1 or ty < 1 or rx + 3 > w or by - 12 <= ty + 100 or by > h:
+        return False
+
+    def strip(box: tuple[int, int, int, int]) -> np.ndarray:
+        return np.asarray(image.crop(box).convert("RGB"), dtype=np.int16)
+
+    def vertical_edge(x: int) -> float:
+        gx = np.abs(np.diff(strip((x - 1, ty, x + 3, by)), axis=1)).max(axis=2)
+        return float((gx > 12).any(axis=1).mean())
+
+    if vertical_edge(lx) < 0.45 or vertical_edge(rx) < 0.45:
+        return False
+    # The top edge: strong across the canvas, weak on the page outside it (as in the full
+    # detector), so a canvas pushed down by a browser bar is not taken for the cached one.
+    top_row = np.abs(np.diff(strip((0, ty, w, ty + 2)), axis=0)).max(axis=2)[0] > 12
+    outside = np.concatenate([top_row[10 : max(lx - 10, 11)], top_row[min(rx + 10, w - 12) : w - 10]])
+    if float(top_row[lx:rx].mean()) < 0.42 or (outside.size and float(outside.mean()) > 0.38):
+        return False
+    bottom = np.abs(np.diff(strip((lx, by - 3, rx, min(by + 3, h))), axis=0)).max(axis=2)
+    return float((bottom > 12).mean(axis=1).max()) >= 0.30
+
+
 def detect_game_viewport(image: Image.Image) -> Rect:
     """Estimate active game canvas viewport inside a captured window client image.
 

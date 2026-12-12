@@ -478,6 +478,45 @@ class YimoBattleHudTest(unittest.TestCase):
         self.assertIn("完成第 1 次攻击（本次积分 465）", report.to_detailed_markdown())
 
 
+class YimoSkipTest(unittest.TestCase):
+    # Real HUD (live 2026-12-12 10:27): "Skip" under the pause button, X1 speed bottom-left.
+    HUD = (
+        _box("179:74", 0.11, 0.03), _box("获得积分", 0.11, 0.07), _box("0", 0.15, 0.07),
+        _box("Skip", 0.026, 0.135), _box("胸部", 0.96, 0.10), _box("Auto", 0.075, 0.875),
+    )
+
+    def _start(self):
+        m, report = _arena(enable_yimo=True)
+        m.decide(_obs(*YIMO_PAGE))
+        m.decide(_obs(_box("一键组队", 0.73, 0.94), _box("战斗开始", 0.90, 0.94)))
+        m.decide(_obs(_box("一键组队", 0.73, 0.94), _box("战斗开始", 0.90, 0.94)))
+        return m, report
+
+    def test_skip_is_clicked_and_allowed(self) -> None:
+        from cherrytale_auto.domain.safety import DiamondSafetyGuard
+        from test_live_rewards import RULES
+
+        m, report = self._start()
+        plan = m.decide(_obs(*self.HUD))
+        self.assertEqual(plan.target_label, "Skip")
+        self.assertTrue(DiamondSafetyGuard(RULES.safety).verify_click(_obs(*self.HUD), plan).allowed)
+        m.decide(_obs(*YIMO_RESULT))
+        self.assertIn("完成第 1 次攻击", report.to_detailed_markdown())
+
+    def test_skip_gives_up_after_three_clicks(self) -> None:
+        from cherrytale_auto.domain.models import ActionKind
+
+        m, _ = self._start()
+        labels = [m.decide(_obs(*self.HUD)).target_label for _ in range(3)]
+        self.assertEqual(labels, ["Skip"] * 3)
+        self.assertEqual(m.decide(_obs(*self.HUD)).kind, ActionKind.WAIT)
+
+    def test_no_skip_outside_yimo(self) -> None:
+        m, _ = _arena(enable_pvp=True)
+        m._jobs[m._idx].battle_pending = True
+        self.assertNotEqual(m.decide(_obs(*self.HUD)).target_label, "Skip")
+
+
 class ClaimPixelDetectorTest(unittest.TestCase):
     def _canvas(self) -> np.ndarray:
         a = np.zeros((640, 1136, 3), np.uint8)

@@ -18,6 +18,7 @@ from cherrytale_auto.vision.frame_utils import (
     extract_battle_auto_toggle,
     compute_frame_hash,
     detect_game_viewport,
+    embedded_canvas_still_at,
     extract_claimable_star_chest,
     extract_hero_cards,
     extract_selected_chapter_norm_y,
@@ -66,6 +67,9 @@ class OcrEngine:
 
     def _resolve_viewport(self, image: Image.Image) -> Rect:
         w, h = image.size
+        cached = self._cached_viewports.get((w, h))
+        if cached is not None and embedded_canvas_still_at(image, cached):
+            return cached
         detected = detect_game_viewport(image)
         if is_embedded_subviewport(detected, w, h):
             self._cached_viewports[(w, h)] = detected
@@ -89,7 +93,10 @@ class OcrEngine:
 
         rgb = np.asarray(cropped.convert("RGB"), dtype=np.uint8)
         engine = self._ensure_engine()
-        result, _ = engine(rgb)
+        # No text-angle classifier: game UI text is never upside down, and on 150 saved frames the
+        # classifier only flipped readable text into garbage ("0/9" -> "6/0", "X1" -> "TEX.");
+        # skipping it is ~10% faster (2026-12-12).
+        result, _ = engine(rgb, use_cls=False)
 
         boxes: list[OcrBox] = []
         vp_w = max(viewport.width, 1)

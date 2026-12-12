@@ -236,7 +236,7 @@ class RewardsNavigationTest(unittest.TestCase):
             self.assertEqual(m.decide(_obs(*LOBBY)).kind, ActionKind.WAIT)
         self.assertIsNone(m.decide(_obs(*LOBBY)))
         md = report.to_detailed_markdown()
-        self.assertIn("没找到「锻炼」入口", md)
+        self.assertIn("还没有「锻炼」入口（多半是等级不够", md)
         self.assertNotIn("所有勾选任务均已正常执行完毕", md)
 
     def test_mail_uses_measured_icon_when_no_text_label(self) -> None:
