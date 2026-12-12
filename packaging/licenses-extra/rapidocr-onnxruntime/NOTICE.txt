@@ -1,0 +1,4 @@
+rapidocr-onnxruntime (RapidAI/RapidOCR, https://github.com/RapidAI/RapidOCR) is licensed under the
+Apache License 2.0; its wheel does not ship the license text, so a copy is included here (LICENSE).
+The bundled OCR models (ch_PP-OCRv4_det, ch_PP-OCRv4_rec, ch_ppocr_mobile_v2.0_cls) come from
+PaddleOCR (https://github.com/PaddlePaddle/PaddleOCR), also under the Apache License 2.0.

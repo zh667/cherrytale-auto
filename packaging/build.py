@@ -69,6 +69,13 @@ def collect_licenses(dest: Path) -> list[dict[str, str]]:
                     target.parent.mkdir(parents=True, exist_ok=True)
                     shutil.copy2(src, target)
                     copied += 1
+        extra = Path(__file__).resolve().parent / "licenses-extra" / name
+        if not copied and extra.is_dir():  # the wheel ships no license text: use the copy kept in the repo
+            target = dest / f"{name}-{dist.version}"
+            shutil.copytree(extra, target)
+            copied = len(list(target.iterdir()))
+        if not copied:
+            print(f"WARNING: no license text for {name} {dist.version} ({lic})")
         rows.append({"name": name, "version": dist.version, "license": lic or "?", "files": str(copied)})
     lines = ["本程序用到的第三方组件及其许可证（每个组件的许可证原文在同名文件夹里）", ""]
     lines += [f"{r['name']} {r['version']}  —  {r['license']}" for r in rows]
