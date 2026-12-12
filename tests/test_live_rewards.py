@@ -11,7 +11,7 @@ from cherrytale_auto.domain.daily_models import (
     DailyRoutineConfig,
     ExecutionReport,
 )
-from cherrytale_auto.domain.models import FrameObservation, OcrBox, Rect, RunConfig, StarConditionItem
+from cherrytale_auto.domain.models import FrameObservation, OcrBox, Rect, RunConfig, StarConditionItem, StopReason
 from cherrytale_auto.domain.navigation import navigate_back_to_lobby
 from cherrytale_auto.domain.rewards_machine import RewardsStateMachine
 
@@ -609,16 +609,54 @@ class MaterialLiveTest(unittest.TestCase):
         self.assertIn("「经验书挑战」今日素材关卡挑战次数已经用尽", md)
         self.assertIn("「礼物挑战」今日素材关卡挑战次数已经用尽", md)
 
-    def test_area_not_open_today_is_skipped_after_two_tab_clicks(self) -> None:
-        m = self._machine("经验书挑战")
+    def _to_material_page(self, *areas: str):
+        m = self._machine(*areas)
         m.decide(_obs(*LIVE_LOBBY))  # 冒险
         m.decide(_obs(*ADVENTURE_MATERIAL_SPENT[:-1]))  # 素材关卡 (attempts left on this path)
-        clicks = 0
-        for _ in range(8):
-            plan = m.decide(_obs(*MATERIAL_PAGE_TODAY))
-            if plan is not None and plan.target_label == "角色素材":
-                clicks += 1
-        self.assertLessEqual(clicks, 2)
+        return m
+
+    def test_area_is_reached_through_its_icon(self) -> None:
+        # Live 2026-12-12: only the selected area's name shows; 经验书挑战 sits behind the EXP icon.
+        m = self._to_material_page("经验书挑战")
+        plan = m.decide(_obs(*MATERIAL_PAGE_TODAY))
+        self.assertEqual(plan.target_label, "经验书挑战分类图标")
+        self.assertAlmostEqual(plan.target_px[1] / 640, 0.767, delta=0.01)
+        self.assertTrue(m.guard.verify_click(_obs(*MATERIAL_PAGE_TODAY), plan).allowed)
+        exp_page = (
+            _box("素材关卡", 0.084, 0.034), _box("角色素材", 0.054, 0.163), _box("经验书挑战", 0.341, 0.314),
+            _box("经验书挑战1", 0.570, 0.369), _box("经验书挑战4", 0.570, 0.647), _box("EXP", 0.042, 0.767),
+        )
+        plan = m.decide(_obs(*exp_page))
+        self.assertIn("经验书挑战", plan.target_label)
+        self.assertNotEqual(plan.target_label, "经验书挑战分类图标")
+        # The row's sword button (right side), not its name.
+        self.assertAlmostEqual(plan.target_px[0] / 1136, 0.826, delta=0.01)
+        self.assertTrue(m.guard.verify_click(_obs(*exp_page), plan).allowed)
+        self.assertNotIn("不在今天", m.stats.report.to_detailed_markdown())
+
+    def test_stage_detail_page_is_not_a_victory(self) -> None:
+        m = self._to_material_page("经验书挑战")
+        detail = (
+            _box("关卡", 0.056, 0.034), _box("经验书挑战经验书挑战4", 0.719, 0.188), _box("星等条件", 0.503, 0.227),
+            _box("关卡通关", 0.518, 0.278), _box("全员存活", 0.517, 0.331), _box("在60秒内通关", 0.535, 0.386),
+            _box("①可以获得经验书。", 0.521, 0.447), _box("关卡掉落", 0.503, 0.553), _box("扫荡五次", 0.539, 0.808),
+            _box("扫荡", 0.704, 0.809), _box("战斗准备", 0.879, 0.806),
+        )
+        two_star = tuple(
+            StarConditionItem(text=f"c{i}", achieved=i < 2, bbox=Rect(0, 0, 4, 4)) for i in range(3)
+        )
+        plan = m.decide(_obs(*detail, stars=two_star))
+        self.assertNotEqual(plan.target_label, "返回选关")
+        self.assertNotIn("通关 1 次", m.stats.report.to_detailed_markdown())
+        self.assertNotEqual(m.stats.stop_reason, StopReason.THREE_STAR_INCOMPLETE)
+        # 2★ cannot be swept: back to the list for one difficulty lower, not a fight.
+        self.assertEqual(plan.target_label, "返回")
+        self.assertTrue(m.guard.verify_click(_obs(*detail, stars=two_star), plan).allowed)
+
+    def test_area_still_missing_after_icon_clicks_is_skipped(self) -> None:
+        m = self._to_material_page("经验书挑战")
+        for _ in range(10):
+            m.decide(_obs(*MATERIAL_PAGE_TODAY))
         self.assertIn("不在今天「角色素材」开放的列表里", m.stats.report.to_detailed_markdown())
 
 

@@ -16,6 +16,12 @@ from .navigation import (
     try_dismiss_reward_or_popup,
 )
 from .safety import DiamondSafetyGuard, normalize_text
+
+# 素材关卡 → 角色素材 icon column (centres measured live 2026-12-12), top to bottom.
+_MATERIAL_AREA_ICONS: tuple[tuple[str, float], ...] = (
+    ("镇守", 0.297), ("冲锋", 0.375), ("精准", 0.455), ("应援", 0.531),
+    ("轰炸", 0.609), ("礼物", 0.688), ("经验书", 0.767),
+)
 from .state_machine import CrusadeStateMachine
 
 _STAGE_NUM_RE = re.compile(r"(?:关卡|挑战|试炼|第)\s*(\d{1,3})")
@@ -125,6 +131,7 @@ class _FarmJob:
     force_manual: bool = False
     ticks_without_progress: int = 0
     tab_clicks: int = 0
+    icon_clicks: int = 0
     transition_waits: int = 0  # consecutive title-less (loading / transition) frames
     # 挑战关卡 / 降临 universal jobs: category tab, cards already tried, titles seen, list drags.
     category_clicks: int = 0
@@ -474,13 +481,20 @@ class FarmingStateMachine:
             "挑战失败",
             "选别",
         )
+        # A stage detail page (星等条件 + 扫荡) is not a fight, even when its text holds a cue:
+        # 「可以获得经验书。」 contains 获得经验 (live 2026-12-12: 经验书挑战 was handed to combat).
+        if "星等条件" in joined and "扫荡" in joined:
+            return False
         return any(normalize_text(c) in joined for c in combat_cues)
 
     def _handle_combat_or_prep(
         self, job: _FarmJob, obs: FrameObservation, joined: str, state_enum: ScreenState
     ) -> ActionPlan | None:
         # Sync team_build_mode & clear_strategy temporarily onto combat_helper context
-        is_victory = any(k in joined for k in _VICTORY_CUES)
+        # The stage detail page says 「可以获得经验书。」, which holds the cue 获得经验 (live 2026-12-12:
+        # a run "cleared" 经验书挑战4 without fighting, then clicked a missing 返回选关 140 times).
+        on_detail_page = "战斗准备" in joined or "星等条件" in joined
+        is_victory = any(k in joined for k in _VICTORY_CUES) and not on_detail_page
         is_defeat = any(k in joined for k in _DEFEAT_CUES)
 
         if is_victory and self._result_counted:
@@ -636,11 +650,16 @@ class FarmingStateMachine:
             diff_box = self._pick_difficulty_box(job, obs)
             if diff_box is not None:
                 job.in_area = True
+                target = diff_box.bbox.center
+                if job.system_key == "material" and diff_box.norm_x < 0.70:
+                    # The row's name does nothing; its sword button at the right opens the stage
+                    # (live 2026-12-12: 19 clicks on 「经验书挑战4」 opened nothing).
+                    target = obs.viewport.to_px(0.826, diff_box.norm_y - 0.004)
                 return ActionPlan(
                     kind=ActionKind.CLICK,
                     state=state_enum,
                     reason=f"【{job.area_name}】选择目标难度「{diff_box.text}」",
-                    target_px=diff_box.bbox.center,
+                    target_px=target,
                     target_label=diff_box.text,
                     matched_box=diff_box,
                     wait_sec=1.1,
@@ -663,6 +682,22 @@ class FarmingStateMachine:
                 matched_box=area_box,
                 wait_sec=1.3,
             )
+
+        # Step C2: 素材关卡 lists its areas as an icon column without text; only the selected area's
+        # name shows, and the panel loads slowly (live 2026-12-12: 经验书挑战 and 礼物挑战 were
+        # reported "not open today" while both were open; 10/10 attempts stayed unused).
+        if job.system_key == "material" and find_box(obs, ("素材关卡",), roi=(0.0, 0.0, 0.22, 0.09), exact=True):
+            icon_y = next((y for k, y in _MATERIAL_AREA_ICONS if job.area_name.startswith(k)), None)
+            if icon_y is not None and job.icon_clicks < 3:
+                job.icon_clicks += 1
+                return ActionPlan(
+                    kind=ActionKind.CLICK,
+                    state=state_enum,
+                    reason=f"【{job.area_name}】点左侧分类图标切到这一类（图标没有文字，面板加载较慢）",
+                    target_px=obs.viewport.to_px(0.042, icon_y),
+                    target_label=f"{job.area_name}分类图标",
+                    wait_sec=2.5,
+                )
 
         # Step D: Click sub-category tab if inside `素材关卡` / `降临` / `挑战关卡` (e.g. `遗迹挑战` / `元素试炼` / `角色体验`)
         if job.route_idx >= len(job.route) and job.sub_label_hint:
@@ -1072,6 +1107,24 @@ class FarmingStateMachine:
             or job.force_manual
             or (job.strategy == "fight_highest" and is_not_three_star)
         )
+
+        if (
+            not want_manual
+            and job.strategy == "sweep_three_star"
+            and is_not_three_star
+            and job.difficulty_offset < 4
+        ):
+            # Sweeping needs 3 stars and this difficulty has fewer (live 2026-12-12: 经验书挑战4
+            # is 2★, its sweep buttons are grey): one difficulty lower, back on the list.
+            job.difficulty_offset += 1
+            return ActionPlan(
+                kind=ActionKind.CLICK,
+                state=state_enum,
+                reason=f"【{job.area_name}】这一难度未满三星不能扫荡，退回选关页改选低一级难度",
+                target_px=obs.viewport.to_px(0.045, 0.056),
+                target_label="返回",
+                wait_sec=1.3,
+            )
 
         if not want_manual:
             rem_needed = (job.target_runs - job.runs_done) if job.target_runs > 0 else 5

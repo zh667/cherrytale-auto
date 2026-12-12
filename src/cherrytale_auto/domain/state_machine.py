@@ -378,6 +378,9 @@ class CrusadeStateMachine:
         self, observation: FrameObservation, joined: str
     ) -> tuple[str | None, tuple[OcrBox, str] | None]:
         """Detect `BattleResult_Main` (where '胜利' is a sprite, localized texts are 获得经验/获得道具/下一关)."""
+        if "星等条件" in joined and ("战斗准备" in joined or "扫荡" in joined):
+            # Stage detail page: 「可以获得经验书。」 holds 获得经验 (live 2026-12-12).
+            return None, None
         next_btn = self._find_button(
             observation,
             self._rules.buttons.next_stage,

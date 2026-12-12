@@ -251,7 +251,7 @@ def navigate_back_to_lobby(
     # Battle result screens have neither Back nor Home (live 2026-12-11: a paused crusade left the
     # game on the 2★ victory screen and the next run clicked the empty corners for minutes).
     joined = "".join(b.text for b in obs.ocr_boxes)
-    if "获得经验" in joined and ("获得道具" in joined or "关卡通关" in joined):
+    if "获得经验" in joined and ("获得道具" in joined or "关卡通关" in joined) and "星等条件" not in joined:
         nxt = find_box(obs, ("下一关",), roi=(0.70, 0.85, 1.0, 1.0), exact=True)
         if nxt is not None:
             # Bottom-right icon row: 重新挑战 | 离开 (door) | 统计 | 下一关. Measured on 1136x640.
