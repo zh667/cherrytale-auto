@@ -1,0 +1,465 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<title>樱境物语自动化 · 第 4 步界面样图 v3（定稿）</title>
+<style>
+:root{
+  --acc:#1c1c1c; --on-acc:#ffffff; --acc-soft:rgba(0,0,0,.055);
+  --bg:#f3f3f3; --layer:#f9f9f9; --card:#ffffff; --card-2:#fbfbfb; --stroke:#e5e5e5; --stroke-2:#d4d4d4;
+  --text:#1a1a1a; --text-2:#5c5c5c; --text-3:#8b8b8b; --hover:rgba(0,0,0,.035); --sel:rgba(0,0,0,.06);
+  --ok:#0f7b0f; --warn:#9d5d00; --err:#c42b1c; --info:#005fb8;
+}
+body.dark{
+  --acc:#f2f2f2; --on-acc:#111111; --acc-soft:rgba(255,255,255,.08);
+  --bg:#202020; --layer:#272727; --card:#2d2d2d; --card-2:#2a2a2a; --stroke:#383838; --stroke-2:#4a4a4a;
+  --text:#ffffff; --text-2:#cfcfcf; --text-3:#9b9b9b; --hover:rgba(255,255,255,.045); --sel:rgba(255,255,255,.075);
+  --ok:#6ccb5f; --warn:#fce100; --err:#ff99a4; --info:#60cdff;
+}
+*{box-sizing:border-box}
+html,body{margin:0}
+body{font-family:"Segoe UI Variable","Segoe UI","Microsoft YaHei UI","Microsoft YaHei","Noto Sans SC",sans-serif;
+  font-size:14px;color:var(--text);background:#d8d8d8;padding:26px 26px 60px}
+body.dark{background:#0e0e0e}
+.top{max-width:1400px;margin:0 auto 14px;display:flex;align-items:center;gap:14px}
+.top h1{font-size:20px;margin:0;font-weight:600;color:#222}
+body.dark .top h1{color:#eee}
+.top span{color:#555;font-size:13px}
+body.dark .top span{color:#aaa}
+.top .sp{flex:1}
+.tbtn{border:1px solid #bbb;background:#fff;border-radius:5px;padding:5px 12px;cursor:pointer;font:inherit;font-size:13px}
+
+/* window (drag bottom-right corner to resize) */
+.win{width:1400px;height:900px;min-width:1180px;min-height:700px;max-width:calc(100vw - 52px);margin:0 auto;background:var(--bg);
+  border:1px solid var(--stroke-2);border-radius:8px;box-shadow:0 14px 44px rgba(0,0,0,.25);display:flex;flex-direction:column;
+  overflow:hidden;resize:both;position:relative}
+.grip-hint{position:absolute;right:4px;bottom:3px;font-size:10px;color:var(--text-3);pointer-events:none}
+.titlebar{height:46px;display:flex;align-items:flex-end;padding-left:16px;gap:4px;flex:none}
+.titlebar .app{display:flex;align-items:center;gap:10px;height:46px;margin-right:14px;font-size:14px}
+.logo{width:20px;height:20px;border-radius:5px;background:var(--acc);color:var(--on-acc);font-size:12px;display:grid;place-items:center;font-weight:700}
+.tab{height:36px;padding:0 12px 0 14px;border-radius:7px 7px 0 0;display:flex;align-items:center;gap:18px;color:var(--text-2);cursor:pointer;font-size:13.5px;
+  border:1px solid transparent;border-bottom:0}
+.tab.on{background:var(--layer);border-color:var(--stroke);color:var(--text)}
+.tab .x{font-size:11px;color:var(--text-3)}
+.tab.add{padding:0 12px;font-size:18px;color:var(--text-2)}
+.titlebar .sp{flex:1}
+.cap{width:46px;height:46px;display:grid;place-items:center;color:var(--text-2);font-size:13px;align-self:flex-start}
+.body{flex:1;display:flex;min-height:0}
+
+.nav{width:72px;flex:none;display:flex;flex-direction:column;gap:4px;padding:6px 8px 10px}
+.nav .it{height:58px;border-radius:7px;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:4px;
+  color:var(--text-2);cursor:pointer;position:relative;font-size:12px}
+.nav .it svg{width:22px;height:22px}
+.nav .it:hover{background:var(--hover)}
+.nav .it.on{background:var(--card);color:var(--text);box-shadow:0 1px 2px rgba(0,0,0,.06)}
+.nav .it.on::before{content:"";position:absolute;left:-1px;top:18px;bottom:18px;width:3px;border-radius:2px;background:var(--acc)}
+.nav .sp{flex:1}
+.surface{flex:1;background:var(--layer);border-top-left-radius:10px;border:1px solid var(--stroke);border-right:0;border-bottom:0;display:flex;min-width:0}
+.view{flex:1;display:none;min-width:0}
+.view.on{display:flex}
+
+.col{display:flex;flex-direction:column;min-height:0;padding:20px 0 18px 20px}
+.c1{width:320px;flex:none}
+.c2{flex:1 1 400px;min-width:330px}
+.c3{flex:1.25 1 480px;min-width:350px;padding-right:20px}
+.ch{display:flex;align-items:baseline;gap:10px;margin:0 2px 12px}
+.ch h2{font-size:22px;font-weight:600;margin:0;letter-spacing:.3px}
+.ch .sub{color:var(--text-3);font-size:13px}
+.ch .sp{flex:1}
+.link{color:var(--text-2);cursor:pointer;font-size:13px;padding:3px 8px;border-radius:5px}
+.link:hover{background:var(--hover);color:var(--text)}
+.card{background:var(--card);border:1px solid var(--stroke);border-radius:8px}
+.scroll{overflow:auto;min-height:0}
+.scroll::-webkit-scrollbar{width:6px}.scroll::-webkit-scrollbar-thumb{background:var(--stroke-2);border-radius:3px}
+
+/* task cards (BAAS-like) */
+.tasks{flex:1;display:flex;flex-direction:column;gap:5px;padding-right:4px}
+.task{display:flex;align-items:center;gap:12px;padding:11px 12px;border-radius:8px;cursor:pointer;position:relative;
+  background:var(--card);border:1px solid var(--stroke)}
+.task:hover{background:var(--card-2)}
+.task.sel{border-color:var(--acc);box-shadow:0 0 0 1px var(--acc) inset}
+.cb{width:20px;height:20px;border-radius:4px;border:1.5px solid var(--text-3);flex:none;display:grid;place-items:center}
+.cb.on{background:var(--acc);border-color:var(--acc)}
+.cb.on::after{content:"";width:10px;height:5px;border-left:2px solid var(--on-acc);border-bottom:2px solid var(--on-acc);transform:translateY(-1px) rotate(-45deg)}
+.ticon{width:22px;height:22px;flex:none;color:var(--text-2)}
+.task .tx{flex:1;min-width:0}
+.task .nm{font-size:15px;font-weight:500}
+.task .sm{color:var(--text-3);font-size:12px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;margin-top:2px}
+.task .st{font-size:12px;color:var(--text-3);flex:none}
+.task .st.run{color:var(--text);font-weight:700}
+.task .st.done{color:var(--ok)}
+.task .st.part{color:var(--warn)}
+.task.locked{background:transparent;border-style:dashed}
+.runbox{margin-top:12px;padding:14px;display:flex;flex-direction:column;gap:10px}
+.row{display:flex;gap:10px;align-items:center}
+.lbl{color:var(--text-2);font-size:13px;width:52px;flex:none}
+.combo{flex:1;height:34px;border:1px solid var(--stroke);border-bottom-color:var(--stroke-2);border-radius:5px;background:var(--card);
+  display:flex;align-items:center;padding:0 11px;gap:6px;cursor:pointer;position:relative;min-width:0;font-size:13.5px}
+.combo span{flex:1;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.combo::after{content:"";width:6px;height:6px;border-right:1.5px solid var(--text-2);border-bottom:1.5px solid var(--text-2);transform:rotate(45deg) translateY(-2px)}
+.menu{position:absolute;left:-1px;right:-1px;top:38px;background:var(--card);border:1px solid var(--stroke-2);border-radius:7px;
+  box-shadow:0 8px 24px rgba(0,0,0,.14);padding:4px;z-index:5;display:none}
+.menu.up{top:auto;bottom:38px}
+.menu.on{display:block}
+.menu div{padding:8px 10px;border-radius:5px}
+.menu div:hover{background:var(--hover)}
+.menu div.cur{background:var(--sel);font-weight:600}
+.btn{height:34px;border:1px solid var(--stroke);border-bottom-color:var(--stroke-2);border-radius:5px;background:var(--card);
+  padding:0 16px;cursor:pointer;font:inherit;font-size:13.5px;color:var(--text);display:inline-flex;align-items:center;gap:6px;justify-content:center}
+.btn:hover{background:var(--card-2)}
+.btn.pri{background:var(--acc);border-color:var(--acc);color:var(--on-acc);font-weight:600}
+.btn.pri:hover{opacity:.9}
+.btn.big{height:46px;font-size:16px;flex:1;letter-spacing:2px}
+.btn.stop{background:#c42b1c;border-color:#a32317;color:#fff}
+.btn.sm{height:30px;padding:0 12px;font-size:12.5px}
+
+/* expand setting cards (BAAS-like) */
+.setwrap{flex:1;padding-right:6px}
+.ex{background:var(--card);border:1px solid var(--stroke);border-radius:8px;margin-bottom:8px;overflow:hidden}
+.exh{display:flex;align-items:center;gap:14px;padding:15px 16px;cursor:pointer}
+.exh:hover{background:var(--card-2)}
+.exh svg.i{width:22px;height:22px;flex:none;color:var(--text-2)}
+.exh .tx{flex:1;min-width:0}
+.exh .t{font-size:15px;font-weight:500}
+.exh .d{color:var(--text-3);font-size:12.5px;margin-top:2px}
+.chev{width:8px;height:8px;border-right:1.6px solid var(--text-2);border-bottom:1.6px solid var(--text-2);transform:rotate(45deg);transition:.15s;margin:0 6px}
+.ex.open .chev{transform:rotate(225deg)}
+.exb{display:none;border-top:1px solid var(--stroke)}
+.ex.open .exb{display:block}
+.r{display:flex;align-items:center;gap:14px;padding:12px 16px 12px 52px;border-bottom:1px solid var(--stroke)}
+.r:last-child{border-bottom:0}
+.r .tx{flex:1;min-width:0}
+.r .t{font-size:14px}
+.r .d{color:var(--text-3);font-size:12px;margin-top:2px;line-height:1.45}
+.r .ctl{flex:none;display:flex;align-items:center}
+.r .combo{width:200px;flex:none}
+.tagd{font-size:11px;color:var(--warn);border:1px solid var(--warn);border-radius:3px;padding:0 4px;margin-left:6px;font-weight:600}
+.sw{width:42px;height:22px;border-radius:11px;border:1.5px solid var(--text-2);position:relative;cursor:pointer;flex:none}
+.sw::after{content:"";position:absolute;width:12px;height:12px;border-radius:6px;background:var(--text-2);top:3.5px;left:4px;transition:.15s}
+.sw.on{background:var(--acc);border-color:var(--acc)}
+.sw.on::after{background:var(--on-acc);left:24px}
+.sw.lock{opacity:.5;cursor:not-allowed}
+.spin{width:100px;height:34px;border:1px solid var(--stroke);border-bottom-color:var(--stroke-2);border-radius:5px;background:var(--card);display:flex;align-items:center;padding-left:11px}
+.spin span{flex:1}.spin i{font-style:normal;width:26px;text-align:center;color:var(--text-2);font-size:10px;line-height:1.1}
+.edit{width:200px;height:34px;border:1px solid var(--stroke);border-bottom:2px solid var(--acc);border-radius:5px;background:var(--card);padding:0 11px;display:flex;align-items:center;color:var(--text-3);font-size:13px}
+.chips{display:flex;flex-wrap:wrap;gap:7px;padding:14px 16px 14px 52px}
+.chip{padding:5px 12px;border-radius:15px;border:1px solid var(--stroke-2);cursor:pointer;font-size:13px;user-select:none}
+.chip.on{background:var(--acc);border-color:var(--acc);color:var(--on-acc)}
+.hint{color:var(--text-3);font-size:12.5px;margin:10px 4px;line-height:1.55}
+
+/* right: banner preview + log */
+.banner{position:relative;border-radius:10px;overflow:hidden;aspect-ratio:1136/640;flex:none;max-height:46%;
+  background:linear-gradient(160deg,#2f3d57 0%,#5d4e6f 50%,#b9879a 100%);border:1px solid var(--stroke)}
+.banner.off{aspect-ratio:auto;height:132px}
+.banner.off .tl{flex-wrap:nowrap;overflow:hidden}
+.banner.off .shade{height:100%}
+.banner .shade{position:absolute;inset:auto 0 0 0;height:58%;background:linear-gradient(transparent,rgba(0,0,0,.62))}
+.banner .ttl{position:absolute;left:20px;bottom:16px;right:20px;color:#fff;display:flex;align-items:flex-end;gap:12px}
+.banner .ttl .a{flex:1;min-width:0}
+.banner .ttl .big{font-size:26px;font-weight:600;letter-spacing:.5px;text-shadow:0 1px 6px rgba(0,0,0,.35)}
+.banner .ttl .sub{font-size:13px;opacity:.88;margin-top:3px}
+.banner .tl{position:absolute;left:12px;top:12px;right:110px;display:flex;gap:6px;flex-wrap:wrap}
+.pill{height:26px;border-radius:13px;padding:0 11px;display:inline-flex;align-items:center;gap:6px;background:rgba(0,0,0,.45);color:#fff;font-size:12px;
+  backdrop-filter:blur(6px);white-space:nowrap}
+.dot{width:7px;height:7px;border-radius:4px;background:#6ccb5f}
+.banner .tr{position:absolute;right:12px;top:12px}
+.banner .tr .pill{cursor:pointer}
+.banner .box{position:absolute;border:1.5px solid #59f0a2;border-radius:2px}
+.cross{position:absolute;width:28px;height:28px;border:2px solid #ffde59;border-radius:50%;left:68%;top:34%}
+.cross::before,.cross::after{content:"";position:absolute;background:#ffde59}
+.cross::before{left:11px;top:-8px;width:2px;height:40px}.cross::after{top:11px;left:-8px;height:2px;width:40px}
+.banner.off .cross,.banner.off .box{display:none}
+.stats{display:flex;gap:8px;margin:12px 0}
+.stat{flex:1;padding:10px 12px;border-radius:8px;background:var(--card);border:1px solid var(--stroke)}
+.stat .k{font-size:12px;color:var(--text-3)}
+.stat .v{font-size:22px;font-weight:600;margin-top:1px;font-variant-numeric:tabular-nums}
+.log{flex:1;display:flex;flex-direction:column;min-height:0}
+.loghd{display:flex;align-items:center;gap:10px;padding:10px 14px;border-bottom:1px solid var(--stroke)}
+.loghd b{font-size:15px}
+.loghd .sp{flex:1}
+.seg{display:inline-flex;border:1px solid var(--stroke);border-radius:6px;overflow:hidden}
+.seg span{padding:3px 10px;font-size:12.5px;cursor:pointer;color:var(--text-2)}
+.seg span.on{background:var(--sel);color:var(--text);font-weight:600}
+.lines{flex:1;padding:6px 6px;font-size:13px}
+.ln{display:flex;gap:10px;padding:5px 8px;border-radius:5px;line-height:1.5}
+.ln:hover{background:var(--hover)}
+.ln .tm{color:var(--text-3);flex:none;font-family:Consolas,monospace;font-size:12.5px;padding-top:1px}
+.ln .lk{flex:none;font-size:11.5px;padding:0 7px;border-radius:4px;height:19px;line-height:19px;margin-top:1px;font-weight:600}
+.lk.t-act{background:var(--sel);color:var(--text-2)}
+.lk.t-win{background:rgba(15,123,15,.13);color:var(--ok)}
+.lk.t-lose{background:rgba(196,43,28,.13);color:var(--err)}
+.lk.t-skip{background:rgba(157,93,0,.15);color:var(--warn)}
+.lk.t-grd{background:var(--acc);color:var(--on-acc)}
+.ln .m{flex:1;min-width:0}
+.ln .m .w{color:var(--text-3)}
+.logft{display:flex;gap:8px;padding:9px 12px;border-top:1px solid var(--stroke);align-items:center}
+.logft .sp{flex:1}
+
+.plain{flex:1;padding:24px 28px;overflow:auto}
+.plain h2{font-size:30px;margin:0 0 6px;font-weight:600}
+.plain .lead{color:var(--text-3);margin-bottom:18px;font-size:14px;line-height:1.6}
+.plain h3{font-size:20px;font-weight:600;margin:20px 0 10px}
+.two{display:grid;grid-template-columns:1fr 1fr;gap:12px}
+.ph{height:180px;display:grid;place-items:center;color:var(--text-3);border:1px dashed var(--stroke-2);border-radius:8px;background:var(--card)}
+
+.notes{max-width:1400px;margin:22px auto 0;display:grid;grid-template-columns:1fr 1fr;gap:16px;color:#222}
+body.dark .notes{color:#ddd}
+.note{background:#fff;border-radius:8px;padding:16px 20px;box-shadow:0 2px 8px rgba(0,0,0,.08);font-size:13.5px;line-height:1.7}
+body.dark .note{background:#262626}
+.note h3{margin:0 0 8px;font-size:15px}
+.note ul,.note ol{margin:0;padding-left:20px}
+.note li{margin-bottom:5px}
+.note b{font-weight:600}
+</style>
+</head>
+<body>
+<div class="top">
+  <h1>第 4 步 · 界面样图 v3（定稿）</h1>
+  <span>窗口右下角可以拖动改大小 · 左栏点任务切换中栏 · 设置卡片点开/收起 · 标题栏标签切预设</span>
+  <div class="sp"></div>
+  <button class="tbtn" onclick="document.body.classList.toggle('dark')">白色 / 黑色</button>
+</div>
+
+<div class="win" id="win">
+  <div class="titlebar">
+    <div class="app"><div class="logo">樱</div>樱境物语自动化</div>
+    <div id="tabs" style="display:flex;align-items:flex-end;gap:2px"></div>
+    <div class="tab add" title="另存为新预设">＋</div>
+    <div class="sp"></div>
+    <div class="cap">—</div><div class="cap">▢</div><div class="cap">✕</div>
+  </div>
+  <div class="body">
+    <div class="nav" id="nav">
+      <div class="it on" data-v="home"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5"><path d="M3.5 11L12 4l8.5 7v8.5a1 1 0 0 1-1 1H15v-6H9v6H4.5a1 1 0 0 1-1-1z"/></svg>主页</div>
+      <div class="it" data-v="queue"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5"><rect x="3.5" y="4.5" width="17" height="15" rx="3"/><path d="M7.5 9.5h9M7.5 14.5h6"/></svg>关卡</div>
+      <div class="it" data-v="report"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5"><path d="M7 3.5h7l5 5v12H7z"/><path d="M14 3.5v5h5M10 13h6M10 17h6"/></svg>战报</div>
+      <div class="it" data-v="tools"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5"><circle cx="11" cy="11" r="6"/><path d="M20 20l-4.5-4.5"/></svg>工具</div>
+      <div class="sp"></div>
+      <div class="it" data-v="set"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5"><circle cx="12" cy="12" r="3"/><path d="M12 2.5v3M12 18.5v3M2.5 12h3M18.5 12h3M5.3 5.3l2.1 2.1M16.6 16.6l2.1 2.1M5.3 18.7l2.1-2.1M16.6 7.4l2.1-2.1"/></svg>设置</div>
+    </div>
+
+    <div class="surface">
+      <div class="view on" id="v-home">
+        <div class="col c1">
+          <div class="ch"><h2>任务</h2><span class="sub" id="cnt"></span><div class="sp"></div>
+            <span class="link" onclick="setAll(true)">全选</span><span class="link" onclick="setAll(false)">清空</span></div>
+          <div class="tasks scroll" id="tasks"></div>
+          <div class="card runbox">
+            <div class="row"><div class="lbl">完成后</div>
+              <div class="combo" onclick="tog(this)"><span>停留在当前界面</span>
+                <div class="menu up"><div class="cur">停留在当前界面</div><div>安全返回游戏主页</div><div>播放系统提示音</div></div></div></div>
+            <div class="row">
+              <button class="btn big pri" id="startBtn">开 始</button>
+              <button class="btn" style="height:46px">只读演练</button>
+            </div>
+          </div>
+        </div>
+
+        <div class="col c2">
+          <div class="ch"><h2 id="setTitle"></h2><span class="sub" id="setSub"></span></div>
+          <div class="setwrap scroll" id="settings"></div>
+        </div>
+
+        <div class="col c3">
+          <div class="banner off" id="banner">
+            <div class="box" style="left:21%;top:70%;width:7%;height:7%"></div>
+            <div class="box" style="left:77%;top:18%;width:17%;height:6%"></div>
+            <div class="cross"></div>
+            <div class="shade"></div>
+            <div class="tl"><span class="pill"><span class="dot"></span>樱境物语 · Chrome 1136×640</span><span class="pill">后台点击</span><span class="pill">消费护栏已锁定</span></div>
+            <div class="tr"><span class="pill" id="pvBtn">展开画面</span></div>
+            <div class="ttl"><div class="a"><div class="big" id="nowBig">正在运行：空闲</div><div class="sub" id="nowSub"></div></div></div>
+          </div>
+          <div class="stats" id="stats"></div>
+          <div class="card log">
+            <div class="loghd"><b>运行日志</b>
+              <div class="seg" onclick="segc(event)"><span class="on">动作</span><span>含识别详情</span></div>
+              <div class="sp"></div><span style="color:var(--text-3);font-size:12.5px" id="logCount"></span></div>
+            <div class="lines scroll" id="lines"></div>
+            <div class="logft"><button class="btn sm">打开日志目录</button><div class="sp"></div>
+              <button class="btn sm">上次战报</button><button class="btn sm">导出问题包</button></div>
+          </div>
+        </div>
+      </div>
+
+      <div class="view" id="v-queue"><div class="plain"><h2>关卡</h2><div class="lead">原「渐进式总关卡选择」：按玩法 → 部/区域 → 关卡逐级选，加进「总关卡刷取清单」。只换成这套外观，功能不改。</div>
+        <div class="two"><div class="ph">玩法 / 区域 / 关卡 三级选择</div><div class="ph">已排入队列（可拖动排序、删除）</div></div></div></div>
+      <div class="view" id="v-report"><div class="plain"><h2>战报</h2><div class="lead">历次运行的战报列表，点开看「完成 / 奖励 / 未做与原因」。</div>
+        <div class="two"><div class="ph">按时间列出历次运行</div><div class="ph">选中那次的完整战报</div></div></div></div>
+      <div class="view" id="v-tools"><div class="plain"><h2>工具</h2><div class="lead">原「诊断与离线回放」「讨伐章节索引」「全角色属性表」三页合成一页，顶部标签切换。</div>
+        <div class="two"><div class="ph">诊断当前窗口 / 回放截图</div><div class="ph">章节索引 · 角色属性表</div></div></div></div>
+      <div class="view" id="v-set"><div class="plain"><h2>设置</h2><div class="lead">原设置页 5 组，换成和中栏一样的可展开卡片。</div>
+        <h3>基本</h3><div id="setpage"></div></div></div>
+    </div>
+  </div>
+  <div class="grip-hint">◢ 拖这里</div>
+</div>
+
+<div class="notes" style="grid-template-columns:1fr"><div class="note">
+<h3>12-12 定稿</h3>
+<ul><li>只用黑白（跟随系统 / 白色 / 黑色）。</li><li>画面预览默认收起，收起时横幅只留「正在运行：…」一条；点「展开画面」看实时截图。</li>
+<li>窗口可自由拖大小，记住上次大小；左栏固定宽，多出来的宽度给中栏和右栏。</li>
+<li>BAAS 风格：大字号、任务卡片、可展开设置卡、预设放标题栏标签、左侧窄导航 5 项（主页 / 关卡 / 战报 / 工具 / 设置）不展开。</li>
+<li>横幅下 4 个大数字保留。</li></ul></div></div>
+<script>
+const IC={
+ wake:'<path d="M12 3v3M12 18v3M4.2 4.2l2.1 2.1M17.7 17.7l2.1 2.1M3 12h3M18 12h3"/><circle cx="12" cy="12" r="4"/>',
+ food:'<path d="M5 3v8a3 3 0 0 0 6 0V3M8 3v18M16 3c-2 2-2 6 0 8v10"/>',
+ box:'<path d="M3.5 7.5L12 3l8.5 4.5v9L12 21l-8.5-4.5z"/><path d="M3.5 7.5L12 12l8.5-4.5M12 12v9"/>',
+ gem:'<path d="M6 4h12l3 5-9 11L3 9z"/><path d="M3 9h18M9 4l3 16M15 4l-3 16"/>',
+ sword:'<path d="M14.5 3.5h6v6L9 21l-6-6z"/><path d="M6 12l6 6"/>',
+ flag:'<path d="M5 21V4M5 4h11l-2 4 2 4H5"/>',
+ list:'<path d="M8 6h12M8 12h12M8 18h12"/><circle cx="4" cy="6" r="1"/><circle cx="4" cy="12" r="1"/><circle cx="4" cy="18" r="1"/>',
+ gift:'<rect x="3.5" y="8" width="17" height="4" rx="1"/><path d="M5 12v8.5h14V12M12 8v12.5M12 8c-2-5-6-3-4 0M12 8c2-5 6-3 4 0"/>',
+ star:'<path d="M12 3.5l2.6 5.3 5.9.9-4.3 4.1 1 5.8-5.2-2.8-5.2 2.8 1-5.8-4.3-4.1 5.9-.9z"/>',
+ lock:'<rect x="5" y="11" width="14" height="9.5" rx="2"/><path d="M8 11V8a4 4 0 0 1 8 0v3"/>',
+ map:'<path d="M3.5 6.5l5-2 7 2.5 5-2v13l-5 2-7-2.5-5 2z"/><path d="M8.5 4.5v13M15.5 7v13"/>',
+ sliders:'<path d="M4 7h10M18 7h2M4 17h4M12 17h8"/><circle cx="16" cy="7" r="2"/><circle cx="10" cy="17" r="2"/>',
+ stop:'<circle cx="12" cy="12" r="8.5"/><path d="M9 9h6v6H9z"/>',
+ team:'<circle cx="9" cy="8" r="3"/><circle cx="17" cy="9" r="2.4"/><path d="M3.5 19c.6-3.3 2.8-5 5.5-5s4.9 1.7 5.5 5M14.5 14.6c2.6-.4 5 1 5.6 4.4"/>',
+ bell:'<path d="M6 16V11a6 6 0 0 1 12 0v5l1.5 2h-15z"/><path d="M10 20.5h4"/>',
+ eye:'<path d="M2.5 12s3.5-6.5 9.5-6.5S21.5 12 21.5 12 18 18.5 12 18.5 2.5 12 2.5 12z"/><circle cx="12" cy="12" r="2.8"/>',
+ shield:'<path d="M12 3l7.5 3v6c0 4.5-3.2 7.8-7.5 9-4.3-1.2-7.5-4.5-7.5-9V6z"/>',
+ info:'<circle cx="12" cy="12" r="8.5"/><path d="M12 11v5.5M12 7.5v.5"/>',
+};
+const svg=(k,c="ticon")=>`<svg class="${c}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round">${IC[k]}</svg>`;
+const TASKS=[
+ {k:"wakeup",i:"wake",n:"开始唤醒",on:true,sm:"自动导航、关闭公告弹窗"},
+ {k:"banquet",i:"food",n:"体力与挂机补给",on:true,sm:"宴席免费餐 · 草人 · 船舱 · 宝珠"},
+ {k:"material",i:"box",n:"素材关卡日常",on:true,sm:"经验书、礼物 · 三星扫荡 ×5"},
+ {k:"relic",i:"gem",n:"降临 · 遗迹日常",on:false,sm:"火之遗迹(物理) · 三星扫荡 ×5"},
+ {k:"arena",i:"sword",n:"竞技日常",on:true,sm:"炼成阵 · 竞技场 · 天命对决"},
+ {k:"crusade",i:"flag",n:"主线讨伐",on:true,sm:"从头补星 · 三星优先 · 终点不限"},
+ {k:"queue",i:"list",n:"总关卡刷取清单",on:false,sm:"队列 0 项"},
+ {k:"awards",i:"gift",n:"奖励一键领取",on:true,sm:"10 / 10 项"},
+ {k:"chests",i:"star",n:"章节星数宝箱",on:true,sm:"6★ / 12★ / 18★ 红点"},
+];
+const PRESETS={"日常一条龙":["wakeup","banquet","material","arena","crusade","awards","chests"],"仅推主线讨伐":["wakeup","crusade","chests"],"自定义关卡刷取":["wakeup","queue"]};
+let sel="crusade",preset="日常一条龙",running=false,timer=null;
+const C=(opts,cur)=>`<div class="combo" onclick="tog(this)"><span>${cur||opts[0]}</span><div class="menu">${opts.map((o,i)=>`<div class="${(cur?o===cur:i===0)?'cur':''}">${o}</div>`).join("")}</div></div>`;
+const SW=(on,lock)=>`<div class="sw ${on?'on':''} ${lock?'lock':''}" ${lock?'':'onclick="event.stopPropagation();this.classList.toggle(\'on\')"'}></div>`;
+const SP=v=>`<div class="spin"><span>${v}</span><i>▲<br>▼</i></div>`;
+const R=(t,d,ctl)=>`<div class="r"><div class="tx"><div class="t">${t}</div>${d?`<div class="d">${d}</div>`:""}</div><div class="ctl">${ctl}</div></div>`;
+const EX=(icon,t,d,body,open)=>`<div class="ex ${open?'open':''}"><div class="exh" onclick="this.parentNode.classList.toggle('open')">${svg(icon,"i")}<div class="tx"><div class="t">${t}</div><div class="d">${d}</div></div><div class="chev"></div></div><div class="exb">${body}</div></div>`;
+const CH=(list,on)=>`<div class="chips">${list.map(x=>`<span class="chip ${on.includes(x)?'on':''}" onclick="this.classList.toggle('on')">${x}</span>`).join("")}</div>`;
+const TEAM=["一键组队（战力优先 + 按条件配队）","玩家自选阵容（保留当前编队）"];
+const SET={
+ wakeup:["",EX("wake","自动唤醒","从登录页、公告弹窗或大厅自动导航至目标玩法",R("自动唤醒并关闭非消费弹窗","处于标题页、公告或主界面大厅时，自动安全关闭公告并导航进入目标模块。",SW(true)),true)],
+ banquet:["每天两顿免费体力 + 挂机收益",
+  EX("food","宴席","每日 06:10~13:59 与 14:00~06:00 免费独享 120 体力",
+   R("宴席免费体力餐","0 钻石消耗。",SW(true))+R('宴席「一键邀请好友」<span class="tagd">钻石</span>',"每顿额外消耗 7~31 钻石多领 48 体力，默认关闭。",SW(false)),true)+
+  EX("box","挂机收益","锻炼草人 · 航迹船舱 · 荣耀宝珠",
+   R("锻炼草人挂机经验","零消耗一键收取草人累积的角色经验值。",SW(true))+R("辉煌航迹船舱物资 & 荣耀之巅宝珠","顺手收取船舱 24h 物资与荣耀之巅挂机宝珠。",SW(true)),true)],
+ material:["0 体力，免扫荡券",
+  EX("box","素材类型","选要刷的角色素材关",CH(["镇守挑战","冲锋挑战","精准挑战","应援挑战","轰炸挑战","礼物挑战","经验书挑战"],["礼物挑战","经验书挑战"]),true)+
+  EX("sliders","怎么刷","扫荡还是手打、刷几次",
+   R("刷取策略","已三星直接扫荡，或挑战能打过的最高难度。",C(["一键扫荡已三星关卡","打能打过的最高难度"]))+
+   R("每种刷取次数","0 表示刷完今日全部免费次数。",SP("5 次"))+R("手打时出战编队","纯扫荡模式无需编队。",C(TEAM)),true)],
+ relic:["消耗体力",
+  EX("gem","遗迹","属性与伤害类型组合",CH(["火","水","风","土","光","暗"].flatMap(e=>[e+"·物理",e+"·魔法"]),["火·物理"]),true)+
+  EX("sliders","怎么刷","扫荡、次数、扫荡券不够时",
+   R("刷取策略","优先一键扫荡已三星最高层，或进图手打最高可通关难度。",C(["一键扫荡已三星关卡","打能打过的最高难度"]))+
+   R("每处刷取次数","0 表示刷到体力耗尽自动停机。",SP("5 次"))+
+   R("扫荡券不足时","手打最高难度不消耗扫荡券。",C(["安全跳过并标明原因（推荐）","自动转进图手打完成次数"]))+
+   R("手打时出战编队","",C(TEAM)),true)],
+ arena:["炼成阵 / 竞技场 / 天命对决",
+  EX("sword","失控炼成阵","每日 01:00~23:00 免费挑战 5 次，顺手领全服讨伐宝箱",
+   R("失控炼成阵","",SW(true))+R("炼成阵出战阵容","",C(["一键组队（默认最高战力）","玩家自选阵容（保留当前编队）"])),true)+
+  EX("team","竞技场 · 天命对决","只挑低战力对手",
+   R("竞技场","对比双方战力，优先挑全场战力最低的对手。",SW(true))+R("天命对决","战后自动三选一翻牌与 10 秒冷却等待。",SW(true))+
+   R("免费刷新上限","对手全比我方强时，最多刷新几次。",SP("5 次"))+
+   R("刷新后仍全比我方高时","败场奖励与对手排名无关。",C(["挑最低战力打完日常次数","直接跳过（保竞技场连胜）"])),false)],
+ crusade:["推图与补三星",
+  EX("map","推哪里","部数、起点、终点",
+   R("讨伐部数","第二部需 Lv.40；未满级遇锁自动回第一部补星。",C(["自动（优先第一部）","只推第一部","只推第二部"]))+
+   R("推图起点模式","推进最新进度，或从 1-1 起逐章查漏补星。",C(["推进当前 / 最新主线","从头查漏补星（1-1 起）"],"从头查漏补星（1-1 起）"))+
+   R("目标终点章节 / 区间","通关指定章节后自动停机，如 2-1~2-6。",`<div class="edit">留空=不限</div>`),true)+
+  EX("team","怎么打","三星还是过关、编队",
+   R("过关策略","从头补星模式固定为三星优先。",C(["三星优先（达成全部条件）","推图优先（过关就行）"]))+
+   R("结算未满三星时","",C(["直接暂停（推荐）","本轮跳过继续下一关"]))+
+   R("出战编队基准","",C(["一键组队（战力优先）","玩家自选固定阵容"]))+
+   R("按三星条件自动补齐属性角色","出战前用角色属性表预判，已满足就直接开战。",SW(true))+
+   R("跳过已满三星关卡和剧情演出","",SW(true)),true)+
+  EX("stop","什么时候停","连输几次算打不过",
+   R("连续战败次数","推图时停机；从头补星时跳过这关去下一关。",SP("2 次")),false)],
+ queue:["在「关卡」页挑关卡加进来",
+  EX("list","刷取队列","2 项（示意）",R("[日常刷取] 主线讨伐 · 4-6 海上战场","一键扫荡已三星 × 5 次",`<span class="link">删除</span>`)+R("[首次开荒] 降临 · 火之遗迹(物理) → 第 8 层","三星优先 · 未三星暂停",`<span class="link">删除</span>`),true)+
+  `<button class="btn" style="margin:4px 2px">打开关卡页添加</button>`],
+ awards:["10 项",
+  EX("gift","任务与邮件","日常周常 · 成就 · 邮件",R("日常 / 周常任务与成就","",SW(true))+R("信箱未读奖励邮件","",SW(true)),true)+
+  EX("star","福利与礼包","签到 · 登入活动 · 每日免费钻石",R("福利签到与登入活动","15 日签到、7 日登入、成长应援免费档。",SW(true))+R("特惠礼包每日免费钻石与免费礼","免费档每档点一次。",SW(true))+R("盛典 / 征途指引 / 冒险里程","免费档位奖励。",SW(true)),true)+
+  EX("team","好友与公会","好友 · 宾果 · 捐献 · 挖矿",R("好友一键赠送与收取","",SW(true))+R("公会宾果签到","",SW(true))+R("公会初级金币捐献","每天一次 5,000 金币，封锁 50/200 钻捐献。",SW(true))+R("公会挖矿（个人）","不点 100 钻刷新。",SW(true))+R("公会团队挖矿上阵","都不够时约花 2 分钟。",SW(true)),false)],
+ chests:["",EX("star","星数宝箱","章节右下角 6★ / 12★ / 18★",R("自动领取章节星数宝箱","识别宝箱右上角红点（避开 18★ 红盖贴图误判）。",SW(true)),true)],
+ guard:["永久生效，不能关",EX("shield","消费护栏","Fail-Closed：拿不准就不点",
+   R("钻石与付费禁词复核","点击前复核整屏与落点附近：钻石、召唤石、购买、储值、礼包、VIP 一律拦截。",SW(true,true))+
+   R("顶部货币购买热区封锁","画布顶部 8% 的「+」充值区永不点击。",SW(true,true))+
+   R("体力耗尽与吃药弹窗即停","不买钻、不吃体力药。",SW(true,true))+
+   R("促销礼包弹窗只关不买","找不到安全关闭位就停机。",SW(true,true)),true)],
+};
+const LOG=[
+ ["21:38:39","act","切到下一大章，从第 1 小章开始检查","选关页"],
+ ["21:39:41","act","「4-1 意外的待遇」星数条 0.96，进第 6 关核对","选关页"],
+ ["21:40:03","act","「4-5 永生魔法」星数条 0.92，进缺星的第 6 关","选关页"],
+ ["21:43:10","win","4-5-6 胜利，2/3 星（未达成：全员存活）","结算"],
+ ["21:43:15","act","「4-6 海上战场」进缺星的第 4 关（2/3 星）","选关页"],
+ ["21:46:44","win","4-6-4 胜利，2/3 星（未达成：60 秒内通关）","结算"],
+ ["21:50:47","lose","4-6-6 战败 (1/2)，重试","结算"],
+ ["21:54:36","skip","4-6-6 连输 2 次，本轮跳过","结算"],
+ ["21:55:04","act","「5-1 海边夜色」进缺星的第 2 关","选关页"],
+ ["21:57:00","win","5-1-2 胜利，1/3 星","结算"],
+ ["21:59:03","win","5-1-5 胜利，3/3 星","结算"],
+ ["22:00:43","lose","5-1-6 战败 (1/2)，重试","结算"],
+ ["22:02:25","skip","5-1-6 连输 2 次，本轮跳过","结算"],
+ ["22:05:21","grd","结束：已从头查完全部已解锁章节","总结"],
+];
+const KN={act:"动作",win:"胜利",lose:"战败",skip:"跳过",grd:"停机"};
+function renderTabs(){document.getElementById("tabs").innerHTML=Object.keys(PRESETS).map(p=>`<div class="tab ${p===preset?'on':''}" data-p="${p}">${p}<span class="x">✕</span></div>`).join("");
+  document.querySelectorAll("#tabs .tab").forEach(t=>t.onclick=()=>{preset=t.dataset.p;TASKS.forEach(x=>x.on=PRESETS[preset].includes(x.k));renderTabs();renderTasks()});}
+function renderTasks(){
+  const el=document.getElementById("tasks");
+  el.innerHTML=TASKS.map(t=>`<div class="task ${t.k===sel?'sel':''}" data-k="${t.k}"><span class="cb ${t.on?'on':''}" data-cb="${t.k}"></span>${svg(t.i)}
+    <div class="tx"><div class="nm">${t.n}</div><div class="sm">${t.sm}</div></div><span class="st" id="st-${t.k}"></span></div>`).join("")+
+   `<div class="task locked ${sel==='guard'?'sel':''}" data-k="guard">${svg("lock")}<div class="tx"><div class="nm">消费护栏</div><div class="sm">永久生效，不能关</div></div></div>`;
+  document.getElementById("cnt").textContent=TASKS.filter(t=>t.on).length+" / "+TASKS.length;
+  el.querySelectorAll(".task").forEach(r=>r.onclick=e=>{const cb=e.target.closest("[data-cb]");
+    if(cb){const t=TASKS.find(x=>x.k===cb.dataset.cb);t.on=!t.on;renderTasks();return}
+    sel=r.dataset.k;renderTasks();renderSet();});
+}
+function renderSet(){const t=TASKS.find(x=>x.k===sel);document.getElementById("setTitle").textContent=t?t.n:"消费护栏";
+  document.getElementById("setSub").textContent=SET[sel][0];document.getElementById("settings").innerHTML=SET[sel][1];}
+function tog(el){event.stopPropagation();const m=el.querySelector(".menu");const was=m.classList.contains("on");
+  document.querySelectorAll(".menu.on").forEach(x=>x.classList.remove("on"));if(!was)m.classList.add("on");
+  m.onclick=e=>{const d=e.target.closest(".menu>div");if(!d)return;e.stopPropagation();m.querySelectorAll("div").forEach(x=>x.classList.remove("cur"));d.classList.add("cur");el.querySelector("span").textContent=d.textContent;m.classList.remove("on");}}
+document.addEventListener("click",()=>document.querySelectorAll(".menu.on").forEach(x=>x.classList.remove("on")));
+function setAll(v){TASKS.forEach(t=>t.on=v);renderTasks()}
+function segc(e){const s=e.target.closest("span");if(!s)return;e.currentTarget.querySelectorAll("span").forEach(x=>x.classList.remove("on"));s.classList.add("on")}
+function stats(a){document.getElementById("stats").innerHTML=[["通关",a[0]],["跳过满星",a[1]],["战败",a[2]],["护栏拦截",a[3]]].map(([k,v])=>`<div class="stat"><div class="k">${k}</div><div class="v">${v}</div></div>`).join("")}
+function addLine(l){const el=document.getElementById("lines");
+  el.insertAdjacentHTML("beforeend",`<div class="ln"><span class="tm">${l[0]}</span><span class="lk t-${l[1]}">${KN[l[1]]}</span><span class="m">${l[2]} <span class="w">· ${l[3]}</span></span></div>`);el.scrollTop=el.scrollHeight;}
+function idle(){document.getElementById("lines").innerHTML="";LOG.forEach(addLine);document.getElementById("logCount").textContent=LOG.length+" 条";stats([4,136,4,0]);
+  document.getElementById("nowBig").textContent="正在运行：空闲";
+  document.getElementById("nowSub").textContent="上次 22:05 结束 · 已从头查完 · 2 关连输跳过，3 关只拿到 1～2 星";
+  const c=document.getElementById("st-crusade");c.textContent="部分";c.className="st part";
+  const w=document.getElementById("st-wakeup");w.textContent="完成";w.className="st done";}
+const sb=document.getElementById("startBtn");
+sb.onclick=()=>{running=!running;
+  if(running){sb.textContent="停 止";sb.classList.add("stop");document.getElementById("lines").innerHTML="";let i=0;
+    document.getElementById("nowBig").textContent="正在运行：主线讨伐";document.getElementById("nowSub").textContent="从头查漏补星 · 当前 4-5 永生魔法 第 6 关 · 已运行 0:12";
+    const c=document.getElementById("st-crusade");c.textContent="进行中";c.className="st run";
+    timer=setInterval(()=>{if(i>=LOG.length){clearInterval(timer);return}addLine(LOG[i]);document.getElementById("logCount").textContent=(i+1)+" 条";
+      const s=LOG.slice(0,i+1);stats([s.filter(x=>x[1]=="win").length,120+i,s.filter(x=>x[1]=="lose"||x[1]=="skip").length,0]);i++},450);}
+  else{sb.textContent="开 始";sb.classList.remove("stop");clearInterval(timer);idle();}};
+document.getElementById("pvBtn").onclick=()=>{const b=document.getElementById("banner");b.classList.toggle("off");
+  document.getElementById("pvBtn").textContent=b.classList.contains("off")?"展开画面":"收起画面"};
+document.querySelectorAll("#nav .it").forEach(n=>n.onclick=()=>{document.querySelectorAll("#nav .it").forEach(x=>x.classList.remove("on"));n.classList.add("on");
+  document.querySelectorAll(".view").forEach(v=>v.classList.remove("on"));document.getElementById("v-"+n.dataset.v).classList.add("on")});
+document.getElementById("setpage").innerHTML=
+  EX("sliders","连接与输入","游戏窗口绑定、点击方式、坐标抖动",R("目标客户端优先级","",C(["自动识别（优先网页端）","仅网页端 Chrome","仅本地 PC 客户端"]))+R("鼠标点击投递方式","后台点击不抢鼠标。",C(["后台静默点击（不抢鼠标）","前台焦点模拟点击"]))+R("点击坐标随机微抖动","",SP("4 px")),true)+
+  EX("bell","外观与通知","白色 / 黑色、系统通知、战报弹窗",R("界面颜色","",C(["跟随系统","白色","黑色"]))+R("Windows 系统通知","",SW(true))+R("任务结束自动弹出战报","",SW(true)),false)+
+  EX("eye","识别与调试","识别间隔、卡住超时、调试截图",R("常规画面识别间隔","",SP("1.2 秒"))+R("未知界面静止超时停机","",SP("45 秒"))+R("保存每帧调试截图","",SW(false)),false)+
+  EX("shield","安全护栏","只读说明，不能关",R("钻石与付费禁词复核","",SW(true,true)),false)+
+  EX("info","关于","版本、许可证 GPLv3、问题反馈",R("许可证","GNU GPL v3",""),false);
+renderTabs();renderTasks();renderSet();idle();
+</script>
+</body>
+</html>
