@@ -27,6 +27,7 @@ from pathlib import Path
 from typing import Any
 
 from cherrytale_auto import __version__, app_paths
+from cherrytale_auto.application.game_window import is_game_title
 
 DEFAULT_RUNS = 3
 DEFAULT_CAP_BYTES = 30 * 1024 * 1024
@@ -291,14 +292,6 @@ def write_bundle(
 def default_bundle_path(now: datetime | None = None) -> Path:
     stamp = (now or datetime.now()).strftime(_TS)
     return app_paths.data_dir() / "问题包" / f"樱境物语自动化_问题包_{stamp}.zip"
-
-
-GAME_TITLE_KEYS = ("樱境", "櫻境", "cherry")
-
-
-def is_game_title(title: str) -> bool:
-    low = title.lower()
-    return any(k in low for k in GAME_TITLE_KEYS)
 
 
 def gather_system_info(

@@ -11,7 +11,9 @@ from datetime import datetime
 from typing import Any, Literal
 
 from PIL import Image
+from PySide6.QtCore import QTimer
 from PySide6.QtWidgets import QMessageBox
+from qfluentwidgets import InfoBar, InfoBarPosition
 
 from cherrytale_auto.application import (
     capture_window_snapshot,
@@ -19,6 +21,7 @@ from cherrytale_auto.application import (
     get_captures_dir,
     get_logs_dir,
     list_candidate_windows,
+    open_game_window,
     probe_windows,
     trigger_test_windows_toast,
 )
@@ -71,9 +74,25 @@ class RunControlMixin:
             kind = "PC 客户端" if getattr(cand, "kind", "") == "pc_client" else "网页版"
             win = f"● 樱境物语 · {kind}" + ("（已最小化）" if getattr(cand, "is_minimized", False) else "")
         else:
-            win = "○ 未检测到游戏窗口"
+            win = "○ 未检测到游戏窗口 · 可在设置里打开"
         click = "后台点击" if str(self.var_input_mode.get()) == "background" else "前台点击"
         self.run_panel.banner.set_pills([win, click, "消费护栏已锁定"])
+
+    def _open_game_window(self) -> None:
+        res = open_game_window(
+            chrome_path=str(self.var_chrome_path.get()),
+            profile_dir=str(self.var_chrome_profile.get()),
+            url=str(self.var_game_url.get()),
+        )
+        show = {"launched": InfoBar.success, "already_open": InfoBar.info}.get(res.status, InfoBar.error)
+        title = {"launched": "已打开", "already_open": "已经开着", "no_chrome": "没找到 Chrome"}.get(res.status, "没打开")
+        show(title, res.message, parent=self, position=InfoBarPosition.TOP, duration=8000)
+        self._append_log("INFO" if res.status in ("launched", "already_open") else "WARN", f"打开专用游戏窗口：{res.message}")
+        if res.status == "launched":
+            for ms in (6000, 20000):  # the page needs a moment before the window has its title
+                QTimer.singleShot(ms, self._refresh_windows)
+        else:
+            self._refresh_windows()
 
     def _selected_candidate(self) -> Any | None:
         chosen = str(self.var_window_choice.get())
@@ -133,7 +152,10 @@ class RunControlMixin:
             clear_strategy=clear_strategy,
             incomplete_three_star_action=incomplete_action,
             team_build_mode=team_build_mode,
-            enable_wakeup_nav=bool(self.var_enable_wakeup.get()),
+            # The crusade task walks from the lobby to the crusade map itself; 开始唤醒 only adds the
+            # title-screen / notice handling. (Unticked, a crusade-only run sat in the lobby until
+            # the stuck timeout, live 2026-12-12.)
+            enable_wakeup_nav=bool(self.var_enable_wakeup.get()) or bool(self._task_meta("crusade")[1].get()),
             claim_star_chests=bool(self.var_claim_chests.get()),
             post_action=post_code,  # type: ignore[arg-type]
             dry_run=dry_run,
@@ -168,7 +190,12 @@ class RunControlMixin:
             return
         cand = self._selected_candidate() or (self._refresh_windows() or self._selected_candidate())
         if cand is None:
-            QMessageBox.warning(self, "未发现窗口", "未找到可用游戏窗口，请先打开游戏且不要最小化。")
+            QMessageBox.warning(
+                self,
+                "未发现窗口",
+                "没找到樱境物语的游戏窗口。\n\n还没开游戏的话，到「设置 → 游戏窗口与点击方式」点「打开专用游戏窗口」，"
+                "登录进入游戏后再点开始。已经开着的话，别让它最小化。",
+            )
             return
         if cand.is_minimized:
             QMessageBox.warning(self, "窗口已最小化", "目标窗口已最小化，请恢复窗口（可用其他软件盖住）。")

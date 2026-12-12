@@ -13,6 +13,7 @@ from .diagnostics import (
     probe_windows,
     replay_image,
 )
+from .game_window import DEFAULT_GAME_URL, OpenResult, default_profile_dir, open_game_window
 from .problem_bundle import BundlePlan, BundleResult, collect, export_problem_bundle
 from .runner import CrusadeRunner, OcrProvider, WindowController
 
@@ -33,6 +34,10 @@ __all__ = [
     "BundleResult",
     "collect",
     "export_problem_bundle",
+    "DEFAULT_GAME_URL",
+    "OpenResult",
+    "default_profile_dir",
+    "open_game_window",
     "CrusadeRunner",
     "NotificationSendResult",
     "OcrProvider",

@@ -131,8 +131,8 @@ class TestFluentWindow(unittest.TestCase):
         self.assertFalse(isDarkTheme())
         self.assertEqual(app.settings_page.cb_theme.currentText(), "白色")
 
-    def test_every_control_is_bound_to_a_setting(self) -> None:
-        app = self._new()
+    def _poke_every_control(self, app: CherryTaleAutoApp) -> tuple[set[str], list[str]]:
+        """Change every settings control once, like a user. Returns (settings changed, dead controls)."""
         covered: set[str] = set()
         dead: list[str] = []
         pages = [(key, lambda k=key: (app.select_task(k), app.home_page.settings_col.host)[1]) for key in TASK_TITLES]
@@ -154,10 +154,32 @@ class TestFluentWindow(unittest.TestCase):
                 if not changed:
                     dead.append(f"{key}: {type(w).__name__} {_label(w)}")
                 covered |= changed
+        return covered, dead
+
+    def test_every_control_is_bound_to_a_setting(self) -> None:
+        app = self._new()
+        covered, dead = self._poke_every_control(app)
         self.assertEqual(dead, [], "controls that change no setting")
         everything = {k for k in _boxes(app)}
         missing = sorted(k for k in everything - covered if k.split(".", 1)[1] not in UNBOUND)
         self.assertEqual(missing, [], "settings no control edits")
+
+    def test_every_setting_survives_a_restart(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "user_settings.local.json"
+            app1 = CherryTaleAutoApp(auto_poll=False, settings_path=path)
+            try:
+                covered, _ = self._poke_every_control(app1)
+                before = _snapshot(app1)
+            finally:
+                _dispose(app1)
+            app2 = CherryTaleAutoApp(auto_poll=False, settings_path=path)
+            try:
+                after = _snapshot(app2)
+            finally:
+                _dispose(app2)
+        lost = sorted(f"{k}: {before[k]!r} -> {after.get(k)!r}" for k in covered if before[k] != after.get(k))
+        self.assertEqual(lost, [], "settings that come back different after closing and reopening")
 
     def test_controls_reach_the_run_config(self) -> None:
         app = self._new()
@@ -324,6 +346,39 @@ class TestFluentWindow(unittest.TestCase):
                 mock.patch.object(bundle_dialog, "export_problem_bundle", disk_full):
             self.assertIsNone(bundle_dialog.run_bundle_export(app))
         self.assertTrue(any("没导出来" in b.title for b in app.findChildren(InfoBar)))
+
+    def test_crusade_alone_still_walks_in_from_the_lobby(self) -> None:
+        app = self._new()
+        app.set_all_tasks(False)
+        app.var_task_crusade.set(True)
+        self.assertFalse(app.var_enable_wakeup.get())
+        self.assertTrue(app._parse_config(dry_run=True).enable_wakeup_nav)
+        app.var_task_crusade.set(False)
+        self.assertFalse(app._parse_config(dry_run=True).enable_wakeup_nav)
+
+    def test_open_game_window_button_passes_the_settings(self) -> None:
+        from unittest import mock
+
+        from qfluentwidgets import InfoBar
+
+        from cherrytale_auto.application import OpenResult
+        from cherrytale_auto.ui import run_control
+
+        app = self._new()
+        app.switch_tab("settings")
+        sp = app.settings_page
+        eds = {e.placeholderText(): e for e in sp.findChildren(LineEdit)}
+        eds["自动查找"].setText(r"C:\Chrome\chrome.exe")
+        calls: list[dict] = []
+        fake = lambda **kw: calls.append(kw) or OpenResult("launched", "已打开专用游戏窗口。")  # noqa: E731
+        with mock.patch.object(run_control, "open_game_window", fake), mock.patch.object(run_control.QTimer, "singleShot") as later:
+            sp.btn_open_game.click()
+        self.assertEqual(calls, [{"chrome_path": r"C:\Chrome\chrome.exe", "profile_dir": "", "url": ""}])
+        self.assertEqual(later.call_count, 2)  # re-scan windows after the page loads
+        self.assertTrue(any(b.title == "已打开" for b in app.findChildren(InfoBar)))
+        with mock.patch.object(run_control, "open_game_window", lambda **kw: OpenResult("no_chrome", "没找到")):
+            sp.btn_open_game.click()
+        self.assertTrue(any(b.title == "没找到 Chrome" for b in app.findChildren(InfoBar)))
 
     def test_chapter_index_sets_the_crusade_end_point(self) -> None:
         app = self._new()

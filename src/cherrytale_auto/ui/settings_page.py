@@ -12,6 +12,7 @@ from qfluentwidgets import (
     ComboBox,
     FluentIcon,
     LargeTitleLabel,
+    PrimaryPushButton,
     PushButton,
     SingleDirectionScrollArea,
     SubtitleLabel,
@@ -20,7 +21,8 @@ from qfluentwidgets import (
 from cherrytale_auto import __version__, app_paths
 from cherrytale_auto.ui.daily_task_panels import ValueBox
 from cherrytale_auto.ui.fluent_theme import THEME_MODES, normalize_mode
-from cherrytale_auto.ui.task_settings import RowCard, _expanded, dspin, spin, switch
+from cherrytale_auto.application import DEFAULT_GAME_URL, default_profile_dir
+from cherrytale_auto.ui.task_settings import RowCard, _expanded, dspin, spin, switch, text
 
 TARGET_TYPES = {"auto": "自动识别（优先网页端）", "chrome": "仅网页端 Chrome", "pc_client": "仅本地 PC 客户端"}
 INPUT_MODES = {"background": "后台静默点击（不抢鼠标）", "foreground": "前台焦点模拟点击"}
@@ -37,6 +39,7 @@ class SettingsPage(QWidget):
         on_show_report: Callable[[], None],
         on_open_captures: Callable[[], None],
         on_open_logs: Callable[[], None],
+        on_open_game_window: Callable[[], None],
         parent: QWidget | None = None,
     ) -> None:
         super().__init__(parent)
@@ -64,6 +67,20 @@ class SettingsPage(QWidget):
         self.cb_target.setFixedWidth(240)
         self.cb_target.setCurrentText(TARGET_TYPES.get(str(app.var_target_type.get()), TARGET_TYPES["auto"]))
         self.cb_target.currentTextChanged.connect(self._on_target_changed)
+        self.btn_open_game = PrimaryPushButton(FluentIcon.GLOBE, "打开专用游戏窗口")
+        self.btn_open_game.clicked.connect(on_open_game_window)
+        c_conn.add_row(
+            "专用游戏窗口",
+            "用单独的 Chrome 资料打开游戏页：和你平时的浏览器分开，被别的窗口盖住时游戏也照常运行。第一次打开要在里面登录。",
+            self.btn_open_game,
+        )
+        c_conn.add_row("Chrome 程序", "留空就自动查找。装在别处时填 chrome.exe 的完整路径。", text(app.var_chrome_path, "自动查找"))
+        c_conn.add_row(
+            "Chrome 资料文件夹",
+            "游戏登录信息存在这里。已经有专用资料文件夹的话填它的位置。",
+            text(app.var_chrome_profile, str(default_profile_dir())),
+        )
+        c_conn.add_row("游戏网页", "留空就打开樱境物语的游戏页。", text(app.var_game_url, DEFAULT_GAME_URL))
         c_conn.add_row("目标客户端优先级", "默认自动匹配独立游戏专用 Chrome（1136×640 WebGL）及本地 PC 客户端。", self.cb_target)
         win_box = QWidget()
         wl = QHBoxLayout(win_box)

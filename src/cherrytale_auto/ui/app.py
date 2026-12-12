@@ -164,6 +164,9 @@ class CherryTaleAutoApp(PresetsMixin, RunControlMixin, MSFluentWindow):
         self.var_window_choice = ValueBox("", self._on_window_choice_changed)
         self.var_input_mode = ValueBox("background", cb)
         self.var_click_jitter = ValueBox("4", cb)
+        self.var_chrome_path = ValueBox("", cb)  # empty: find chrome.exe automatically
+        self.var_chrome_profile = ValueBox("", cb)  # empty: <data folder>/GameChrome
+        self.var_game_url = ValueBox("", cb)  # empty: the default game page
 
         self.var_crusade_part = ValueBox(CRUSADE_PART_OPTS[0], cb)
         self.var_sweep_mode = ValueBox(CRUSADE_START_OPTS[0], cb)
@@ -251,6 +254,7 @@ class CherryTaleAutoApp(PresetsMixin, RunControlMixin, MSFluentWindow):
             on_show_report=self._show_last_report_dialog,
             on_open_captures=self._open_captures_dir,
             on_open_logs=self._open_logs_dir,
+            on_open_game_window=self._open_game_window,
         )
         self.addSubInterface(self.home_page, FluentIcon.HOME, "主页", FluentIcon.HOME_FILL)
         self.addSubInterface(self.queue_page, FluentIcon.TILES, "关卡")

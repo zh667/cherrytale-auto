@@ -239,6 +239,16 @@ def spin(box: ValueBox, low: int, high: int, suffix: str = "", parent: QWidget |
     return sp
 
 
+def text(box: ValueBox, placeholder: str = "", parent: QWidget | None = None, width: int = 320) -> LineEdit:
+    ed = LineEdit(parent)
+    ed.setText(str(box.get()))
+    ed.setPlaceholderText(placeholder)
+    ed.setClearButtonEnabled(True)
+    ed.setFixedWidth(width)
+    ed.textChanged.connect(box.set)
+    return ed
+
+
 def dspin(box: ValueBox, low: float, high: float, step: float, suffix: str, parent: QWidget | None = None) -> DoubleSpinBox:
     sp = DoubleSpinBox(parent)
     sp.setRange(low, high)
