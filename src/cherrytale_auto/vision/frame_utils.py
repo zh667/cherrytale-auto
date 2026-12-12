@@ -567,6 +567,84 @@ def extract_selected_chapter_norm_y(
     return float(hit_ys.mean()) / float(ch)
 
 
+_MAP_MARKERS = {"每日限量", "通关奖励", "最新进度"}
+_MAP_COVERED = {"点击任一空白处关闭", "恭喜获得", "战斗准备", "战斗开始", "星等条件"}
+# Sub-chapter star bar under the 「X-Y 名称」 ribbon (measured 2026-12-12, 5-1 at 13/18 ≈ 0.70 filled).
+_AREA_BAR_Y = (0.871, 0.879)
+_AREA_BAR_X = (0.250, 0.398)
+# Book rows on the right page: the three stars under each stage icon, relative to the row's
+# 「x50」 reward label (star centre y = label y + 0.004).
+_BOOK_STAR_XS = (0.8135, 0.828, 0.8415)
+_BOOK_STAR_DY = 0.003
+_BOOK_REWARD_RE = re.compile(r"^[x×]\d{1,4}$")
+
+
+def _on_crusade_map(ocr_boxes: tuple[OcrBox, ...]) -> bool:
+    texts = {normalize_text(b.text) for b in ocr_boxes}
+    return bool(texts & _MAP_MARKERS) and not (texts & _MAP_COVERED)
+
+
+def extract_area_star_fill(cropped_rgb: np.ndarray, ocr_boxes: tuple[OcrBox, ...]) -> float | None:
+    """Fill fraction (0..1) of the selected sub-chapter's star bar on `< 讨伐`; 1.0 = 18/18 stars.
+
+    Filled part is pale yellow (~255,243,148), the rest flat grey (~128,127,123). None when the
+    map is not showing or the bar cannot be found.
+    """
+    ch, cw, _ = cropped_rgb.shape
+    if cw < 300 or ch < 200 or not _on_crusade_map(ocr_boxes):
+        return None
+    y0, y1 = int(_AREA_BAR_Y[0] * ch), max(int(_AREA_BAR_Y[1] * ch), int(_AREA_BAR_Y[0] * ch) + 1)
+    x0, x1 = int(_AREA_BAR_X[0] * cw), int(_AREA_BAR_X[1] * cw)
+    band = cropped_rgb[y0 : y1 + 1, x0:x1].astype(np.int16)
+    r, g, b = band[:, :, 0], band[:, :, 1], band[:, :, 2]
+    yellow = ((r > 220) & (g > 200) & (b < 185) & (r - b > 50)).mean(axis=0) >= 0.5
+    grey = ((r > 95) & (r < 160) & (np.abs(r - g) < 14) & (np.abs(g - b) < 16)).mean(axis=0) >= 0.5
+    ny, ng = int(yellow.sum()), int(grey.sum())
+    if ny + ng < int(0.6 * (x1 - x0)):
+        return None
+    return ny / float(ny + ng)
+
+
+def extract_book_stage_stars(
+    cropped_rgb: np.ndarray, ocr_boxes: tuple[OcrBox, ...]
+) -> tuple[tuple[float, int], ...]:
+    """(row norm_y, stars earned 0..3) for each stage row in the `< 讨伐` book, top to bottom.
+
+    Earned stars are gold, missing ones a very dark brown; rows are anchored on their 「x50」
+    first-clear reward label (still read under the COMPLETE stamp). Empty when not on the map.
+    """
+    ch, cw, _ = cropped_rgb.shape
+    if cw < 300 or ch < 200 or not _on_crusade_map(ocr_boxes):
+        return ()
+    anchors: list[float] = []
+    for bx in sorted(ocr_boxes, key=lambda b: b.norm_y):
+        if bx.norm_x >= 0.93 and 0.20 <= bx.norm_y <= 0.88 and _BOOK_REWARD_RE.match(normalize_text(bx.text)):
+            if not anchors or bx.norm_y - anchors[-1] > 0.05:
+                anchors.append(bx.norm_y)
+    rx, ry = max(int(0.005 * cw), 3), max(int(0.007 * ch), 3)
+    rows: list[tuple[float, int]] = []
+    for ay in anchors:
+        sy = int((ay + _BOOK_STAR_DY) * ch)
+        earned = 0
+        seen = 0
+        for sxn in _BOOK_STAR_XS:
+            sx = int(sxn * cw)
+            patch = cropped_rgb[max(sy - ry, 0) : sy + ry + 1, max(sx - rx, 0) : sx + rx + 1].astype(np.int16)
+            if patch.size == 0:
+                continue
+            r, g, b = patch[:, :, 0], patch[:, :, 1], patch[:, :, 2]
+            dark = int(((r < 105) & (g < 90) & (b < 85)).sum())
+            gold = int(((r > 200) & (g > 150) & (b < 130)).sum())
+            if dark >= 4 and dark > gold:
+                seen += 1
+            elif gold >= 4:
+                seen += 1
+                earned += 1
+        if seen == 3:
+            rows.append((ay, earned))
+    return tuple(rows)
+
+
 _DEFAULT_STAR_CHEST_SLOTS: tuple[tuple[float, float, float, float], ...] = (
     (0.278, 0.831, 0.300, 0.802),
     (0.335, 0.831, 0.356, 0.802),

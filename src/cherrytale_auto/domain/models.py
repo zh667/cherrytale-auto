@@ -115,6 +115,10 @@ class FrameObservation:
     claim_buttons: tuple[tuple[float, float, bool], ...] = ()
     # Centres of the small orange "reward ready" gift badges anywhere on the canvas.
     reward_badges: tuple[tuple[float, float], ...] = ()
+    # `< 讨伐` map: fill of the selected sub-chapter's star bar (1.0 = all 18 stars), and the stars
+    # under each stage row of the right-hand book as (row norm_y, earned 0..3), top to bottom.
+    area_star_fill: float | None = None
+    book_stage_stars: tuple[tuple[float, int], ...] = ()
 
     def button_lit(self, box: OcrBox) -> bool:
         """False only when the pixels say this claim button is greyed out (unknown counts as lit)."""
@@ -148,6 +152,8 @@ class FrameObservation:
         welfare_badges: tuple[str, ...] = (),
         claim_buttons: tuple[tuple[float, float, bool], ...] = (),
         reward_badges: tuple[tuple[float, float], ...] = (),
+        area_star_fill: float | None = None,
+        book_stage_stars: tuple[tuple[float, int], ...] = (),
     ) -> FrameObservation:
         vp = viewport or Rect(0, 0, image_width, image_height)
         return cls(
@@ -168,6 +174,8 @@ class FrameObservation:
             activity_stage_rows=tuple(activity_stage_rows),
             welfare_badges=tuple(welfare_badges),
             claim_buttons=tuple(claim_buttons),
+            area_star_fill=area_star_fill,
+            book_stage_stars=tuple(book_stage_stars),
             reward_badges=tuple(reward_badges),
         )
 

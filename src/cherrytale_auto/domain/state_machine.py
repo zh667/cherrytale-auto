@@ -48,6 +48,10 @@ _FIELD_ROI = (0.05, 0.12, 0.66, 0.70)
 _SWAP_MAX_ATTEMPTS = 3
 _START_RETRY_AFTER_SEC = 4.0
 _VICTORY_STAR_WAITS = 3
+# `< 讨伐` book rows (see `_sweep_pick_from_book`), measured 2026-12-12.
+_BOOK_ROW_PITCH = 0.111
+_BOOK_ROW1_Y = (0.250, 0.350)
+_BOOK_VISIBLE_MAX_Y = 0.840
 _STAGE_DIGIT_RE = re.compile(r"^[1-9]$")
 _DROP_LIMIT_RE = re.compile(r"^\d+/\d+$")
 
@@ -130,6 +134,8 @@ class CrusadeStateMachine:
         self._victory_counted_for_screen: bool = False
         self._victory_star_rechecked: bool = False
         self._victory_star_waits: int = 0
+        self._book_rows_tried: set[tuple[str, int]] = set()
+        self._advance_note: str = ""
         self._just_finished_area: CrusadeAreaInfo | None = None
         self._defeat_counted_for_screen: bool = False
 
@@ -447,8 +453,10 @@ class CrusadeStateMachine:
             kind=ActionKind.DRAG,
             state=ScreenState.CRUSADE_MAP,
             reason=reason,
-            target_px=vp.to_px(0.055, 0.40),
-            drag_to_px=vp.to_px(0.055, 0.80),
+            # Start low on the column itself: the 5-1 map has a 「启程献礼」 gift button at (0.111, 0.367)
+            # and the guard refused a drag starting at (0.055, 0.40) next to it (live 2026-12-12).
+            target_px=vp.to_px(0.030, 0.46),
+            drag_to_px=vp.to_px(0.030, 0.82),
             target_label="左侧章节栏",
             wait_sec=self._rules.timings.post_click_delay_sec,
         )
@@ -1227,9 +1235,12 @@ class CrusadeStateMachine:
         matched_area, matched_stage_no = self._catalog.match_screen_stage_to_area(
             stage_title, self._active_part_choice
         )
-        self._active_stage_area = matched_area
-        self._active_stage_no = matched_stage_no
-        self._active_stage_title = stage_title
+        # The battle result shows 「关卡6」 top-left as well and passes the header test; overwriting
+        # with its non-match left 「章节完成」 not knowing the sub-chapter it closed (live 2026-12-12).
+        if matched_area is not None or ready_btn is not None:
+            self._active_stage_area = matched_area
+            self._active_stage_no = matched_stage_no
+            self._active_stage_title = stage_title
         if matched_area is not None and 1 <= matched_area.sub_no <= 6:
             self._area_tab_cursor = matched_area.sub_no
 
@@ -1515,6 +1526,85 @@ class CrusadeStateMachine:
                 return found
         return None
 
+    def _sweep_pick_from_book(
+        self,
+        observation: FrameObservation,
+        area: CrusadeAreaInfo,
+        stage_x: int,
+        lock_min_y: float,
+    ) -> ActionPlan | None:
+        """Sweep shortcut on the map: a full star bar means nothing to do in this sub-chapter; otherwise
+        tap the first stage row in the book still short of 3 stars. None = fall back to walking from stage 1."""
+        key = self._area_key(area)
+        fill = observation.area_star_fill
+        if fill is not None and fill >= 0.985:
+            self._completed_areas.add(key)
+            self._advance_to_next_area = True
+            self._advance_note = f"（星数条已满 {fill:.2f}）"
+            self.stats.skipped_three_star_stages += area.stage_count
+            return None
+        rows = observation.book_stage_stars
+        if not rows:
+            return None
+        # The book shows ~5.5 rows and keeps its own scroll: stage k's row sits at
+        # y = offset + (k-1)·pitch with offset in [0.255, 0.345] (5-1 scrolled down: 0.263;
+        # 4-5 / 2-6 at the top: 0.336). Those bands don't overlap, so y alone names the stage.
+        by_stage: dict[int, tuple[float, int]] = {}
+        offsets: list[float] = []
+        for ny, earned in rows:
+            k = int((ny - _BOOK_ROW1_Y[0]) // _BOOK_ROW_PITCH) + 1
+            off = ny - (k - 1) * _BOOK_ROW_PITCH
+            if not (1 <= k <= area.stage_count and _BOOK_ROW1_Y[0] <= off <= _BOOK_ROW1_Y[1]):
+                return None
+            by_stage[k] = (ny, earned)
+            offsets.append(off)
+        if max(offsets) - min(offsets) > 0.02:
+            return None
+        offset = sum(offsets) / len(offsets)
+
+        def usable(no: int) -> bool:
+            return (key, no) not in self._attempted_incomplete_stages and (key, no) not in self._book_rows_tried
+
+        pick: tuple[int, float, str] | None = None
+        for no in sorted(by_stage):
+            ny, earned = by_stage[no]
+            if earned < 3 and ny < lock_min_y - 0.04 and usable(no):
+                pick = (no, ny, f"{earned}/3 星")
+                break
+        hidden = [no for no in range(1, area.stage_count + 1) if no not in by_stage]
+        if pick is None and hidden:
+            visible_missing = sum(3 - e for _, e in by_stage.values())
+            total_missing = None if fill is None else round((1.0 - fill) * 3 * area.stage_count)
+            if total_missing is None or total_missing > visible_missing:
+                for no in hidden:
+                    if usable(no):
+                        ny = min(max(offset + (no - 1) * _BOOK_ROW_PITCH, 0.25), _BOOK_VISIBLE_MAX_Y)
+                        if ny < lock_min_y - 0.04:
+                            pick = (no, ny, "在书页外，按星数条推断缺星")
+                        break
+        stars_txt = " ".join(f"{no}:{by_stage[no][1]}" for no in sorted(by_stage))
+        if pick is None:
+            self._completed_areas.add(key)
+            self._advance_to_next_area = True
+            self._advance_note = (
+                f"（星数条 {fill if fill is None else round(fill, 2)}，各关星数 {stars_txt}，缺星的关本轮都已处理）"
+            )
+            return None
+        no, ny, why = pick
+        self._book_rows_tried.add((key, no))
+        vp = observation.viewport
+        return ActionPlan(
+            kind=ActionKind.CLICK,
+            state=ScreenState.CRUSADE_MAP,
+            reason=(
+                f"从头查漏补星：「{area.display_name}」星数条 {fill if fill is None else round(fill, 2)}，"
+                f"各关星数 {stars_txt}，直接进入缺星的第 {no} 关（{why}）"
+            ),
+            target_px=(stage_x, vp.top + int(round(ny * vp.height))),
+            target_label=f"讨伐第{no}关(缺星)",
+            wait_sec=self._rules.timings.post_click_delay_sec,
+        )
+
     def _sub_chapter_circle_px(self, vp, sub_no_1based: int) -> tuple[int, int]:
         idx = max(0, min(sub_no_1based - 1, 5))
         nx = _SUB_CHAPTER_CIRCLE_X0 + idx * _SUB_CHAPTER_CIRCLE_PITCH
@@ -1757,7 +1847,16 @@ class CrusadeStateMachine:
                 or (normalize_text(b.text) == "x50" and b.norm_x >= 0.91 and 0.24 <= b.norm_y <= 0.86 and b.norm_y < (lock_min_y - 0.04))
                 for b in observation.ocr_boxes
             )
-            if (
+            if self._config.sweep_from_start and self._sweep_rewind_done:
+                # The first-clear 「x50」 label is still read under the COMPLETE stamp, so it can't
+                # tell an unplayed stage here; the sweep goes by what it checked this run.
+                if self._area_key(map_area) in self._completed_areas:
+                    self._advance_to_next_area = True
+                elif not self._advance_to_next_area:
+                    book_plan = self._sweep_pick_from_book(observation, map_area, stage_x, lock_min_y)
+                    if book_plan is not None:
+                        return book_plan
+            elif (
                 (self._config.skip_three_star_stages or self._config.sweep_from_start)
                 and self._area_key(map_area) in self._completed_areas
                 and not has_unplayed_marker
@@ -1767,6 +1866,7 @@ class CrusadeStateMachine:
         # 0.5 Advance to next sub-chapter circle `1..6`, or step to next/previous big chapter at `X-6`
         if self._advance_to_next_area:
             self._advance_to_next_area = False
+            advance_note, self._advance_note = self._advance_note, ""
             if self._area_tab_cursor < 6:
                 area_no = self._area_tab_cursor + 1
                 self._area_tab_cursor = area_no
@@ -1775,7 +1875,7 @@ class CrusadeStateMachine:
                 return ActionPlan(
                     kind=ActionKind.CLICK,
                     state=ScreenState.CRUSADE_MAP,
-                    reason=f"当前小章已检查完毕，点击底部第 {area_no} 小章圆标继续检查",
+                    reason=f"当前小章已检查完毕{advance_note}，点击底部第 {area_no} 小章圆标继续检查",
                     target_px=self._sub_chapter_circle_px(vp, area_no),
                     target_label=f"小章({area_no})",
                     wait_sec=self._rules.timings.post_click_delay_sec,
@@ -1799,7 +1899,7 @@ class CrusadeStateMachine:
                     return ActionPlan(
                         kind=ActionKind.CLICK,
                         state=ScreenState.CRUSADE_MAP,
-                        reason="当前大章 6 个小章均已检查完毕，点击左侧下一大章图标继续推进",
+                        reason=f"当前大章 6 个小章均已检查完毕{advance_note}，点击左侧下一大章图标继续推进",
                         target_px=(
                             vp.left + int(round(0.025 * vp.width)),
                             vp.top + int(round(next_ny * vp.height)),
@@ -1883,7 +1983,11 @@ class CrusadeStateMachine:
             return ActionPlan(
                 kind=ActionKind.CLICK,
                 state=ScreenState.CRUSADE_MAP,
-                reason="从头查漏补星：点击当前小章第 1 关卡片，按顺序逐关检查三星状态",
+                reason=(
+                    "从头查漏补星：点击当前小章第 1 关卡片，按顺序逐关检查三星状态"
+                    f"（地图上没读全星数：星数条={observation.area_star_fill if observation.area_star_fill is None else round(observation.area_star_fill, 2)}，"
+                    f"关卡行={[e for _, e in observation.book_stage_stars]}）"
+                ),
                 target_px=(stage_x, vp.top + int(round(0.28 * vp.height))),
                 target_label="讨伐第1关卡片",
                 wait_sec=self._rules.timings.post_click_delay_sec,

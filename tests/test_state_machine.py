@@ -1277,16 +1277,38 @@ class VictoryPopupCountTest(unittest.TestCase):
         self.assertEqual(sm.stats.stages_cleared, 2)
 
 
-def _map_at(code: str, title: str, sel_ny: float | None, ts: float) -> FrameObservation:
+_BOOK_YS = (0.263, 0.372, 0.484, 0.595, 0.705, 0.816)
+
+
+def _map_at(code: str, title: str, sel_ny: float | None, ts: float, *, fill: float | None = None,
+            stars: tuple[int, ...] = (), x50: bool = False,
+            rows: tuple[tuple[float, int], ...] | None = None) -> FrameObservation:
     boxes = [
         _cbox("讨伐", 0.051, 0.034, 50), _cbox("每日限量", 0.888, 0.197), _cbox("通关奖励", 0.959, 0.197),
         _cbox("第一部↓", 0.037, 0.212, 60), _cbox(code, 0.235, 0.719, 40), _cbox(title, 0.346, 0.753),
         _cbox("最新进度", 0.413, 0.848),
     ]
+    if x50:
+        boxes += [_cbox("x50", 0.956, y, 30) for y in _BOOK_YS]
     return FrameObservation.from_boxes(
         timestamp=ts, image_width=1136, image_height=640, ocr_boxes=boxes, frame_hash=f"{code}{ts}",
-        selected_chapter_norm_y=sel_ny,
+        selected_chapter_norm_y=sel_ny, area_star_fill=fill,
+        book_stage_stars=rows if rows is not None else tuple(zip(_BOOK_YS, stars)),
     )
+
+
+class SweepRewindDragGuardTest(unittest.TestCase):
+    def test_rewind_drag_on_5_1_clears_the_gift_button(self) -> None:
+        from dataclasses import replace
+        sm = CrusadeStateMachine(load_crusade_rules(), RunConfig(sweep_from_start=True))
+        ob = _map_at("5-1", "海边夜色", None, 1.0)
+        ob = FrameObservation.from_boxes(timestamp=1.0, image_width=1136, image_height=640, frame_hash="g",
+                                         ocr_boxes=ob.ocr_boxes + (_cbox("启程献礼", 0.111, 0.367, 60),))
+        plan = sm.decide(ob)
+        self.assertEqual(plan.kind, ActionKind.DRAG, plan.reason)
+        for pt in (plan.target_px, plan.drag_to_px):  # the runner checks both ends as clicks
+            v = sm.guard.verify_click(ob, replace(plan, kind=ActionKind.CLICK, target_px=pt))
+            self.assertTrue(v.allowed, v.reason)
 
 
 class SweepRewindDragTest(unittest.TestCase):
@@ -1449,7 +1471,7 @@ class SweepResultAndNextAreaTest(unittest.TestCase):
         StarConditionItem("全员存活", False, Rect(660, 195, 760, 215)),
         StarConditionItem("在60秒内通关", True, Rect(660, 240, 760, 260)),
     )
-    WIN = [box("获得经验", 80, 195), box("章节完成", 950, 565, 130, 42)]
+    WIN = [box("关卡6", 40, 18, 60, 24), box("获得经验", 80, 195), box("章节完成", 950, 565, 130, 42)]
 
     def _fight_446(self) -> CrusadeStateMachine:
         sm = CrusadeStateMachine(load_crusade_rules(), RunConfig(sweep_from_start=True,
@@ -1457,6 +1479,8 @@ class SweepResultAndNextAreaTest(unittest.TestCase):
         sm._sweep_rewind_done = True
         sm.decide(obs([box("关卡", 30, 12, 66, 26), box("战斗准备", 965, 502, 92, 32),
                        box("4-4狂赌盛宴关卡6", 700, 110, 200, 30)], ts=1.0, h="d", stars=self.STARS_2))
+        # Battle loading: the HUD stage name sits top-left and passes the 「关卡」 header test (live).
+        sm.decide(obs([box("0:00", 560, 20), box("4-4狂赌盛宴关卡6", 40, 14, 150, 24)], ts=18.0, h="b0"))
         sm.decide(obs([box("自动战斗中无法操作", 480, 560)], ts=20.0, h="b"))
         return sm
 
@@ -1480,5 +1504,56 @@ class SweepResultAndNextAreaTest(unittest.TestCase):
         for i in range(3):
             p = sm.decide(obs(self.WIN, ts=100.0 + i, h=f"v{i}", stars=self.STARS_2))
         self.assertEqual(p.target_label, "章节完成")
-        p = sm.decide(_map_at("", "无实的叛徒", 0.5, 110.0))
+        p = sm.decide(_map_at("", "无实的叛徒", 0.5, 110.0, x50=True))
         self.assertEqual(p.target_label, "小章(5)", p.reason)
+
+
+class SweepReadsMapStarsTest(unittest.TestCase):
+    """The sweep reads the sub-chapter star bar and the book's per-stage stars on the map instead of
+    stepping through every stage's detail page (step 2 of the 12-12 plan)."""
+
+    def _sm(self) -> CrusadeStateMachine:
+        sm = CrusadeStateMachine(load_crusade_rules(), RunConfig(sweep_from_start=True,
+                                                                 incomplete_three_star_action="skip_next"))
+        sm._sweep_rewind_done = True
+        return sm
+
+    def test_full_star_bar_moves_on_without_entering(self) -> None:
+        p = self._sm().decide(_map_at("2-3", "", 0.5, 1.0, fill=1.0, stars=(3,) * 6, x50=True))
+        self.assertEqual(p.target_label, "小章(4)", p.reason)
+
+    def test_enters_the_first_stage_short_of_stars_then_the_next(self) -> None:
+        sm = self._sm()
+        p = sm.decide(_map_at("5-1", "海边夜色", 0.5, 1.0, fill=0.72, stars=(3, 2, 3, 3, 2, 0), x50=True))
+        self.assertEqual(p.target_label, "讨伐第2关(缺星)", p.reason)
+        self.assertAlmostEqual((p.target_px[1]) / 640, 0.372, delta=0.003)
+        p = sm.decide(_map_at("5-1", "海边夜色", 0.5, 30.0, fill=0.72, stars=(3, 2, 3, 3, 2, 0), x50=True))
+        self.assertEqual(p.target_label, "讨伐第5关(缺星)", p.reason)
+        sm.decide(_map_at("5-1", "海边夜色", 0.5, 60.0, fill=0.72, stars=(3, 2, 3, 3, 2, 0), x50=True))
+        p = sm.decide(_map_at("5-1", "海边夜色", 0.5, 90.0, fill=0.72, stars=(3, 2, 3, 3, 2, 0), x50=True))
+        self.assertEqual(p.target_label, "小章(2)", p.reason)
+
+    def test_rows_off_the_book_grid_fall_back_to_walking_from_stage_one(self) -> None:
+        rows = ((0.30, 3), (0.39, 2), (0.47, 3))  # not 0.111 apart: misread, don't guess
+        p = self._sm().decide(_map_at("5-1", "海边夜色", 0.5, 1.0, fill=0.72, rows=rows))
+        self.assertEqual(p.target_label, "讨伐第1关卡片", p.reason)
+        self.assertIn("关卡行=", p.reason)
+
+    # Live 4-5 / 2-6 maps: the book scrolled to the top shows stages 1-5, stage 6 is below the fold.
+    TOP = (0.336, 0.447, 0.559, 0.670, 0.781)
+
+    def test_missing_star_below_the_fold_is_inferred_from_the_bar(self) -> None:
+        sm = self._sm()
+        p = sm.decide(_map_at("4-5", "永生魔法", 0.5, 1.0, fill=0.929, rows=tuple((y, 3) for y in self.TOP)))
+        self.assertEqual(p.target_label, "讨伐第6关(缺星)", p.reason)
+        self.assertAlmostEqual(p.target_px[1] / 640, 0.84, delta=0.003)
+        p = sm.decide(_map_at("4-5", "永生魔法", 0.5, 30.0, fill=0.929, rows=tuple((y, 3) for y in self.TOP)))
+        self.assertEqual(p.target_label, "小章(6)", p.reason)
+
+    def test_hidden_row_is_left_alone_when_the_bar_accounts_for_every_missing_star(self) -> None:
+        sm = self._sm()
+        rows = tuple((y, 2 if i == 1 else 3) for i, y in enumerate(self.TOP))
+        p = sm.decide(_map_at("4-5", "永生魔法", 0.5, 1.0, fill=0.94, rows=rows))
+        self.assertEqual(p.target_label, "讨伐第2关(缺星)", p.reason)
+        p = sm.decide(_map_at("4-5", "永生魔法", 0.5, 30.0, fill=0.94, rows=rows))
+        self.assertEqual(p.target_label, "小章(6)", p.reason)

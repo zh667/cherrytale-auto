@@ -395,3 +395,44 @@ class TestConfigAndVisionUtils(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class CrusadeMapStarReadingTest(unittest.TestCase):
+    """Colours measured on the live 5-1 map (2026-12-12): bar fill (255,243,148) on grey (128,127,123);
+    earned book stars gold, missing ones dark brown, rows anchored on the 「x50」 reward label."""
+
+    @staticmethod
+    def _ob(txt: str, nx: float, ny: float) -> OcrBox:
+        from cherrytale_auto.domain.models import Rect
+        cx, cy = int(nx * 1136), int(ny * 640)
+        return OcrBox(txt, 0.98, Rect(cx - 15, cy - 8, cx + 15, cy + 8), nx, ny,
+                      (nx - 0.013, ny - 0.0125, nx + 0.013, ny + 0.0125))
+
+    def _frame(self):
+        import numpy as np
+        from cherrytale_auto.vision.frame_utils import extract_area_star_fill, extract_book_stage_stars
+        img = Image.new("RGB", (1136, 640), (236, 222, 200))
+        d = ImageDraw.Draw(img)
+        x0, x1 = int(0.250 * 1136), int(0.398 * 1136)
+        split = x0 + int((x1 - x0) * 13 / 18)
+        d.rectangle((x0, int(0.869 * 640), split, int(0.881 * 640)), fill=(255, 243, 148))
+        d.rectangle((split + 1, int(0.869 * 640), x1, int(0.881 * 640)), fill=(128, 127, 123))
+        boxes = [self._ob("每日限量", 0.889, 0.197), self._ob("通关奖励", 0.960, 0.197)]
+        for ny, earned in ((0.372, 3), (0.484, 2), (0.595, 0)):
+            boxes.append(self._ob("x50", 0.956, ny))
+            for i, sx in enumerate((0.8135, 0.828, 0.8415)):
+                cx, cy = int(sx * 1136), int((ny + 0.003) * 640)
+                d.ellipse((cx - 6, cy - 6, cx + 6, cy + 6), fill=(250, 200, 60) if i < earned else (60, 45, 40))
+        rgb = np.asarray(img, dtype=np.uint8)
+        return extract_area_star_fill, extract_book_stage_stars, rgb, tuple(boxes)
+
+    def test_bar_fill_and_book_rows(self) -> None:
+        fill_fn, rows_fn, rgb, boxes = self._frame()
+        self.assertAlmostEqual(fill_fn(rgb, boxes), 13 / 18, delta=0.02)
+        self.assertEqual([n for _, n in rows_fn(rgb, boxes)], [3, 2, 0])
+
+    def test_nothing_read_when_a_popup_covers_the_map(self) -> None:
+        fill_fn, rows_fn, rgb, boxes = self._frame()
+        boxes = boxes + (self._ob("战斗准备", 0.85, 0.79),)
+        self.assertIsNone(fill_fn(rgb, boxes))
+        self.assertEqual(rows_fn(rgb, boxes), ())

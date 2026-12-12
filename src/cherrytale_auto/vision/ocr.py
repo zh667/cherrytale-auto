@@ -22,6 +22,8 @@ from cherrytale_auto.vision.frame_utils import (
     extract_claimable_star_chest,
     extract_hero_cards,
     extract_selected_chapter_norm_y,
+    extract_area_star_fill,
+    extract_book_stage_stars,
     extract_star_conditions,
     extract_story_skip_button,
     is_embedded_subviewport,
@@ -150,6 +152,8 @@ class OcrEngine:
         welfare_badges = extract_welfare_tab_badges(rgb, viewport, box_tuple)
         claim_buttons = extract_claim_buttons(rgb, viewport, box_tuple)
         reward_badges = extract_reward_badges(rgb)
+        area_star_fill = extract_area_star_fill(rgb, box_tuple)
+        book_stage_stars = extract_book_stage_stars(rgb, box_tuple)
 
         return FrameObservation(
             timestamp=ts,
@@ -170,6 +174,8 @@ class OcrEngine:
             welfare_badges=welfare_badges,
             claim_buttons=claim_buttons,
             reward_badges=reward_badges,
+            area_star_fill=area_star_fill,
+            book_stage_stars=book_stage_stars,
         )
 
     @staticmethod
