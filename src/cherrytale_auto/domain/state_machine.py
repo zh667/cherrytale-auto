@@ -46,7 +46,13 @@ _HERO_LV_RE = re.compile(r"^l?v(\d+)$")
 _FIELD_POWER_RE = re.compile(r"战力(\d{3,})")
 _FIELD_ROI = (0.05, 0.12, 0.66, 0.70)
 _SWAP_MAX_ATTEMPTS = 3
-_START_RETRY_AFTER_SEC = 4.0
+# A start tap that took was seen to need up to 12 s to leave the team page (live 2026-12-12, 75
+# starts); every second tap at 4 s came while the first was still loading.
+_START_RETRY_AFTER_SEC = 15.0
+# No-progress rule: this many taps/drags in a row made of at most two distinct actions over more
+# than this long means the run is going round in circles (live: 14 min on the battle pause page).
+_NO_PROGRESS_WINDOW = 16
+_NO_PROGRESS_MIN_SEC = 60.0
 _VICTORY_STAR_WAITS = 3
 # `< 讨伐` book rows (see `_sweep_pick_from_book`), measured 2026-12-12.
 _BOOK_ROW_PITCH = 0.111
@@ -140,6 +146,7 @@ class CrusadeStateMachine:
         # Taps on a book row this run; a tap during the sub-chapter's slide-in can miss (live 4-5).
         self._book_rows_tried: dict[tuple[str, int], int] = {}
         self._advance_note: str = ""
+        self._recent_actions: list[tuple[float, str]] = []
         self._just_finished_area: CrusadeAreaInfo | None = None
         self._defeat_counted_for_screen: bool = False
 
@@ -1530,6 +1537,66 @@ class CrusadeStateMachine:
                 return found
         return None
 
+    def _sweep_give_up_stage(self, observation: FrameObservation) -> ActionPlan:
+        """Sweep: leave a stage lost `max_consecutive_defeats` times in a row and go on to the next one."""
+        lost = self.stats.consecutive_defeats
+        self.stats.consecutive_defeats = 0
+        self._record_attempted_incomplete_stage()
+        name = (
+            f"{self._active_stage_area.display_name} 关卡{self._active_stage_no}"
+            if (self._active_stage_area is not None and self._active_stage_no > 0)
+            else (self._active_stage_title or "当前关")
+        )
+        self.stats.report.record_task(
+            "crusade",
+            status="partial",
+            skip_reason=f"{name}：连输 {lost} 次，本轮跳过（当前阵容可能打不过）",
+        )
+        exit_btn = self._find_button(
+            observation,
+            self._rules.buttons.battle_exit,
+            exact=False,
+            roi_key="bottom_actions",
+        )
+        vp = observation.viewport
+        if exit_btn is not None:
+            target_px, label, box = exit_btn[0].bbox.center, exit_btn[1], exit_btn[0]
+        else:
+            # `BattleFail_Main` bottom-right icons: stats (0.825), retry (0.874), exit (0.940).
+            target_px, label, box = vp.to_px(0.940, 0.937), "退出战斗图标(→)", None
+        return ActionPlan(
+            kind=ActionKind.CLICK,
+            state=ScreenState.BATTLE_DEFEAT,
+            reason=f"「{name}」连输 {lost} 次，本轮跳过，退出战斗去查下一个缺星的关",
+            target_px=target_px,
+            target_label=label,
+            wait_sec=self._rules.timings.post_click_delay_sec,
+            matched_box=box,
+        )
+
+    def _no_progress_stop(self, observation: FrameObservation, plan: ActionPlan) -> ActionPlan | None:
+        """Generic watchdog: the same one or two taps over and over with nothing else happening."""
+        if plan.kind not in (ActionKind.CLICK, ActionKind.DRAG):
+            return None
+        self._recent_actions.append((observation.timestamp, f"{plan.state.zh_label}·{plan.target_label}"))
+        del self._recent_actions[:-_NO_PROGRESS_WINDOW]
+        if len(self._recent_actions) < _NO_PROGRESS_WINDOW:
+            return None
+        kinds = list(dict.fromkeys(a for _, a in self._recent_actions))
+        span = self._recent_actions[-1][0] - self._recent_actions[0][0]
+        if len(kinds) > 2 or span < _NO_PROGRESS_MIN_SEC:
+            return None
+        self._recent_actions.clear()
+        return ActionPlan(
+            kind=ActionKind.STOP,
+            state=plan.state,
+            reason=(
+                f"{span:.0f} 秒里反复只做「{'」「'.join(kinds)}」{_NO_PROGRESS_WINDOW} 次，"
+                "画面没有推进，判定卡住，已停机（截图已保存，便于排查）"
+            ),
+            stop_reason=StopReason.STUCK_TIMEOUT,
+        )
+
     def _sweep_pick_from_book(
         self,
         observation: FrameObservation,
@@ -2204,6 +2271,10 @@ class CrusadeStateMachine:
         elif plan.state != self.stats.last_state:
             self._last_click_sig = None
 
+        no_progress = self._no_progress_stop(observation, plan)
+        if no_progress is not None:
+            plan = no_progress
+
         if plan.kind != ActionKind.STOP and plan.state != ScreenState.BATTLE_ACTIVE:
             if self._update_stuck_tracker(observation, plan.state):
                 plan = ActionPlan(
@@ -2405,6 +2476,14 @@ class CrusadeStateMachine:
                 self.stats.total_defeats += 1
                 self._defeat_counted_for_screen = True
 
+            if (
+                self.stats.consecutive_defeats >= self._config.max_consecutive_defeats
+                and self._config.sweep_from_start
+            ):
+                # The sweep looks for missing stars anywhere: one stage the team can't beat must not
+                # end the round for every stage after it (live 2026-12-12: 4-6-6 stopped the run
+                # before 5-1). A lost fight costs no stamina, only time.
+                return self._finalize(observation, self._sweep_give_up_stage(observation))
             if self.stats.consecutive_defeats >= self._config.max_consecutive_defeats:
                 return self._finalize(
                     observation,
@@ -2414,7 +2493,7 @@ class CrusadeStateMachine:
                         reason=(
                             f"连续战败达到阈值 "
                             f"({self.stats.consecutive_defeats}/{self._config.max_consecutive_defeats})，"
-                            "安全停机防止卡关耗体"
+                            "当前阵容打不过这一关，后面也推不下去，已停机"
                         ),
                         stop_reason=StopReason.DEFEAT_LIMIT,
                     ),

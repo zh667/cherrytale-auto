@@ -3,6 +3,7 @@ from __future__ import annotations
 import unittest
 
 from cherrytale_auto.domain import (
+    ActionPlan,
     ActionKind,
     CrusadeStateMachine,
     FrameObservation,
@@ -165,7 +166,7 @@ class TestCrusadeStateMachine(unittest.TestCase):
         self.assertEqual(p1.kind, ActionKind.CLICK)
 
         p2 = sm.decide(obs(same_boxes, ts=10.0, h="frozen"))
-        self.assertEqual(p2.kind, ActionKind.CLICK)
+        self.assertNotEqual(p2.kind, ActionKind.STOP)  # (a start tap is retried only after 15 s)
 
         # At 21s with identical frozen frame hash & state -> stop safely!
         p3 = sm.decide(obs(same_boxes, ts=21.0, h="frozen"))
@@ -836,8 +837,8 @@ class TestCrusadeStateMachine(unittest.TestCase):
         self.assertEqual(p_c1.kind, ActionKind.CLICK)
         p_c2 = sm.decide(obs([start_box], ts=7.9, h="prep_same"))
         self.assertEqual(p_c2.kind, ActionKind.WAIT)
-        # 「战斗开始」 itself waits 4 s before a second tap (battle may still be loading).
-        p_c3 = sm.decide(obs([start_box], ts=11.5, h="prep_same"))
+        # 「战斗开始」 itself waits 15 s before a second tap (battle may still be loading).
+        p_c3 = sm.decide(obs([start_box], ts=22.5, h="prep_same"))
         self.assertEqual(p_c3.kind, ActionKind.CLICK)
 
         # 4. Completing `1-4` (first item in `1-4, 1-5` queue) marks `1-4` completed without stopping yet,
@@ -1458,8 +1459,57 @@ class BattlePauseAndStartRetryTest(unittest.TestCase):
         # Live frames kept changing (loading animation), so the same-frame debounce did not apply.
         p = sm.decide(obs([sort_, start], ts=12.0, h="s2"))
         self.assertEqual(p.kind, ActionKind.WAIT)
-        p = sm.decide(obs([sort_, start], ts=15.0, h="s3"))
+        # 75 live starts: a tap that took needed up to 12 s to leave the team page.
+        p = sm.decide(obs([sort_, start], ts=21.0, h="s3"))
+        self.assertEqual(p.kind, ActionKind.WAIT, p.reason)
+        p = sm.decide(obs([sort_, start], ts=26.0, h="s4"))
         self.assertEqual(p.target_label, "战斗开始")
+
+
+class NoProgressAndSweepDefeatTest(unittest.TestCase):
+    """Step 3 of the 12-12 plan: going round in circles stops; in the sweep an unbeatable stage is
+    left for the next one instead of ending the run (a lost fight costs no stamina)."""
+
+    PAUSE = [_cbox("返回战斗", 0.151, 0.153, 90), _cbox("战斗类型", 0.161, 0.233, 70),
+             _cbox("我方攻击目标", 0.159, 0.794, 90), _cbox("显示被动效果", 0.175, 0.861, 90)]
+
+    def test_same_tap_over_and_over_stops_with_the_tap_named(self) -> None:
+        sm = CrusadeStateMachine(load_crusade_rules(), RunConfig())
+        plans = [sm.decide(obs(self.PAUSE, ts=10.0 + 5 * i, h=f"p{i}")) for i in range(16)]
+        self.assertTrue(all(p.kind == ActionKind.CLICK for p in plans[:15]))
+        self.assertEqual(plans[15].kind, ActionKind.STOP)
+        self.assertEqual(plans[15].stop_reason, StopReason.STUCK_TIMEOUT)
+        self.assertIn("返回战斗", plans[15].reason)
+
+    def test_quick_repeats_within_a_minute_are_not_called_stuck(self) -> None:
+        sm = CrusadeStateMachine(load_crusade_rules(), RunConfig())
+        plans = [sm.decide(obs(self.PAUSE, ts=10.0 + 2 * i, h=f"p{i}")) for i in range(16)]
+        self.assertTrue(all(p.kind != ActionKind.STOP for p in plans))
+
+    def _lose_twice(self, cfg: RunConfig) -> tuple[CrusadeStateMachine, ActionPlan]:
+        sm = CrusadeStateMachine(load_crusade_rules(), cfg)
+        sm._sweep_rewind_done = True
+        sm.decide(obs([box("关卡", 30, 12, 66, 26), box("战斗准备", 965, 502, 92, 32),
+                       box("4-6海上战场关卡6", 700, 110, 200, 30)], ts=1.0, h="d"))
+        sm.decide(obs(BATTLE_FAILED, ts=100.0, h="f1"))
+        sm.decide(obs([box("Auto", 40, 600, 60, 30)], ts=105.0, h="battle"))
+        return sm, sm.decide(obs(BATTLE_FAILED, ts=200.0, h="f2"))
+
+    def test_sweep_leaves_a_stage_lost_twice_and_carries_on(self) -> None:
+        sm, p = self._lose_twice(RunConfig(sweep_from_start=True, incomplete_three_star_action="skip_next"))
+        self.assertEqual(p.kind, ActionKind.CLICK, p.reason)
+        self.assertGreater(p.target_px[0] / 1136, 0.92)  # exit icon, not retry (0.874) or 「Go」
+        self.assertTrue(sm._guard.verify_click(obs(BATTLE_FAILED, ts=200.0, h="f2"), p).allowed)
+        self.assertIn(("part1:4-6", 6), sm._attempted_incomplete_stages)
+        self.assertIn("连输 2 次", sm.stats.report.to_detailed_markdown())
+        # Back on the map 4-6 has nothing left to try this run: the sweep moves on.
+        p = sm.decide(_map_at("4-6", "海上战场", 0.5, 220.0, fill=0.89, stars=(3, 3, 3, 3, 3, 2)))
+        self.assertEqual(p.target_label, "切换下一大章", p.reason)
+
+    def test_push_mode_still_stops_after_two_defeats(self) -> None:
+        _, p = self._lose_twice(RunConfig(clear_strategy="push_only"))
+        self.assertEqual(p.kind, ActionKind.STOP)
+        self.assertEqual(p.stop_reason, StopReason.DEFEAT_LIMIT)
 
 
 class SweepResultAndNextAreaTest(unittest.TestCase):

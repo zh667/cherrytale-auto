@@ -50,6 +50,9 @@ class _FakeWindow:
         self.clicks.append((client_x, client_y, mode))
         return client_x, client_y
 
+    def drag(self, x0: int, y0: int, x1: int, y1: int) -> None:
+        self.clicks.append((x0, y0, "drag"))
+
 
 class _SequenceOcr:
     def __init__(self, frames: list[list[OcrBox]]) -> None:
@@ -159,6 +162,20 @@ class TestRunnerIntegration(unittest.TestCase):
             self.assertEqual(stats.stop_reason, StopReason.DIAMOND_GUARD)
             saved_files = list(storage.captures_dir.glob("*safety_block*"))
             self.assertGreaterEqual(len(saved_files), 2)
+
+    def test_refused_drag_stops_instead_of_being_retried_every_frame(self) -> None:
+        # Live 2026-12-12: the rewind drag sat next to 「启程献礼」; refused, decided again, refused...
+        win = _FakeWindow()
+        map_51 = [_box("讨伐", 40, 10), _box("每日限量", 980, 115), _box("第一部↓", 10, 125),
+                  _box("5-1", 250, 450, 40, 20), _box("海边夜色", 360, 470), _box("最新进度", 430, 530),
+                  _box("启程献礼", 10, 280, 60, 30)]  # gift button right at the drag start (0.03, 0.46)
+        ocr = _SequenceOcr([map_51])
+        cfg = RunConfig(dry_run=False, poll_interval_sec=0.3, sweep_from_start=True, max_ticks=6)
+        runner = CrusadeRunner(window=win, ocr=ocr, rules=self.rules, config=cfg, clock=lambda: 100.0)
+        runner._sleep_interruptible = lambda _sec: False  # type: ignore[method-assign]
+        stats = runner.run()
+        self.assertEqual(win.clicks, [])
+        self.assertEqual(stats.stop_reason, StopReason.DIAMOND_GUARD)
 
 
 if __name__ == "__main__":

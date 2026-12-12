@@ -295,7 +295,7 @@ _STOP_REASON_ZH: dict[StopReason, str] = {
     StopReason.MAX_TICKS_REACHED: "已达到最大检测轮数",
     StopReason.STAMINA_EXHAUSTED: "体力不足，按安全策略自动停机（不买钻、不自动喝药）",
     StopReason.DIAMOND_GUARD: "触发钻石/消费硬护栏，已紧急停机防止误花",
-    StopReason.DEFEAT_LIMIT: "连续战败次数达到上限，已停机防止白耗体力",
+    StopReason.DEFEAT_LIMIT: "连续战败次数达到上限，当前阵容打不过、无法继续推进，已停机",
     StopReason.THREE_STAR_INCOMPLETE: "三星优先模式下本关未能达成满三星，已按设定安全暂停",
     StopReason.CHAPTER_END: "已推到当前章节终点，无后续关卡",
     StopReason.RECONNECT_LIMIT: "网络断线重连次数超限，已安全停机",

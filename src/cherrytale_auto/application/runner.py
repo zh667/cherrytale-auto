@@ -317,8 +317,17 @@ class CrusadeRunner:
                 None,
             )
             if refused is not None:
+                # A refused drag is decided again on the next frame and refused again; live
+                # 2026-12-12 that went on until the run was killed. Stop like a refused click.
                 self.stats.safety_blocks += 1
-                self._emit_log("SAFETY", f"【{plan.state.zh_label}】拖动被护栏拒绝：{refused.reason}（未拖动）")
+                self.stats.stop_reason = StopReason.DIAMOND_GUARD
+                self._emit_log("SAFETY", f"【{plan.state.zh_label}】拖动被护栏拒绝：{refused.reason}（未拖动，已停机）")
+                plan = ActionPlan(
+                    kind=ActionKind.STOP,
+                    state=plan.state,
+                    reason=f"拖动「{plan.target_label}」被护栏拒绝：{refused.reason}（未拖动并停机）",
+                    stop_reason=StopReason.DIAMOND_GUARD,
+                )
             elif self._config.dry_run:
                 self._emit_log("DRYRUN", f"【{plan.state.zh_label}】{plan.reason} → 只读演练不实际拖动")
             else:
