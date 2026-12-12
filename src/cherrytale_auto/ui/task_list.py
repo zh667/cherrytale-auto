@@ -22,6 +22,7 @@ from qfluentwidgets import (
     StrongBodyLabel,
     SubtitleLabel,
     TransparentPushButton,
+    setCustomStyleSheet,
     themeColor,
 )
 
@@ -346,10 +347,10 @@ class TaskListPanel(QWidget):
         for w in (self.btn_all, self.btn_none, self.cb_post, self.btn_dry):
             w.setEnabled(not running)
         self.btn_start.setText("停止" if running else "开始")
-        if running:
-            self.btn_start.setStyleSheet(
-                f"PrimaryPushButton{{background:{ft.STOP_RED};border:1px solid #A32317;color:white;}}"
-                "PrimaryPushButton:hover{background:#B02718;}"
-            )
-        else:
-            self.btn_start.setStyleSheet("")
+        # Through the library's custom-qss hook: a plain setStyleSheet() would wipe the button's own
+        # style when cleared, and a theme switch during the run would wipe the red.
+        red = (
+            f"PrimaryPushButton{{background:{ft.STOP_RED};border:1px solid #A32317;color:white;}}"
+            "PrimaryPushButton:hover{background:#B02718;}"
+        ) if running else ""
+        setCustomStyleSheet(self.btn_start, red, red)

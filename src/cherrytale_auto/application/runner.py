@@ -486,6 +486,8 @@ class CrusadeRunner:
         if self._stop_event.is_set() and self.stats.stop_reason == StopReason.NONE:
             self.stats.stop_reason = StopReason.USER_STOPPED
             self._emit_log("INFO", "收到你的停止指令，任务已安全收尾")
+        if self.stats.stop_reason == StopReason.USER_STOPPED:
+            self._machine.note_user_stop()
 
         self._execute_post_action()
 

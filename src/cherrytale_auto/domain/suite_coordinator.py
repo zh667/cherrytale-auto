@@ -111,6 +111,15 @@ class DailySuiteStateMachine:
             return self._queue[self._task_idx]
         return self._queue[-1]
 
+    def note_user_stop(self) -> None:
+        """The user pressed 停止: the task still in progress is paused, not done (its report entry
+        may already say 完成 from the stages it cleared before the stop)."""
+        if not self._pure_crusade_only and self._task_idx >= len(self._queue):
+            return  # every task had already finished
+        key = self.current_task_key()
+        if key != "wakeup":
+            self.stats.report.record_task(key, status="paused", skip_reason="你手动停止时这项还没做完")
+
     def decide(self, observation: FrameObservation) -> ActionPlan:
         # Fast-path: pure Crusade run behaves identically to CrusadeStateMachine + populates ExecutionReport!
         if self._pure_crusade_only:

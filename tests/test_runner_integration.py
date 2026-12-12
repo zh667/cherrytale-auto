@@ -98,6 +98,31 @@ class TestRunnerIntegration(unittest.TestCase):
         self.assertEqual(stats.clicks_dry_run, 2)
         self.assertEqual(stats.stop_reason, StopReason.STAMINA_EXHAUSTED)
 
+    def test_user_stop_marks_the_running_task_paused_not_done(self) -> None:
+        win = _FakeWindow()
+        ocr = _SequenceOcr(
+            [
+                [_box("开始战斗", 860, 540)],
+                [_box("胜利", 500, 120), _box("下一关", 860, 540)],
+                [_box("开始战斗", 860, 540)],
+            ]
+        )
+        cfg = RunConfig(dry_run=True, poll_interval_sec=0.3)
+        runner = CrusadeRunner(window=win, ocr=ocr, rules=self.rules, config=cfg, clock=lambda: 100.0)
+        calls = [0]
+
+        def sleep(_sec: float) -> bool:
+            calls[0] += 1
+            return calls[0] >= 3  # the user presses 停止 after the first win
+
+        runner._sleep_interruptible = sleep  # type: ignore[method-assign]
+        stats = runner.run()
+        self.assertEqual(stats.stop_reason, StopReason.USER_STOPPED)
+        self.assertEqual(stats.stages_cleared, 1)
+        crusade = next(t for t in stats.report.task_summaries if t.task_key == "crusade")
+        self.assertEqual(crusade.status, "paused")
+        self.assertIn("你手动停止时这项还没做完", crusade.skipped_or_failed_reasons)
+
     def test_live_run_clicks_and_stops_on_stamina(self) -> None:
         win = _FakeWindow()
         ocr = _SequenceOcr(

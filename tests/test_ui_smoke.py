@@ -240,6 +240,10 @@ class TestFluentWindow(unittest.TestCase):
         self.assertTrue(all(not c.isEnabled() for c in app.settings_page.lockable))
         self.assertEqual(app.task_panel.btn_start.text(), "停止")
         self.assertTrue(app.task_panel.btn_start.isEnabled())
+        self.assertIn("#C42B1C", app.task_panel.btn_start.styleSheet())
+        app.apply_theme("dark")  # switching theme mid-run keeps the red stop button
+        self.assertIn("#C42B1C", app.task_panel.btn_start.styleSheet())
+        app.apply_theme("light")
         app.move_task_to("arena", 0)
         self.assertNotEqual(app._task_order[0], "arena")
         app._is_running = False
@@ -247,6 +251,9 @@ class TestFluentWindow(unittest.TestCase):
         self.assertTrue(app.home_page.settings_col.host.isEnabled())
         self.assertTrue(app.titleBar.tabBar.isEnabled())
         self.assertEqual(app.task_panel.btn_start.text(), "开始")
+        qss = app.task_panel.btn_start.styleSheet()
+        self.assertNotIn("#C42B1C", qss)
+        self.assertIn("PrimaryPushButton", qss)  # the library's own style is still there
 
     def test_run_panel_log_levels_and_report_dialog(self) -> None:
         app = self._new()
