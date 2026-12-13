@@ -27,6 +27,20 @@ from cherrytale_auto.ui.theme import (
 )
 
 
+# Headlines (set by the runner) that mean the work got done.
+DONE_HEADLINES = ("任务已完成", "体力耗尽安全收尾")
+
+
+def pill_style(report: ExecutionReport, tokens: ThemeTokens) -> tuple[str, str, str]:
+    """Pill text, background and colour. Before 2026-12-13 every run without an alert said
+    「执行完成」, also a run stopped as stuck, by hand or at the tick limit."""
+    if report.is_alert:
+        return "需要注意", tokens.warning_soft, tokens.warning
+    if report.headline_status in DONE_HEADLINES:
+        return "执行完成", tokens.success_soft, tokens.success
+    return "已停止", tokens.surface_hover, tokens.text_secondary
+
+
 class ExecutionReportDialog(QDialog):
     """Clean Codex modal surface presenting structured Done / Rewards / Skipped & Reasons report."""
 
@@ -58,9 +72,8 @@ class ExecutionReportDialog(QDialog):
         h_lay.setSpacing(6)
 
         top_row = QHBoxLayout()
-        pill = QLabel("需要注意" if report.is_alert else "执行完成", hdr_card)
-        p_bg = tokens.warning_soft if report.is_alert else tokens.success_soft
-        p_fg = tokens.warning if report.is_alert else tokens.success
+        pill_text, p_bg, p_fg = pill_style(report, tokens)
+        pill = QLabel(pill_text, hdr_card)
         pill.setStyleSheet(
             f"background-color: {p_bg}; color: {p_fg}; border-radius: 9px; "
             "padding: 3px 10px; font-size: 11.5px; font-weight: 600;"
@@ -83,6 +96,7 @@ class ExecutionReportDialog(QDialog):
         h_lay.addLayout(top_row)
 
         reason_lbl = QLabel(f"结束原因：{report.stop_reason_zh}", hdr_card)
+        reason_lbl.setWordWrap(True)  # some reasons say what to do and run past one line
         reason_lbl.setStyleSheet(f"font-size: 12.5px; color: {tokens.text_secondary};")
         h_lay.addWidget(reason_lbl)
         root.addWidget(hdr_card)

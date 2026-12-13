@@ -200,6 +200,34 @@ class TestTextFits(unittest.TestCase):
         self.assertEqual(lbl.text(), desc)
         self.assertEqual(lbl.toolTip(), "")
 
+    def test_report_dialog_shows_the_whole_stop_reason_and_an_honest_pill(self) -> None:
+        from cherrytale_auto.domain.daily_models import ExecutionReport
+        from cherrytale_auto.domain.models import StopReason
+        from cherrytale_auto.ui.report_dialog import ExecutionReportDialog, pill_style
+        from cherrytale_auto.ui.theme import DARK_TOKENS
+
+        rep = ExecutionReport(
+            headline_status="任务已暂停/拦截", stop_reason_zh=StopReason.VIEWPORT_INCOMPLETE.zh_label, elapsed_sec=65
+        )
+        dlg = ExecutionReportDialog(rep)
+        dlg.setAttribute(Qt.WidgetAttribute.WA_DontShowOnScreen, True)
+        dlg.show()
+        self.addCleanup(dlg.deleteLater)
+        for _ in range(4):
+            QApplication.processEvents()
+        self.assertEqual(cut_text(dlg, "report"), [])
+
+        def pill(headline: str, alert: bool = False) -> str:
+            r = ExecutionReport(headline_status=headline)
+            r.is_alert = alert
+            return pill_style(r, DARK_TOKENS)[0]
+
+        self.assertEqual(pill("任务已完成"), "执行完成")
+        self.assertEqual(pill("体力耗尽安全收尾"), "执行完成")
+        self.assertEqual(pill("任务已暂停/拦截"), "已停止")  # stuck, tick limit: not "done"
+        self.assertEqual(pill("已手动停止"), "已停止")
+        self.assertEqual(pill("任务已暂停/拦截", alert=True), "需要注意")
+
 
 if __name__ == "__main__":
     unittest.main()
