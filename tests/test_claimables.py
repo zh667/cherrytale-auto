@@ -326,6 +326,44 @@ class AdPopupTest(unittest.TestCase):
         self.assertEqual(plan.target_label, "关闭")
 
 
+# The login announcement (live 2026-12-13 12:36, 100 % zoom, canvas 1136x640 coordinates).
+GAME_NOTICE = (
+    _box("游戏公告", 0.50, 0.097), _box("获得免费ECoin", 0.17, 0.18), _box("最新", 0.17, 0.26),
+    _box("重要", 0.17, 0.34), _box("活动", 0.29, 0.20), _box("2026-12-11 11:10:00", 0.89, 0.19),
+    _box("[1211更新项目]", 0.33, 0.26), _box("活动", 0.17, 0.42), _box("提示", 0.17, 0.50),
+    _box("自动关闭", 0.19, 0.91),
+)
+
+
+class GameNoticeTest(unittest.TestCase):
+    def test_notice_is_closed_by_its_cross_and_the_guard_allows_it(self) -> None:
+        from cherrytale_auto.domain.navigation import try_dismiss_reward_or_popup
+        from cherrytale_auto.domain.safety import DiamondSafetyGuard
+        from test_live_rewards import RULES
+
+        guard = DiamondSafetyGuard(RULES.safety)
+        obs = _obs(*GAME_NOTICE)
+        plan = try_dismiss_reward_or_popup(obs, guard)
+        self.assertIsNotNone(plan)
+        x, y = _norm(plan)
+        self.assertAlmostEqual(x, 0.905, places=2)
+        self.assertAlmostEqual(y, 0.080, places=2)
+        self.assertTrue(guard.verify_click(obs, plan).allowed)
+
+    def test_crusade_alone_closes_the_notice_instead_of_waiting(self) -> None:
+        from cherrytale_auto.domain.models import ActionKind, RunConfig
+        from cherrytale_auto.domain.state_machine import CrusadeStateMachine
+        from test_live_rewards import RULES
+
+        plan = CrusadeStateMachine(RULES, RunConfig(dry_run=True)).decide(_obs(*GAME_NOTICE))
+        self.assertEqual((plan.kind, plan.target_label), (ActionKind.CLICK, "关闭"))
+
+    def test_a_title_alone_is_not_the_notice(self) -> None:
+        from cherrytale_auto.domain.navigation import close_game_notice
+
+        self.assertIsNone(close_game_notice(_obs(_box("游戏公告", 0.50, 0.097))))
+
+
 # Sign-in board opened as a popup, not yet signed (live 2026-12-12 10:02, no top-bar title).
 _NUMS = {2: (0.43, 0.28), 3: (0.49, 0.29), 4: (0.54, 0.29), 5: (0.59, 0.29), 9: (0.48, 0.38),
          10: (0.54, 0.38), 11: (0.59, 0.38), 12: (0.64, 0.38), 13: (0.38, 0.47), 14: (0.43, 0.47),

@@ -74,8 +74,7 @@ def _detect_embedded_webgl_canvas(rgb: np.ndarray) -> Rect | None:
     left_peaks = sorted(left_cands, key=lambda x: int(col_hits[x]), reverse=True)[:12]
     right_peaks = sorted(right_cands, key=lambda x: int(col_hits[x]), reverse=True)[:12]
 
-    best_rect: Rect | None = None
-    best_score = 0.0
+    candidates: list[tuple[float, Rect]] = []  # the best rect of each side pair
     mid_x = w / 2.0
     max_center_err = max(20.0, w * 0.02)
 
@@ -119,6 +118,7 @@ def _detect_embedded_webgl_canvas(rgb: np.ndarray) -> Rect | None:
                 reverse=True,
             )[:12]
 
+            pair_best: tuple[float, Rect] | None = None
             for top_rel in ranked_rels:
                 ty = y_browser_skip + top_rel
                 by = ty + exp_h
@@ -142,13 +142,20 @@ def _detect_embedded_webgl_canvas(rgb: np.ndarray) -> Rect | None:
 
                 # Add interior-vs-margin RGB contrast bonus so the exact outer border wins ties
                 score = float(in_row[top_rel]) + bot_edge_ratio + v_left + v_right - float(out_row[top_rel])
-                if score > best_score:
-                    best_score = score
-                    best_rect = Rect(lx, ty, rx, by)
+                if pair_best is None or score > pair_best[0]:
+                    pair_best = (score, Rect(lx, ty, rx, by))
+            if pair_best is not None:
+                candidates.append(pair_best)
 
-    if best_rect is not None and _inside_a_wider_frame(gx, best_rect, mid_x, max_center_err):
-        return None
-    return best_rect
+    # The best-scoring box can be a popup in the canvas (the 16:9 announcement scored 3.75 to
+    # the canvas's 3.72 on the real page, 2026-12-13): take the best one with no wider frame
+    # around it. A box inside a frame that is not a candidate itself (cut by the window) is
+    # still no canvas.
+    candidates.sort(key=lambda c: c[0], reverse=True)
+    for _, rect in candidates:
+        if not _inside_a_wider_frame(gx, rect, mid_x, max_center_err):
+            return rect
+    return None
 
 
 def _inside_a_wider_frame(gx: np.ndarray, rect: Rect, mid_x: float, max_center_err: float) -> bool:

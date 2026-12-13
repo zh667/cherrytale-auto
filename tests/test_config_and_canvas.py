@@ -155,6 +155,22 @@ class TestConfigAndVisionUtils(unittest.TestCase):
         rect, source = locate_game_viewport(img)
         self.assertEqual(source, "fallback", rect)
 
+    def test_popup_in_a_whole_canvas_does_not_hide_the_canvas(self) -> None:
+        from cherrytale_auto.vision.frame_utils import locate_game_viewport
+
+        # Real page 2026-12-13 at 100 %: the 16:9 announcement scored a bit higher than the
+        # canvas around it; picking it and then finding the wider frame gave "no canvas".
+        img = self._page(1920, 1032, (388, 272, 1524, 912))
+        draw = ImageDraw.Draw(img)
+        for y in range(240, 300):  # page art (a head) beside the canvas top: that row is not quiet
+            draw.line([60, y, 260, y], fill=(200, 120, 170) if y % 2 else (120, 60, 90))
+        draw.rectangle([485, 353, 1430, 885], fill=(236, 228, 214))  # the announcement
+        draw.rectangle([520, 400, 700, 860], fill=(200, 190, 170))
+        rect, source = locate_game_viewport(img)
+        self.assertEqual(source, "embedded")
+        for got, want in ((rect.left, 388), (rect.top, 272), (rect.right, 1524)):
+            self.assertAlmostEqual(got, want, delta=2)
+
     def test_canvas_a_few_rows_past_the_window_bottom_is_not_found(self) -> None:
         from cherrytale_auto.vision.frame_utils import locate_game_viewport
 

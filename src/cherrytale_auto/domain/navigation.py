@@ -134,6 +134,28 @@ def is_on_main_lobby(obs: FrameObservation) -> bool:
     return (adv is not None and hits >= 2) or hits >= 4
 
 
+# The game announcement shown at login (title 「游戏公告」, left menu 最新/重要/活动/提示 and an
+# 自动关闭 switch). Its × has no text: measured at (0.905, 0.080) of the canvas, the same at 100 %
+# and 125 % page zoom (live 2026-12-13 12:20; a 主线讨伐 run starting on it waited 45 s and stopped).
+GAME_NOTICE_CLOSE = (0.905, 0.080)
+
+
+def close_game_notice(obs: FrameObservation, *, state: ScreenState = ScreenState.LOBBY_NAV) -> ActionPlan | None:
+    if find_box(obs, ("游戏公告",), roi=(0.35, 0.03, 0.65, 0.18)) is None:
+        return None
+    if find_box(obs, ("自动关闭", "最新", "重要"), roi=(0.05, 0.10, 0.35, 0.98)) is None:
+        return None
+    return ActionPlan(
+        kind=ActionKind.CLICK,
+        state=state,
+        reason="检测到「游戏公告」，点击右上角 × 关闭",
+        target_px=obs.viewport.to_px(*GAME_NOTICE_CLOSE),
+        target_label="关闭",
+        allow_on_promo_dismiss=True,
+        wait_sec=1.0,
+    )
+
+
 def try_dismiss_reward_or_popup(
     obs: FrameObservation,
     guard: DiamondSafetyGuard,
@@ -155,6 +177,9 @@ def try_dismiss_reward_or_popup(
             allow_on_promo_dismiss=True,
             wait_sec=1.0,
         )
+    notice = close_game_notice(obs, state=state)
+    if notice is not None:
+        return notice
     joined = screen_joined_norm(obs)
     if any(normalize_text(cue) in joined for cue in _REWARD_POPUP_CUES):
         # First check explicit safe close / confirm button if zero spend terms exist on screen
