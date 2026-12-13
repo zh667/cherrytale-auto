@@ -156,6 +156,54 @@ def close_game_notice(obs: FrameObservation, *, state: ScreenState = ScreenState
     )
 
 
+def enter_from_title(obs: FrameObservation, *, state: ScreenState = ScreenState.LOBBY_NAV) -> ActionPlan | None:
+    """The login title screen: 「进入游戏」 bottom centre, 「切换语系」 and 「清除暂存」 bottom left
+    (live 2026-12-13 12:41, behind the announcement; nothing clicked it). Never 清除暂存."""
+    enter = find_box(obs, ("进入游戏",), roi=(0.35, 0.82, 0.65, 0.98), exact=True)
+    if enter is None:
+        return None
+    if find_box(obs, ("切换语系",), roi=(0.0, 0.82, 0.35, 0.98)) is None:
+        return None
+    if find_box(obs, ("清除暂存",), roi=(0.0, 0.82, 0.40, 0.98)) is None:
+        return None
+    return ActionPlan(
+        kind=ActionKind.CLICK,
+        state=state,
+        reason="在登录标题页，点击「进入游戏」",
+        target_px=enter.bbox.center,
+        target_label=enter.text,
+        matched_box=enter,
+        wait_sec=3.0,
+    )
+
+
+def close_ad_carousel(obs: FrameObservation, *, state: ScreenState = ScreenState.LOBBY_NAV) -> ActionPlan | None:
+    """Activity ad carousel ("冒险里程 / 梦幻50连召唤", "今日不再显示" bottom-left) that pops up on
+    the first visit of a new day. Its × has no text, so it sits at a measured spot (1136x640
+    canvas, live 2026-12-12 00:05: the 宴席 step took it for a loading 福利 page and waited 9
+    frames; 2026-12-13 12:44 the × measured (0.857, 0.211) again)."""
+    if find_box(obs, ("今日不再显示",), roi=(0.05, 0.75, 0.45, 0.95)) is None:
+        return None
+    return ActionPlan(
+        kind=ActionKind.CLICK,
+        state=state,
+        reason="检测到活动广告弹窗（左下角有「今日不再显示」），点击右上角 × 关闭",
+        target_px=obs.viewport.to_px(0.857, 0.209),
+        target_label="关闭",
+        allow_on_promo_dismiss=True,
+        wait_sec=1.0,
+    )
+
+
+def close_opening_screens(obs: FrameObservation, *, state: ScreenState = ScreenState.LOBBY_NAV) -> ActionPlan | None:
+    """What stands between login and the lobby: the ad carousel, the announcement, the title."""
+    return (
+        close_ad_carousel(obs, state=state)
+        or close_game_notice(obs, state=state)
+        or enter_from_title(obs, state=state)
+    )
+
+
 def try_dismiss_reward_or_popup(
     obs: FrameObservation,
     guard: DiamondSafetyGuard,
@@ -163,23 +211,9 @@ def try_dismiss_reward_or_popup(
     state: ScreenState = ScreenState.REWARD_OR_CONTINUE,
 ) -> ActionPlan | None:
     """Safely dismiss reward splash / '请点击任一处' / non-spend confirmation dialogs."""
-    # Activity ad carousel ("冒险里程 / 梦幻50连召唤", "今日不再显示" bottom-left) that pops up on the
-    # first visit of a new day. Its × has no text, so it sits at a measured spot (1136x640 canvas,
-    # live 2026-12-12 00:05: the 宴席 step took it for a loading 福利 page and waited 9 frames).
-    ad = find_box(obs, ("今日不再显示",), roi=(0.05, 0.75, 0.45, 0.95))
-    if ad is not None:
-        return ActionPlan(
-            kind=ActionKind.CLICK,
-            state=state,
-            reason="检测到活动广告弹窗（左下角有「今日不再显示」），点击右上角 × 关闭",
-            target_px=obs.viewport.to_px(0.857, 0.209),
-            target_label="关闭",
-            allow_on_promo_dismiss=True,
-            wait_sec=1.0,
-        )
-    notice = close_game_notice(obs, state=state)
-    if notice is not None:
-        return notice
+    opening = close_opening_screens(obs, state=state)
+    if opening is not None:
+        return opening
     joined = screen_joined_norm(obs)
     if any(normalize_text(cue) in joined for cue in _REWARD_POPUP_CUES):
         # First check explicit safe close / confirm button if zero spend terms exist on screen

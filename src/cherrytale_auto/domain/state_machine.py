@@ -16,7 +16,7 @@ from .models import (
     StarConditionItem,
     StopReason,
 )
-from .navigation import close_game_notice, find_box, navigate_back_to_lobby
+from .navigation import close_opening_screens, find_box, navigate_back_to_lobby
 from .safety import DiamondSafetyGuard, normalize_text
 
 _BLANK_FRAMES_BEFORE_WAKE = 6
@@ -3181,8 +3181,9 @@ class CrusadeStateMachine:
                 ),
             )
 
-        # The login announcement, when 主线讨伐 runs without 开始唤醒 (the CLI, or wake-up unticked)
-        notice = close_game_notice(observation)
+        # The title screen, announcement and ad carousel, when 主线讨伐 runs without 开始唤醒 (the
+        # CLI, or wake-up unticked; live 2026-12-13 it waited on each and stopped as stuck)
+        notice = close_opening_screens(observation)
         if notice is not None:
             return self._finalize(observation, notice)
 

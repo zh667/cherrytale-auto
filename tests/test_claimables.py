@@ -310,6 +310,16 @@ class AdPopupTest(unittest.TestCase):
         self.assertAlmostEqual(y, 0.209, places=2)
         self.assertTrue(guard.verify_click(obs, plan).allowed)
 
+    def test_crusade_alone_closes_the_ad(self) -> None:
+        from cherrytale_auto.domain.models import RunConfig
+        from cherrytale_auto.domain.state_machine import CrusadeStateMachine
+        from test_live_rewards import RULES
+
+        plan = CrusadeStateMachine(RULES, RunConfig(dry_run=True)).decide(_obs(*AD_POPUP))
+        self.assertEqual(plan.target_label, "关闭")
+        x, y = _norm(plan)
+        self.assertAlmostEqual(x, 0.857, places=2)
+
     def test_banquet_step_closes_ad_instead_of_waiting(self) -> None:
         from cherrytale_auto.domain.daily_models import BanquetIdleConfig, DailyRoutineConfig
         from cherrytale_auto.domain.daily_models import ExecutionReport
@@ -362,6 +372,43 @@ class GameNoticeTest(unittest.TestCase):
         from cherrytale_auto.domain.navigation import close_game_notice
 
         self.assertIsNone(close_game_notice(_obs(_box("游戏公告", 0.50, 0.097))))
+
+
+# The login title screen behind the announcement (live 2026-12-13 12:41).
+TITLE_SCREEN = (
+    _box("服务器 角色名 Lv.30", 0.50, 0.82), _box("切换语系", 0.08, 0.94), _box("清除暂存", 0.22, 0.94),
+    _box("进入游戏", 0.50, 0.93),
+)
+
+
+class TitleScreenTest(unittest.TestCase):
+    def test_title_screen_clicks_enter_and_the_guard_allows_it(self) -> None:
+        from cherrytale_auto.domain.navigation import try_dismiss_reward_or_popup
+        from cherrytale_auto.domain.safety import DiamondSafetyGuard
+        from test_live_rewards import RULES
+
+        guard = DiamondSafetyGuard(RULES.safety)
+        obs = _obs(*TITLE_SCREEN)
+        plan = try_dismiss_reward_or_popup(obs, guard)
+        self.assertEqual(plan.target_label, "进入游戏")
+        x, y = _norm(plan)
+        self.assertAlmostEqual(x, 0.50, places=2)
+        self.assertAlmostEqual(y, 0.93, places=2)
+        self.assertTrue(guard.verify_click(obs, plan).allowed)
+
+    def test_crusade_alone_enters_the_game(self) -> None:
+        from cherrytale_auto.domain.models import RunConfig
+        from cherrytale_auto.domain.state_machine import CrusadeStateMachine
+        from test_live_rewards import RULES
+
+        plan = CrusadeStateMachine(RULES, RunConfig(dry_run=True)).decide(_obs(*TITLE_SCREEN))
+        self.assertEqual(plan.target_label, "进入游戏")
+
+    def test_enter_game_elsewhere_is_not_the_title_screen(self) -> None:
+        from cherrytale_auto.domain.navigation import enter_from_title
+
+        # e.g. an event page with its own 「进入游戏」: no 切换语系 / 清除暂存 beside it
+        self.assertIsNone(enter_from_title(_obs(_box("进入游戏", 0.50, 0.93), _box("活动说明", 0.5, 0.2))))
 
 
 # Sign-in board opened as a popup, not yet signed (live 2026-12-12 10:02, no top-bar title).
