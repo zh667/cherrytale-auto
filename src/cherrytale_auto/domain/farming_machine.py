@@ -51,6 +51,7 @@ _BATTLE_TIMER_RE = re.compile(r"^\d{1,2}\s*:\s*\d{2}$")
 # result counter: a first-clear reward popup (「Congratulations / 请点击任一处」) or a half-drawn frame
 # between two looks at the same result page is not "left the result" (live 2026-12-13: the light
 # tower's result, seen again after its reward popup, was counted as the dark tower's clear).
+_DETAIL_TITLE_RE = re.compile(r"(关卡|挑战)\d+$")
 _NEXT_FIGHT_CUES = ("战斗准备", "星等条件", "战斗开始", "一键组队")
 
 
@@ -769,6 +770,11 @@ class FarmingStateMachine:
 
         # Step A: Are we already inside the Stage Detail / Sweep panel for `job.area_name`?
         has_sweep_or_prep = any(k in joined for k in ("扫荡", "扫荡五次", "战斗准备"))
+        if has_sweep_or_prep and job.system_key == "material" and self._foreign_detail(job, obs):
+            # Another area's detail page (live 2026-12-13: a tower run began on 火之遗迹 关卡2 and read
+            # its stars as tower stage 1; on 0 stars push mode would have fought the relic).
+            self._nav_back_ticks += 1
+            return navigate_back_to_lobby(obs, self.guard, purpose_zh=f"前往{job.area_name}", step_count=self._nav_back_ticks)
         if has_sweep_or_prep:
             job.in_area = True
             return self._trigger_sweep_or_battle(job, obs, joined, state_enum)
@@ -985,6 +991,16 @@ class FarmingStateMachine:
             target_px=obs.viewport.to_px(_TOWER_SWORD_X, _TOWER_ROW_Y[stage - 1]),
             target_label=f"关卡{stage}", wait_sec=1.3,
         )
+
+    @staticmethod
+    def _foreign_detail(job: _FarmJob, obs: FrameObservation) -> bool:
+        """The detail page's title (「光之元素试炼塔关卡1」, 「经验书挑战经验书挑战3」, upper right) names another area."""
+        want = normalize_text(job.area_name)
+        for b in obs.ocr_boxes:
+            t = normalize_text(b.text)
+            if 0.45 <= b.norm_x <= 1.0 and 0.12 <= b.norm_y <= 0.26 and _DETAIL_TITLE_RE.search(t):
+                return want not in t
+        return False
 
     def _tower_detail(self, job: _FarmJob, obs: FrameObservation, state_enum: ScreenState) -> ActionPlan | None:
         """On a tower stage's detail page. 推图: cleared before (any star) → back, next stage; else fight.

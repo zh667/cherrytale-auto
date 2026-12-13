@@ -689,6 +689,12 @@ def _tower_detail(tower: str, stage: int) -> tuple:
     )
 
 
+RELIC_DETAIL = (
+    _box("关卡", 0.056, 0.034), _box("火之遗迹(物理)关卡2", 0.719, 0.188), _box("星等条件", 0.502, 0.228),
+    _box("关卡掉落", 0.503, 0.553), _box("扫荡五次", 0.539, 0.808), _box("扫荡", 0.704, 0.809), _box("战斗准备", 0.879, 0.806),
+)
+
+
 def _stars(n: int) -> tuple:
     return tuple(StarConditionItem(text=f"c{i}", achieved=i < n, bbox=Rect(0, 0, 4, 4)) for i in range(3))
 
@@ -719,6 +725,31 @@ class ElementTowerTest(unittest.TestCase):
         if plan is not None and plan.target_px is not None:
             self.assertTrue(m.guard.verify_click(obs, plan).allowed, plan)
         return plan
+
+    def test_starting_on_another_areas_detail_page_goes_back(self) -> None:
+        from cherrytale_auto.domain import DailySuiteStateMachine
+        from cherrytale_auto.domain.daily_models import MaterialFarmConfig
+
+        for towers, areas, frame in (
+            (["光之元素试炼塔"], [], RELIC_DETAIL),
+            ([], ["经验书挑战"], _tower_detail("光之元素试炼塔", 1)),
+        ):
+            cfg = RunConfig(daily=DailyRoutineConfig(enabled_tasks=["material"], material=MaterialFarmConfig(
+                selected_areas=areas, tower_areas=towers)))
+            m = DailySuiteStateMachine(RULES, cfg)
+            plan = self._click(m, frame, stars=_stars(0))
+            self.assertNotIn(plan.target_label, ("战斗准备", "扫荡", "扫荡五次"), plan.reason)
+            self.assertIn("前往", plan.reason)
+
+    def test_own_detail_page_is_still_used(self) -> None:
+        from cherrytale_auto.domain import DailySuiteStateMachine
+        from cherrytale_auto.domain.daily_models import MaterialFarmConfig
+
+        cfg = RunConfig(daily=DailyRoutineConfig(enabled_tasks=["material"], material=MaterialFarmConfig(
+            selected_areas=[], tower_areas=["光之元素试炼塔"])))
+        m = DailySuiteStateMachine(RULES, cfg)
+        plan = self._click(m, _tower_detail("光之元素试炼塔", 1), stars=_stars(0))
+        self.assertEqual(plan.target_label, "战斗准备", plan.reason)
 
     def test_menu_then_tower_then_first_stage(self) -> None:
         m = self._machine()
