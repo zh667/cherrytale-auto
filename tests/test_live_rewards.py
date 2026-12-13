@@ -680,6 +680,16 @@ def _tower_page(tower: str) -> tuple:
     )
 
 
+def _tower_page_scrolled(tower: str) -> tuple:
+    """Live 2026-12-13, list dragged to its bottom: 关卡1 cut off, stages 5-6 named by hints."""
+    return (
+        _box("素材关卡", 0.084, 0.034), _box("元素试炼", 0.055, 0.164), _box("关卡可进行：6/10次", 0.525, 0.209, w=160),
+        _box(tower, 0.340, 0.314), _box("关卡2", 0.549, 0.408), _box(f"【{tower}】", 0.344, 0.422),
+        _box("突破试炼", 0.343, 0.453), _box("关卡3", 0.549, 0.500), _box("关卡4", 0.549, 0.592),
+        _box("尽快施放技能吧！", 0.586, 0.686), _box("积极打出追击吧！", 0.585, 0.777), _box("兑换", 0.431, 0.787),
+    )
+
+
 def _tower_detail(tower: str, stage: int) -> tuple:
     return (
         _box("关卡", 0.056, 0.034), _box(f"{tower}关卡{stage}", 0.719, 0.188), _box("星等条件", 0.502, 0.228),
@@ -781,6 +791,40 @@ class ElementTowerTest(unittest.TestCase):
         self.assertEqual(plan.target_label, "关卡3")
         plan = self._click(m, _tower_detail("光之元素试炼塔", 3), stars=_stars(0))
         self.assertEqual(plan.target_label, "战斗准备")  # 推图 fights even where it could not sweep
+
+    def test_push_reaches_stage_6_below_the_fold(self) -> None:
+        m = self._machine()
+        self._click(m, MATERIAL_MENU_OPEN)
+        self._click(m, _tower_page("光之元素试炼塔"))
+        for stage in range(1, 6):
+            self.assertEqual(self._click(m, _tower_detail("光之元素试炼塔", stage), stars=_stars(3)).target_label, "返回")
+            plan = self._click(m, _tower_page("光之元素试炼塔"))
+            if stage < 5:
+                self.assertEqual(plan.target_label, f"关卡{stage + 1}")
+        self.assertEqual(plan.kind, ActionKind.DRAG, plan.reason)  # stage 6: drag the list up first
+        self.assertGreater(plan.target_px[1], plan.drag_to_px[1])
+        plan = self._click(m, _tower_page_scrolled("光之元素试炼塔"))
+        self.assertEqual(plan.target_label, "关卡6")
+        self.assertAlmostEqual(plan.target_px[1] / 640, 0.777, delta=0.01)  # live row centre
+        self.assertEqual(self._click(m, _tower_detail("光之元素试炼塔", 6), stars=_stars(0)).target_label, "战斗准备")
+
+    def test_sweep_starts_at_stage_6_and_steps_down_on_the_scrolled_list(self) -> None:
+        m = self._machine(tower_strategy="sweep_three_star")
+        self._click(m, MATERIAL_MENU_OPEN)
+        self.assertEqual(self._click(m, _tower_page("光之元素试炼塔")).kind, ActionKind.DRAG)
+        self.assertEqual(self._click(m, _tower_page_scrolled("光之元素试炼塔")).target_label, "关卡6")
+        self._click(m, _tower_detail("光之元素试炼塔", 6), stars=_stars(0))  # not 3★: one lower
+        plan = self._click(m, _tower_page_scrolled("光之元素试炼塔"))
+        self.assertEqual(plan.target_label, "关卡5")
+        self.assertAlmostEqual(plan.target_px[1] / 640, 0.686, delta=0.01)
+
+    def test_stage_1_on_a_scrolled_list_drags_back_down(self) -> None:
+        m = self._machine()
+        self._click(m, MATERIAL_MENU_OPEN)
+        plan = self._click(m, _tower_page_scrolled("光之元素试炼塔"))
+        self.assertEqual(plan.kind, ActionKind.DRAG, plan.reason)
+        self.assertLess(plan.target_px[1], plan.drag_to_px[1])
+        self.assertEqual(self._click(m, _tower_page("光之元素试炼塔")).target_label, "关卡1")
 
     def test_a_win_moves_push_on_and_counts_one_attempt(self) -> None:
         m = self._machine(tower_count=2)
@@ -921,6 +965,27 @@ class ElementTowerTest(unittest.TestCase):
         for _ in range(3):  # 关卡1 row clicked, nothing opens
             self._click(m, _tower_page("暗之元素试炼塔"))
         self.assertIn("关卡1点了 3 次都没打开", m.stats.report.to_detailed_markdown())
+
+    def test_locked_stage_detail_ends_push_and_steps_sweep_down(self) -> None:
+        locked = (
+            _box("关卡", 0.056, 0.034), _box("光之元素试炼塔积极打出追击吧！", 0.718, 0.188), _box("星等条件", 0.502, 0.227),
+            _box("队伍中有光系英雄", 0.548, 0.278), _box("关卡掉落", 0.503, 0.493), _box("关卡未解锁", 0.567, 0.810),
+            _box("请先通过前一关卡", 0.637, 0.810),
+        )
+        m = self._machine(towers=("光之元素试炼塔", "暗之元素试炼塔"))
+        self._click(m, MATERIAL_MENU_OPEN)
+        self._click(m, _tower_page("光之元素试炼塔"))  # stage 1 row
+        plan = self._click(m, locked, stars=_stars(0))
+        self.assertEqual(plan.target_label, "返回")
+        self.assertIn("第 1 关还没解锁", m.stats.report.to_detailed_markdown())
+        self.assertEqual(m._active_handler._jobs[m._active_handler._idx].area_name, "暗之元素试炼塔")
+
+        m = self._machine(tower_strategy="sweep_three_star")
+        self._click(m, MATERIAL_MENU_OPEN)
+        self._click(m, _tower_page("光之元素试炼塔"))  # drag
+        self._click(m, _tower_page_scrolled("光之元素试炼塔"))  # stage 6
+        self.assertEqual(self._click(m, locked, stars=_stars(0)).target_label, "返回")
+        self.assertEqual(self._click(m, _tower_page_scrolled("光之元素试炼塔")).target_label, "关卡5")
 
     def test_towers_go_before_role_materials(self) -> None:
         m = self._machine(towers=("暗之元素试炼塔",), areas=("经验书挑战",))

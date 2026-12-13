@@ -29,9 +29,23 @@ _MATERIAL_MENU_BTN = (0.127, 0.163)
 _CATEGORY_LABEL_ROI = (0.0, 0.12, 0.115, 0.21)
 _CATEGORY_MENU_ROI = (0.115, 0.20, 0.26, 0.34)
 _TOWER_ICON_Y = {"火": 0.297, "水": 0.375, "风": 0.453, "土": 0.531, "光": 0.609, "暗": 0.688}
-_TOWER_ROW_Y = (0.364, 0.456, 0.550, 0.644, 0.734)  # stages 1-5; stage 6 sits below the fold
+# Stage rows with the list at its top (live 2026-12-13). Stage 6 sits below the fold: scrolled to the
+# bottom the list moves up 0.055 (rows 2-6 at 0.408/0.500/0.592/0.686/0.777). Rows 5-6 carry a hint
+# (「尽快施放技能吧！」) instead of 「关卡N」, so the scroll is read from the 「关卡N」 labels.
+_TOWER_ROW_Y = (0.364, 0.456, 0.550, 0.644, 0.734, 0.828)
 _TOWER_SWORD_X = 0.826
-_TOWER_STAGES_VISIBLE = len(_TOWER_ROW_Y)
+_TOWER_STAGES = len(_TOWER_ROW_Y)
+_TOWER_ROWS_TOP, _TOWER_ROWS_BOTTOM = 0.34, 0.80  # a row centre outside this is cut off
+_TOWER_LABEL_RE = re.compile(r"^关卡([1-6])$")
+
+
+def _tower_list_offset(obs: FrameObservation) -> float:
+    """How far the stage list is scrolled up (≤ 0), from a 「关卡N」 label; 0 when none is read."""
+    for b in obs.ocr_boxes:
+        m = _TOWER_LABEL_RE.match(normalize_text(b.text))
+        if m and 0.50 <= b.norm_x <= 0.62 and 0.25 <= b.norm_y <= 0.85:
+            return round(b.norm_y - 0.005 - _TOWER_ROW_Y[int(m.group(1)) - 1], 3)
+    return 0.0
 
 
 def is_tower_job(job: "_FarmJob") -> bool:
@@ -176,6 +190,7 @@ class _FarmJob:
     card_retry: int = 0
     # 元素试炼: stage cursor (1-based), clicks on its row that opened nothing, menu/icon clicks.
     tower_stage: int = 1
+    tower_drags: int = 0
     tower_opens: int = 0
     menu_clicks: int = 0
     detail_waits: int = 0
@@ -768,6 +783,29 @@ class FarmingStateMachine:
         if pop is not None:
             return pop
 
+        # A locked tower stage still opens its detail page, with 「关卡未解锁 请先通过前一关卡」 and
+        # no buttons (live 2026-12-13, 光之元素试炼塔 stage 6).
+        if (
+            is_tower_job(job) and "星等条件" in joined and "未解锁" in joined
+            and find_box(obs, (job.area_name,), roi=(0.45, 0.12, 1.0, 0.26)) is not None
+        ):
+            back = ActionPlan(
+                kind=ActionKind.CLICK, state=state_enum, reason=f"【{job.area_name}】这一关还没解锁，返回关卡列表",
+                target_px=obs.viewport.to_px(0.045, 0.034), target_label="返回", wait_sec=1.3,
+            )
+            job.tower_opens = 0
+            if job.exec_mode != "first_clear":
+                job.difficulty_offset += 1  # sweep: try one stage lower
+                return back
+            self.report.record_task(
+                self.task_key, status="partial" if job.runs_done else "skipped",
+                skip_reason=f"「{job.area_name}」第 {job.tower_stage} 关还没解锁（要先通关前一关），这座塔先到这里",
+            )
+            self._next_job()
+            if self._finished:
+                return navigate_back_to_lobby(obs, self.guard, purpose_zh="素材关卡结束，返回大厅")
+            return back
+
         # Step A: Are we already inside the Stage Detail / Sweep panel for `job.area_name`?
         has_sweep_or_prep = any(k in joined for k in ("扫荡", "扫荡五次", "战斗准备"))
         if has_sweep_or_prep and job.system_key == "material" and self._foreign_detail(job, obs):
@@ -976,19 +1014,33 @@ class FarmingStateMachine:
         if job.exec_mode == "first_clear":
             stage = job.tower_stage
         else:
-            stage = _TOWER_STAGES_VISIBLE - job.difficulty_offset
+            stage = _TOWER_STAGES - job.difficulty_offset
         if stage < 1:
             return skip("还没有满三星的关卡，不能扫荡（可改用「推图」先打）")
-        if stage > _TOWER_STAGES_VISIBLE:
-            return skip(f"前 {_TOWER_STAGES_VISIBLE} 关已经推完，第 6 关在列表下方，暂不支持翻列表")
+        if stage > _TOWER_STAGES:
+            return skip(f"全部 {_TOWER_STAGES} 关都已经通关")
         if job.tower_opens >= 3:
             return skip(f"关卡{stage}点了 3 次都没打开（多半还没解锁，要先通关前一关）")
+        row_y = _TOWER_ROW_Y[stage - 1] + _tower_list_offset(obs)
+        if not _TOWER_ROWS_TOP <= row_y <= _TOWER_ROWS_BOTTOM:
+            if job.tower_drags >= 2:
+                return skip(f"关卡{stage}翻了 2 次列表还是看不到，已跳过")
+            job.tower_drags += 1
+            up = row_y > _TOWER_ROWS_BOTTOM
+            return ActionPlan(
+                kind=ActionKind.DRAG, state=state_enum,
+                reason=f"【{job.area_name}】第 {stage} 关不在可见范围，{'往上' if up else '往下'}拖关卡列表",
+                target_px=obs.viewport.to_px(0.62, 0.75 if up else 0.40),
+                drag_to_px=obs.viewport.to_px(0.62, 0.30 if up else 0.80),
+                target_label="关卡列表", wait_sec=1.5,
+            )
         job.tower_opens += 1
+        job.tower_drags = 0
         job.detail_waits = 0
         return ActionPlan(
             kind=ActionKind.CLICK, state=state_enum,
             reason=f"【{job.area_name}】打开第 {stage} 关（点右侧剑形按钮）",
-            target_px=obs.viewport.to_px(_TOWER_SWORD_X, _TOWER_ROW_Y[stage - 1]),
+            target_px=obs.viewport.to_px(_TOWER_SWORD_X, row_y),
             target_label=f"关卡{stage}", wait_sec=1.3,
         )
 
