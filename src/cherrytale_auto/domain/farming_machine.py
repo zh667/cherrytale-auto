@@ -1022,8 +1022,9 @@ class FarmingStateMachine:
 
         if title:
             job.transition_waits = 0
-        # 1. Activity page with the stage list: is the wanted relic selected?
-        if obs.activity_stage_rows:
+        # 1. Activity page with the stage list: is the wanted relic selected? 挑战关卡 has the same list
+        # (live 2026-12-13: a run that began there scanned the tactics cards for 火之遗迹 and gave up).
+        if obs.activity_stage_rows and title in ("", "降临"):
             centre = next(
                 (b for b in obs.ocr_boxes if 0.38 <= b.norm_x <= 0.66 and 0.16 <= b.norm_y <= 0.23 and "遗迹" in b.text),
                 None,

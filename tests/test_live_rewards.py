@@ -968,6 +968,14 @@ class RelicLiveTest(unittest.TestCase):
             self.assertEqual(m.decide(_obs(*transition)).kind, ActionKind.WAIT)
         self.assertEqual(m.decide(_advent_page("火之遗迹（物理）", LIVE_ROWS)).target_label, "关卡1")
 
+    def test_starting_on_the_challenge_page_goes_back_first(self) -> None:
+        m = self._machine()
+        page = _challenge_page("战术关卡【决战指挥】", "战术教学", ((True, 3), (True, 0), (False, 0)))
+        plan = m.decide(page)
+        self.assertNotEqual(plan.target_label, "区域卡片", plan.reason)
+        self.assertNotEqual(plan.kind, ActionKind.DRAG, plan.reason)
+        self.assertIn("前往火之遗迹", plan.reason)
+
     def test_fight_highest_picks_highest_unlocked_stage(self) -> None:
         m = self._machine(strategy="fight_highest")
         m.decide(_obs(*LIVE_LOBBY))
