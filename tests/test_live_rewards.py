@@ -662,6 +662,222 @@ class MaterialLiveTest(unittest.TestCase):
         self.assertIn("不在今天「角色素材」开放的列表里", m.stats.report.to_detailed_markdown())
 
 
+# Live 2026-12-13: 冒险 page with attempts left, 素材关卡 on 角色素材 / its ≡ menu open / 元素试炼.
+ADVENTURE_MATERIAL_LEFT = ADVENTURE_MATERIAL_SPENT[:-1] + (_box("关卡可进行：6/10次", 0.454, 0.953, w=160),)
+MATERIAL_ROLE_PAGE = (
+    _box("素材关卡", 0.084, 0.034), _box("角色素材", 0.055, 0.161), _box("关卡可进行：6/10次", 0.525, 0.209, w=160),
+    _box("镇守挑战", 0.340, 0.314), _box("镇守挑战1", 0.563, 0.369), _box("EXP", 0.042, 0.767),
+)
+MATERIAL_MENU_OPEN = MATERIAL_ROLE_PAGE + (_box("角色素材", 0.150, 0.248), _box("元素试炼", 0.150, 0.305))
+
+
+def _tower_page(tower: str) -> tuple:
+    return (
+        _box("素材关卡", 0.084, 0.034), _box("元素试炼", 0.055, 0.164), _box("关卡可进行：6/10次", 0.525, 0.209, w=160),
+        _box(tower, 0.340, 0.314), _box("关卡1", 0.549, 0.369), _box(f"【{tower}】", 0.344, 0.422),
+        _box("突破试炼", 0.343, 0.453), _box("关卡2", 0.549, 0.463), _box("关卡3", 0.549, 0.555),
+        _box("关卡4", 0.549, 0.647), _box("尽快施放技能吧！", 0.586, 0.739), _box("兑换", 0.431, 0.787),
+    )
+
+
+def _tower_detail(tower: str, stage: int) -> tuple:
+    return (
+        _box("关卡", 0.056, 0.034), _box(f"{tower}关卡{stage}", 0.719, 0.188), _box("星等条件", 0.502, 0.228),
+        _box("队伍中有光系英雄", 0.548, 0.278), _box("全员存活", 0.518, 0.331), _box("在60秒内通关", 0.535, 0.386),
+        _box("关卡掉落", 0.503, 0.553), _box("通关奖励", 0.783, 0.553), _box("扫荡五次", 0.539, 0.808),
+        _box("扫荡", 0.704, 0.809), _box("战斗准备", 0.879, 0.806),
+    )
+
+
+def _stars(n: int) -> tuple:
+    return tuple(StarConditionItem(text=f"c{i}", achieved=i < n, bbox=Rect(0, 0, 4, 4)) for i in range(3))
+
+
+class ElementTowerTest(unittest.TestCase):
+    def _machine(self, towers=("光之元素试炼塔",), areas=(), **kw):
+        from cherrytale_auto.domain import DailySuiteStateMachine
+        from cherrytale_auto.domain.daily_models import MaterialFarmConfig
+
+        cfg = RunConfig(daily=DailyRoutineConfig(enabled_tasks=["material"], material=MaterialFarmConfig(
+            selected_areas=list(areas), tower_areas=list(towers), **kw)))
+        m = DailySuiteStateMachine(RULES, cfg)
+        m.decide(_obs(*LIVE_LOBBY))  # 冒险
+        self.assertEqual(m.decide(_obs(*ADVENTURE_MATERIAL_LEFT)).target_label, "素材关卡")
+        return m
+
+    def _click(self, m, frame, stars=()):
+        obs = _obs(*frame, stars=stars)
+        plan = m.decide(obs)
+        if plan is not None and plan.target_px is not None:
+            self.assertTrue(m.guard.verify_click(obs, plan).allowed, plan)
+        return plan
+
+    def test_menu_then_tower_then_first_stage(self) -> None:
+        m = self._machine()
+        plan = self._click(m, MATERIAL_ROLE_PAGE)
+        self.assertEqual(plan.target_label, "分类菜单")
+        self.assertAlmostEqual(plan.target_px[0] / 1136, 0.127, delta=0.01)
+        plan = self._click(m, MATERIAL_MENU_OPEN)
+        self.assertEqual(plan.target_label, "元素试炼")
+        self.assertAlmostEqual(plan.target_px[1] / 640, 0.305, delta=0.01)
+        plan = self._click(m, _tower_page("火之元素试炼塔"))  # the game remembers another tower
+        self.assertEqual(plan.target_label, "光之元素试炼塔图标")
+        self.assertAlmostEqual(plan.target_px[1] / 640, 0.609, delta=0.01)
+        plan = self._click(m, _tower_page("光之元素试炼塔"))
+        self.assertEqual(plan.target_label, "关卡1")
+        self.assertAlmostEqual(plan.target_px[0] / 1136, 0.826, delta=0.01)
+        self.assertAlmostEqual(plan.target_px[1] / 640, 0.364, delta=0.01)
+
+    def test_push_skips_cleared_stages_and_fights_the_first_new_one(self) -> None:
+        m = self._machine()
+        self._click(m, MATERIAL_MENU_OPEN)  # ≡ menu is open: pick 元素试炼 straight away
+        self._click(m, _tower_page("光之元素试炼塔"))
+        plan = self._click(m, _tower_detail("光之元素试炼塔", 1), stars=_stars(3))
+        self.assertEqual(plan.target_label, "返回")
+        plan = self._click(m, _tower_page("光之元素试炼塔"))
+        self.assertEqual(plan.target_label, "关卡2")
+        plan = self._click(m, _tower_detail("光之元素试炼塔", 2), stars=_stars(1))  # cleared, 1★
+        self.assertEqual(plan.target_label, "返回")
+        plan = self._click(m, _tower_page("光之元素试炼塔"))
+        self.assertEqual(plan.target_label, "关卡3")
+        plan = self._click(m, _tower_detail("光之元素试炼塔", 3), stars=_stars(0))
+        self.assertEqual(plan.target_label, "战斗准备")  # 推图 fights even where it could not sweep
+
+    def test_a_win_moves_push_on_and_counts_one_attempt(self) -> None:
+        m = self._machine(tower_count=2)
+        self._click(m, MATERIAL_MENU_OPEN)
+        self._click(m, _tower_page("光之元素试炼塔"))
+        self._click(m, _tower_detail("光之元素试炼塔", 1), stars=_stars(0))
+        victory = (_box("关卡1", 0.07, 0.19), _box("获得经验", 0.09, 0.32), _box("获得道具", 0.56, 0.45),
+                   _box("离开", 0.74, 0.94))
+        self._click(m, victory, stars=_stars(1))
+        self.assertIn("通关 1 次", m.stats.report.to_detailed_markdown())
+        self.assertNotEqual(m.stats.stop_reason, StopReason.THREE_STAR_INCOMPLETE)  # 推图: 1★ is fine
+        plan = self._click(m, victory, stars=_stars(1))
+        self.assertNotEqual(plan.target_label, "下一关")
+        plan = self._click(m, _tower_page("光之元素试炼塔"))
+        self.assertEqual(plan.target_label, "关卡2")
+
+    def test_result_page_seen_again_after_the_reward_popup_is_not_a_second_clear(self) -> None:
+        # Live 2026-12-13: light tower 关卡1 won → 「返回选关」 → first-clear popup → the same result page.
+        m = self._machine(towers=("光之元素试炼塔", "暗之元素试炼塔"), tower_count=1)
+        self._click(m, MATERIAL_MENU_OPEN)
+        self._click(m, _tower_page("光之元素试炼塔"))
+        self._click(m, _tower_detail("光之元素试炼塔", 1), stars=_stars(0))
+        victory = (_box("关卡1", 0.07, 0.19), _box("60", 0.30, 0.19), _box("300", 0.40, 0.19),
+                   _box("0:05", 0.16, 0.25), _box("队伍中有光系英雄", 0.20, 0.40), _box("获得经验", 0.09, 0.32),
+                   _box("冒险团等级32", 0.20, 0.32), _box("返回选关", 0.64, 0.94))
+        popup = (_box("Congratulations", 0.50, 0.25), _box("X100", 0.45, 0.55), _box("X3000", 0.56, 0.55),
+                 _box("请点击任一处", 0.50, 0.85))
+        self._click(m, victory, stars=_stars(1))
+        self._click(m, (_box("金", 0.5, 0.5),))  # half-drawn frame
+        self._click(m, popup)
+        self._click(m, victory, stars=_stars(1))
+        md = m.stats.report.to_detailed_markdown()
+        self.assertNotIn("「暗之元素试炼塔」通关", md)
+        self.assertEqual(md.count("通关 1 次"), 1)
+        plan = self._click(m, _tower_page("光之元素试炼塔"))
+        self.assertEqual(plan.target_label, "暗之元素试炼塔图标")
+        # The dark tower's own fight still counts.
+        self._click(m, _tower_page("暗之元素试炼塔"))
+        self._click(m, _tower_detail("暗之元素试炼塔", 1), stars=_stars(0))
+        self._click(m, victory, stars=_stars(1))
+        self.assertIn("「暗之元素试炼塔」通关 1 次", m.stats.report.to_detailed_markdown())
+
+    def test_role_material_on_the_tower_view_switches_back_first(self) -> None:
+        # The game reopens the last category: after the towers, 素材关卡 shows 元素试炼.
+        m = self._machine(towers=(), areas=("礼物挑战",))
+        plan = self._click(m, _tower_page("暗之元素试炼塔"))
+        self.assertEqual(plan.target_label, "分类菜单")  # not the 礼物 icon (that y is the dark tower)
+        plan = self._click(m, _tower_page("暗之元素试炼塔") + (_box("角色素材", 0.151, 0.252), _box("元素试炼", 0.151, 0.309)))
+        self.assertEqual(plan.target_label, "角色素材")
+        self.assertAlmostEqual(plan.target_px[1] / 640, 0.252, delta=0.01)
+        plan = self._click(m, MATERIAL_ROLE_PAGE)
+        self.assertEqual(plan.target_label, "礼物挑战分类图标")
+
+    def test_no_attempts_left_ends_every_material_job_and_says_so(self) -> None:
+        m = self._machine(towers=("光之元素试炼塔",), areas=("经验书挑战",))
+        spent = tuple(b for b in MATERIAL_ROLE_PAGE if "可进行" not in b.text) + (
+            _box("关卡可进行：0/10次", 0.525, 0.209, w=160),)
+        self._click(m, spent)
+        md = m.stats.report.to_detailed_markdown()
+        self.assertIn("「光之元素试炼塔」今日素材关卡挑战次数已经用尽", md)
+        self.assertIn("「经验书挑战」今日素材关卡挑战次数已经用尽", md)
+        self.assertIn("开始时可进行 6/10 次，本次用了 0 次，最后看到还剩 0/10 次", md)
+
+    def test_the_report_says_how_many_attempts_were_used_and_are_left(self) -> None:
+        m = self._machine(tower_count=1)
+        self._click(m, MATERIAL_MENU_OPEN)  # 6/10 on the page
+        self._click(m, _tower_page("光之元素试炼塔"))
+        self._click(m, _tower_detail("光之元素试炼塔", 1), stars=_stars(0))
+        victory = (_box("关卡1", 0.07, 0.19), _box("获得经验", 0.09, 0.32), _box("返回选关", 0.64, 0.94))
+        self._click(m, victory, stars=_stars(3))
+        page = tuple(b for b in _tower_page("光之元素试炼塔") if "可进行" not in b.text) + (
+            _box("关卡可进行：5/10次", 0.525, 0.209, w=160),)
+        self._click(m, page)
+        self.assertIn("开始时可进行 6/10 次，本次用了 1 次，最后看到还剩 5/10 次", m.stats.report.to_detailed_markdown())
+
+    def test_next_tower_is_picked_on_the_same_page_without_a_lobby_trip(self) -> None:
+        m = self._machine(towers=("光之元素试炼塔", "暗之元素试炼塔"), tower_count=1)
+        self._click(m, MATERIAL_MENU_OPEN)
+        self._click(m, _tower_page("光之元素试炼塔"))
+        self._click(m, _tower_detail("光之元素试炼塔", 1), stars=_stars(0))
+        self._click(m, (_box("关卡1", 0.07, 0.19), _box("获得经验", 0.09, 0.32), _box("返回选关", 0.64, 0.94)))
+        plan = self._click(m, _tower_page("光之元素试炼塔"))
+        self.assertEqual(plan.target_label, "暗之元素试炼塔图标")
+
+    def test_a_result_page_left_over_from_before_the_run_is_not_counted(self) -> None:
+        m = self._machine(towers=("光之元素试炼塔", "暗之元素试炼塔"), tower_count=1)
+        old = (_box("关卡1", 0.07, 0.19), _box("暗之元素试炼塔关卡1", 0.20, 0.10), _box("获得经验", 0.09, 0.32),
+               _box("返回选关", 0.64, 0.94))
+        plan = self._click(m, old, stars=_stars(2))
+        self.assertEqual(plan.target_label, "返回选关")  # leaves it
+        self.assertNotIn("通关 1 次", m.stats.report.to_detailed_markdown())
+        plan = self._click(m, _tower_page("暗之元素试炼塔") + (_box("元素试炼", 0.151, 0.309),))
+        self.assertNotEqual(plan.target_label, "暗之元素试炼塔图标")  # still on the light tower job
+
+    def test_detail_page_after_the_last_attempt_ends_the_material_task(self) -> None:
+        # Live 2026-12-13: after the last sweep the detail page shows 「挑战次数已经用尽」 instead of buttons.
+        m = self._machine(towers=(), areas=("经验书挑战",), count_per_area=0)
+        spent_detail = (
+            _box("关卡", 0.056, 0.034), _box("196", 0.750, 0.031), _box("经验书挑战经验书挑战3", 0.719, 0.188),
+            _box("星等条件", 0.502, 0.227), _box("可获得的奖励", 0.829, 0.228), _box("关卡通关", 0.517, 0.278),
+            _box("EXP", 0.796, 0.273), _box("冒险团经验值：60", 0.908, 0.273), _box("全员存活", 0.517, 0.333),
+            _box("金币：300", 0.932, 0.333), _box("在60秒内通关", 0.535, 0.386), _box("①可以获得经验书。", 0.521, 0.447),
+            _box("关卡掉落", 0.503, 0.553), _box("首领", 0.116, 0.766), _box("敌人强度", 0.136, 0.806),
+            _box("挑战次数已经用尽", 0.561, 0.808), _box("不洁恶仆", 0.218, 0.841),
+        )
+        for _ in range(3):
+            plan = m.decide(_obs(*spent_detail, stars=_stars(3)))
+            self.assertFalse(plan is not None and "结算" in (plan.reason or ""), plan)
+        md = m.stats.report.to_detailed_markdown()
+        self.assertIn("「经验书挑战」今日素材关卡挑战次数已经用尽", md)
+        self.assertNotIn("通关 1 次", md)
+
+    def test_locked_stage_ends_the_tower(self) -> None:
+        m = self._machine(towers=("暗之元素试炼塔",))
+        self._click(m, MATERIAL_MENU_OPEN)
+        self._click(m, _tower_page("暗之元素试炼塔"))
+        for _ in range(3):  # 关卡1 row clicked, nothing opens
+            self._click(m, _tower_page("暗之元素试炼塔"))
+        self.assertIn("关卡1点了 3 次都没打开", m.stats.report.to_detailed_markdown())
+
+    def test_towers_go_before_role_materials(self) -> None:
+        m = self._machine(towers=("暗之元素试炼塔",), areas=("经验书挑战",))
+        self.assertEqual(self._click(m, MATERIAL_ROLE_PAGE).target_label, "分类菜单")
+
+    def test_sweep_never_asks_for_more_than_the_attempts_left(self) -> None:
+        m = self._machine(towers=(), areas=("经验书挑战",), count_per_area=5)
+        page = MATERIAL_ROLE_PAGE[:2] + (_box("关卡可进行：3/10次", 0.525, 0.209, w=160), _box("经验书挑战", 0.340, 0.314))
+        m.decide(_obs(*page))
+        detail = (
+            _box("关卡", 0.056, 0.034), _box("经验书挑战4", 0.719, 0.188), _box("星等条件", 0.503, 0.227),
+            _box("扫荡五次", 0.539, 0.808), _box("扫荡", 0.704, 0.809), _box("战斗准备", 0.879, 0.806),
+        )
+        plan = self._click(m, detail, stars=_stars(3))
+        self.assertEqual(plan.target_label, "扫荡")  # 3 left: not 「扫荡五次」
+
+
 # Live 2026-12-11 降临 pages: lobby entry, entrance (降临 / 记忆档案馆), activity list with stage medals.
 ADVENT_ENTRANCE = (_box("降临", 0.061, 0.033), _box("EVENT", 0.215, 0.342), _box("降临", 0.314, 0.797), _box("记忆档案馆", 0.688, 0.797))
 

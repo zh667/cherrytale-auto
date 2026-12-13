@@ -6,6 +6,7 @@ from typing import Any
 from PySide6.QtCore import QObject, Signal
 
 from cherrytale_auto.domain.daily_models import (
+    ELEMENT_TOWER_TYPES,
     ROLE_MATERIAL_TYPES,
     ArenaDailyConfig,
     AwardsClaimConfig,
@@ -14,6 +15,9 @@ from cherrytale_auto.domain.daily_models import (
     NotificationConfig,
     RelicFarmConfig,
 )
+
+# 素材关卡 → 元素试炼 play styles (MaterialFarmConfig.tower_strategy push / sweep_three_star)
+TOWER_STRAT_OPTS = ["推图：从还没通关的最低一关往上打", "扫荡已三星的最高关"]
 
 RELIC_ELEMENTS: tuple[str, ...] = ("火", "水", "风", "土", "光", "暗")
 
@@ -93,6 +97,9 @@ class DailyTaskSettingsState(QObject):
         self.var_mat_count = ValueBox(5, emit)
         self.var_mat_strategy = ValueBox("一键扫荡已三星关卡（极速零损耗）", emit)
         self.var_mat_team = ValueBox("一键组队（战力优先 + 按条件配队）", emit)
+        self.tower_vars: dict[str, ValueBox] = {t: ValueBox(False, emit) for t in ELEMENT_TOWER_TYPES}
+        self.var_tower_strategy = ValueBox(TOWER_STRAT_OPTS[0], emit)
+        self.var_tower_count = ValueBox(2, emit)
 
         # 3. Advent Relics
         self.relic_elem_vars: dict[str, ValueBox] = {
@@ -139,7 +146,8 @@ class DailyTaskSettingsState(QObject):
             inv = "含好友邀请(7~31钻)" if self.var_banquet_diamond_invite.get() else "免费独享 0 钻"
             return (f"宴席体力({inv}) · 锻炼草人 · 航迹船舱物资 · 荣耀宝珠", inv)
         if key == "material":
-            chosen = [m.replace("挑战", "") for m, v in self.material_vars.items() if v.get()]
+            towers = [t[:1] + "塔" for t, v in self.tower_vars.items() if v.get()]
+            chosen = towers + [m.replace("挑战", "") for m, v in self.material_vars.items() if v.get()]
             names = "、".join(chosen[:3]) + (f" 等{len(chosen)}类" if len(chosen) > 3 else "")
             strat = "最高难度手打" if "最高难度" in str(self.var_mat_strategy.get()) else "三星扫荡"
             cnt = int(self.var_mat_count.get() or 0)
@@ -206,6 +214,9 @@ class DailyTaskSettingsState(QObject):
             count_per_area=max(int(self.var_mat_count.get() or 0), 0),
             strategy="fight_highest" if "最高难度" in str(self.var_mat_strategy.get()) else "sweep_three_star",
             team_build_mode="player_custom" if "自选" in str(self.var_mat_team.get()) else "auto_power",
+            tower_areas=[t for t, v in self.tower_vars.items() if v.get()],
+            tower_strategy="sweep_three_star" if "扫荡" in str(self.var_tower_strategy.get()) else "push",
+            tower_count=min(max(int(self.var_tower_count.get() or 0), 0), 10),
         )
 
     def build_relic_config(self) -> RelicFarmConfig:

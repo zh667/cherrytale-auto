@@ -22,6 +22,22 @@ _MATERIAL_AREA_ICONS: tuple[tuple[str, float], ...] = (
     ("镇守", 0.297), ("冲锋", 0.375), ("精准", 0.455), ("应援", 0.531),
     ("轰炸", 0.609), ("礼物", 0.688), ("经验书", 0.767),
 )
+# 素材关卡 → 元素试炼 (live 2026-12-13, 1136x640 canvas). The ≡ button right of the category name
+# (top-left) opens a menu: 角色素材 / 元素试炼. Tower icons share the role icons' y; a tower's
+# stage rows (关卡1-4, then named stages) open by their sword button at x 0.826.
+_MATERIAL_MENU_BTN = (0.127, 0.163)
+_CATEGORY_LABEL_ROI = (0.0, 0.12, 0.115, 0.21)
+_CATEGORY_MENU_ROI = (0.115, 0.20, 0.26, 0.34)
+_TOWER_ICON_Y = {"火": 0.297, "水": 0.375, "风": 0.453, "土": 0.531, "光": 0.609, "暗": 0.688}
+_TOWER_ROW_Y = (0.364, 0.456, 0.550, 0.644, 0.734)  # stages 1-5; stage 6 sits below the fold
+_TOWER_SWORD_X = 0.826
+_TOWER_STAGES_VISIBLE = len(_TOWER_ROW_Y)
+
+
+def is_tower_job(job: "_FarmJob") -> bool:
+    return job.sub_label_hint == "元素试炼"
+
+
 from .state_machine import CrusadeStateMachine
 
 _STAGE_NUM_RE = re.compile(r"(?:关卡|挑战|试炼|第)\s*(\d{1,3})")
@@ -29,6 +45,11 @@ _STAGE_NUM_RE = re.compile(r"(?:关卡|挑战|试炼|第)\s*(\d{1,3})")
 _VICTORY_CUES = ("获得经验", "获得道具", "章节完成", "秒后返回")
 _DEFEAT_CUES = ("失败了", "战斗失败", "挑战失败")
 _BATTLE_TIMER_RE = re.compile(r"^\d{1,2}\s*:\s*\d{2}$")
+# Screens every next fight passes through (detail page, team page, battle HUD). Only these re-arm the
+# result counter: a first-clear reward popup (「Congratulations / 请点击任一处」) or a half-drawn frame
+# between two looks at the same result page is not "left the result" (live 2026-12-13: the light
+# tower's result, seen again after its reward popup, was counted as the dark tower's clear).
+_NEXT_FIGHT_CUES = ("战斗准备", "星等条件", "战斗开始", "一键组队")
 
 
 def _count_victory_earned_stars(obs: FrameObservation) -> int | None:
@@ -150,6 +171,11 @@ class _FarmJob:
     pending_card_y: float | None = None
     title_before: str = ""
     card_retry: int = 0
+    # 元素试炼: stage cursor (1-based), clicks on its row that opened nothing, menu/icon clicks.
+    tower_stage: int = 1
+    tower_opens: int = 0
+    menu_clicks: int = 0
+    detail_waits: int = 0
 
 
 def _build_jobs_for_task(
@@ -159,6 +185,27 @@ def _build_jobs_for_task(
     jobs: list[_FarmJob] = []
     if task_key == "material":
         mcfg = config.daily.material
+        # Towers first: the user's first clears matter more than a few more role materials, and
+        # both draw on the same 10 attempts a day.
+        for area_name in mcfg.tower_areas:
+            push = mcfg.tower_strategy == "push"
+            jobs.append(
+                _FarmJob(
+                    task_key="material",
+                    system_key="material",
+                    sub_label_hint="元素试炼",
+                    area_name=area_name,
+                    route=("冒险", "素材关卡"),
+                    exec_mode="first_clear" if push else "daily_farm",
+                    strategy="sweep_three_star",
+                    target_stage_no=0,
+                    target_runs=mcfg.tower_count,
+                    on_no_sweep_ticket="manual_fight",
+                    clear_strategy="push_only",
+                    incomplete_action="skip_next",
+                    team_build_mode=mcfg.team_build_mode,
+                )
+            )
         for area_name in mcfg.selected_areas:
             sub_hint = "元素试炼" if "试炼塔" in area_name else "角色素材"
             jobs.append(
@@ -255,6 +302,10 @@ class FarmingStateMachine:
     _sweep_waits: int = 0
     _result_counted: bool = False
     _finished: bool = False
+    # 素材关卡 attempts left today (「关卡可进行 N/10」, shared by 角色素材 and 元素试炼); None = not read
+    _material_left: int | None = None
+    _material_cap: int = 10
+    _material_left_at_start: tuple[int, int] | None = None
 
     def __post_init__(self) -> None:
         self._jobs = _build_jobs_for_task(self.config, self.task_key)
@@ -283,6 +334,19 @@ class FarmingStateMachine:
         self._in_active_battle = False
         if self._idx >= len(self._jobs):
             self._finished = True
+            self._report_material_attempts()
+
+    def _report_material_attempts(self) -> None:
+        if self._material_left_at_start is None:
+            return
+        start, cap = self._material_left_at_start
+        left = self._material_left if self._material_left is not None else start
+        used = sum(j.runs_done for j in self._jobs if j.system_key == "material")  # fights + sweeps this run
+        self.report.record_task(
+            self.task_key,
+            status="completed",
+            action=f"素材关卡今日次数：开始时可进行 {start}/{cap} 次，本次用了 {used} 次，最后看到还剩 {left}/{cap} 次",
+        )
 
     def decide(self, obs: FrameObservation) -> ActionPlan | None:
         if self._finished or self._idx >= len(self._jobs):
@@ -293,7 +357,13 @@ class FarmingStateMachine:
         state_enum = self._state_tag()
         joined = screen_joined_norm(obs)
 
-        if not any(normalize_text(c) in joined for c in _VICTORY_CUES + _DEFEAT_CUES):
+        if self._result_counted and (
+            any(normalize_text(c) in joined for c in _NEXT_FIGHT_CUES)
+            or any(  # the battle clock, top-left; the result page's own clear time 「0:05」 sits lower
+                _BATTLE_TIMER_RE.match(b.text.strip()) and b.norm_x <= 0.15 and b.norm_y <= 0.07
+                for b in obs.ocr_boxes
+            )
+        ):
             self._result_counted = False
 
         # 1. Check sweep completion popup ("扫荡完成" / "已成功扫荡")
@@ -303,6 +373,8 @@ class FarmingStateMachine:
             if not self._sweep_counted:
                 self._sweep_counted = True
                 job.runs_done += self._last_sweep_batch
+                if self._material_left is not None and job.system_key == "material":
+                    self._material_left = max(self._material_left - self._last_sweep_batch, 0)
                 job.ticks_without_progress = 0
                 self.combat_helper.stats.sweeps_completed += self._last_sweep_batch
                 self.report.record_task(
@@ -392,12 +464,25 @@ class FarmingStateMachine:
         if self._is_combat_or_prep_screen(obs, joined):
             return self._handle_combat_or_prep(job, obs, joined, state_enum)
 
+        # 「关卡可进行：6/10次」 on the 冒险 card and the 素材关卡 page: shared by 角色素材 and 元素试炼.
+        shared_seen = False
+        if job.system_key == "material":
+            shared = extract_remaining_attempts(obs, roi=(0.30, 0.15, 0.75, 0.98))
+            if shared is not None and any("可进行" in b.text for b in obs.ocr_boxes):
+                if self._material_left_at_start is None:
+                    self._material_left_at_start = shared
+                self._material_left, self._material_cap = shared
+                shared_seen = True
+
         # 4. Check if target run quota is already satisfied!
         if job.target_runs > 0 and job.runs_done >= job.target_runs:
             self._next_job()
             if self._finished:
                 return None
-            return navigate_back_to_lobby(obs, self.guard, purpose_zh=f"前往{self._jobs[self._idx].area_name}")
+            nxt = self._jobs[self._idx]
+            if nxt.system_key == "material" and find_box(obs, ("素材关卡",), roi=(0.0, 0.0, 0.22, 0.09), exact=True):
+                return self.decide(obs)  # next material job is on this same page: no trip to the lobby
+            return navigate_back_to_lobby(obs, self.guard, purpose_zh=f"前往{nxt.area_name}")
 
         # 5. Check if daily attempt limit for this area is exhausted ("剩余挑战次数：0/10" or "次数已满")
         # (Relics have no daily attempts; the `2/5` on 降临 cards is clear progress, not attempts.)
@@ -421,7 +506,8 @@ class FarmingStateMachine:
 
         # 5b. The whole 素材关卡 system is spent for today: the 冒险 card and the 素材关卡 page both say
         # `挑战次数已经用尽` (live 2026-12-11). Skip every remaining material job honestly.
-        if job.system_key == "material" and any(k in joined for k in ("次数已经用尽", "挑战次数已用尽")):
+        spent = any(k in joined for k in ("次数已经用尽", "挑战次数已用尽")) or (shared_seen and self._material_left == 0)
+        if job.system_key == "material" and spent:
             while not self._finished and self._jobs[self._idx].system_key == "material":
                 cur = self._jobs[self._idx]
                 self.report.record_task(
@@ -483,7 +569,10 @@ class FarmingStateMachine:
         )
         # A stage detail page (星等条件 + 扫荡) is not a fight, even when its text holds a cue:
         # 「可以获得经验书。」 contains 获得经验 (live 2026-12-12: 经验书挑战 was handed to combat).
-        if "星等条件" in joined and "扫荡" in joined:
+        # Once the day's attempts are gone the buttons give way to 「挑战次数已经用尽」 (live 2026-12-13:
+        # after the last sweep the bot clicked "next" on that page 14 times), so 星等条件 alone decides,
+        # unless the team page's own words show.
+        if "星等条件" in joined and not any(k in joined for k in ("一键组队", "战斗开始", "队伍总战斗力")):
             return False
         return any(normalize_text(c) in joined for c in combat_cues)
 
@@ -498,6 +587,11 @@ class FarmingStateMachine:
         is_defeat = any(k in joined for k in _DEFEAT_CUES)
 
         if is_victory and self._result_counted:
+            return self._leave_victory_screen(job, obs)
+        if is_victory and not self._in_active_battle:
+            # A result page this run never fought for (live 2026-12-13: the run started on the previous
+            # run's dark-tower result and booked it as a light-tower clear). Leave it, count nothing.
+            self._result_counted = True
             return self._leave_victory_screen(job, obs)
         if is_victory:
             self._result_counted = True
@@ -541,6 +635,12 @@ class FarmingStateMachine:
             # If achieved 3 stars during fight_highest farming, re-enable fast sweep for remaining runs!
             if stars == 3 and job.exec_mode == "daily_farm":
                 job.force_manual = False
+            if self._material_left is not None:
+                self._material_left = max(self._material_left - 1, 0)
+            if is_tower_job(job) and job.exec_mode == "first_clear":
+                # 推图: a win is enough to move on (the stars can be fetched later)
+                job.tower_stage += 1
+                job.tower_opens = 0
 
             return self._leave_victory_screen(job, obs)
 
@@ -572,8 +672,13 @@ class FarmingStateMachine:
         return self.combat_helper.decide(obs)
 
     def _leave_victory_screen(self, job: _FarmJob, obs: FrameObservation) -> ActionPlan:
-        # In first_clear mode, prefer clicking "下一关" if more runs remain; in daily_farm, return to stage panel
-        if job.exec_mode == "first_clear" and (job.target_runs == 0 or job.runs_done < job.target_runs):
+        # In first_clear mode, prefer clicking "下一关" if more runs remain; in daily_farm, return to stage panel.
+        # Towers go back to their list instead, where the next stage's stars are checked first.
+        if (
+            job.exec_mode == "first_clear"
+            and not is_tower_job(job)
+            and (job.target_runs == 0 or job.runs_done < job.target_runs)
+        ):
             nxt = find_box(obs, ("下一关", "章节完成"))
             if nxt is not None:
                 return ActionPlan(
@@ -637,11 +742,21 @@ class FarmingStateMachine:
             job.in_area = True
             return self._trigger_sweep_or_battle(job, obs, joined, state_enum)
 
+        if is_tower_job(job):
+            plan = self._navigate_tower(job, obs, state_enum)
+            if plan is not None:
+                return plan
+
         # Relics live on the 降临 activity page: pick the area by its centre title, the stage by its medal.
         if job.task_key == "relic":
             return self._navigate_relic(job, obs, joined, state_enum)
         if job.task_key == "universal_stages" and job.system_key in ("advent", "challenge", "memory"):
             return self._navigate_activity(job, obs, joined, state_enum)
+
+        if job.system_key == "material" and find_box(obs, ("素材关卡",), roi=(0.0, 0.0, 0.22, 0.09), exact=True):
+            plan = self._switch_material_category(job, obs, state_enum)
+            if plan is not None:
+                return plan
 
         # Step B: Is a difficulty list (`挑战1..4` / `关卡1..6` / `简单/一般/困难`) visible inside the area?
         area_norm = normalize_text(job.area_name.split("（")[0])
@@ -753,6 +868,116 @@ class FarmingStateMachine:
             reason=f"【{job.area_name}】正在等待副本界面响应...",
             wait_sec=1.1,
         )
+
+    def _skip_material_job(self, job: _FarmJob, obs: FrameObservation, why: str) -> ActionPlan | None:
+        self.report.record_task(
+            self.task_key, status="partial" if job.runs_done else "skipped", skip_reason=f"「{job.area_name}」{why}"
+        )
+        self._next_job()
+        if self._finished:
+            return navigate_back_to_lobby(obs, self.guard, purpose_zh="素材关卡结束，返回大厅")
+        return self.decide(obs)
+
+    def _switch_material_category(
+        self, job: _FarmJob, obs: FrameObservation, state_enum: ScreenState
+    ) -> ActionPlan | None:
+        """On the 素材关卡 page, open the job's category (角色素材 / 元素试炼) through the ≡ menu.
+
+        The game remembers the last category, so after the towers the page opens on 元素试炼, where
+        the role icons' y would hit tower icons (礼物 → 暗塔). None when the right one is open."""
+        want = job.sub_label_hint
+        label = find_box(obs, ("元素试炼", "角色素材"), roi=_CATEGORY_LABEL_ROI, exact=True)
+        if label is not None and normalize_text(label.text) == want:
+            return None
+        # Live 2026-12-13: two ≡ clicks went unanswered while the connection was about to drop.
+        if job.menu_clicks >= 6:
+            return self._skip_material_job(job, obs, f"切不到「{want}」分类（左上角 ≡ 菜单点了 6 次没反应），已跳过")
+        job.menu_clicks += 1
+        item = find_box(obs, (want,), roi=_CATEGORY_MENU_ROI, exact=True)
+        if item is not None:
+            return ActionPlan(
+                kind=ActionKind.CLICK, state=state_enum,
+                reason=f"【{job.area_name}】在左上角菜单里选「{want}」",
+                target_px=item.bbox.center, target_label=item.text, matched_box=item, wait_sec=2.0,
+            )
+        return ActionPlan(
+            kind=ActionKind.CLICK, state=state_enum,
+            reason=f"【{job.area_name}】点左上角分类名旁的 ≡，打开「角色素材 / 元素试炼」菜单",
+            target_px=obs.viewport.to_px(*_MATERIAL_MENU_BTN), target_label="分类菜单", wait_sec=2.0,
+        )
+
+    def _navigate_tower(self, job: _FarmJob, obs: FrameObservation, state_enum: ScreenState) -> ActionPlan | None:
+        """素材关卡 page → 元素试炼 menu → the tower's icon → a stage row. None when not on that page."""
+        if find_box(obs, ("素材关卡",), roi=(0.0, 0.0, 0.22, 0.09), exact=True) is None:
+            return None
+        job.in_area = True
+        job.route_idx = len(job.route)
+
+        def skip(why: str) -> ActionPlan | None:
+            return self._skip_material_job(job, obs, why)
+
+        # 1. The category: the label left of ≡ says which one is open; the menu lists both.
+        plan = self._switch_material_category(job, obs, state_enum)
+        if plan is not None:
+            return plan
+
+        # 2. The tower: its name shows on the banner once its icon is picked.
+        banner = find_box(obs, (job.area_name,), roi=(0.15, 0.22, 0.55, 0.40))
+        if banner is None:
+            icon_y = _TOWER_ICON_Y.get(job.area_name[:1])
+            if icon_y is None or job.icon_clicks >= 3:
+                return skip("左侧图标列里找不到这座塔（可能还没开放），已跳过")
+            job.icon_clicks += 1
+            return ActionPlan(
+                kind=ActionKind.CLICK, state=state_enum,
+                reason=f"【{job.area_name}】点左侧元素图标切到这座塔（图标没有文字）",
+                target_px=obs.viewport.to_px(0.042, icon_y), target_label=f"{job.area_name}图标", wait_sec=2.0,
+            )
+
+        # 3. A stage row. 推图: the cursor stage; 扫荡: the highest visible stage, one lower each
+        # time its detail page shows fewer than 3 stars.
+        if job.exec_mode == "first_clear":
+            stage = job.tower_stage
+        else:
+            stage = _TOWER_STAGES_VISIBLE - job.difficulty_offset
+        if stage < 1:
+            return skip("还没有满三星的关卡，不能扫荡（可改用「推图」先打）")
+        if stage > _TOWER_STAGES_VISIBLE:
+            return skip(f"前 {_TOWER_STAGES_VISIBLE} 关已经推完，第 6 关在列表下方，暂不支持翻列表")
+        if job.tower_opens >= 3:
+            return skip(f"关卡{stage}点了 3 次都没打开（多半还没解锁，要先通关前一关）")
+        job.tower_opens += 1
+        job.detail_waits = 0
+        return ActionPlan(
+            kind=ActionKind.CLICK, state=state_enum,
+            reason=f"【{job.area_name}】打开第 {stage} 关（点右侧剑形按钮）",
+            target_px=obs.viewport.to_px(_TOWER_SWORD_X, _TOWER_ROW_Y[stage - 1]),
+            target_label=f"关卡{stage}", wait_sec=1.3,
+        )
+
+    def _tower_detail(self, job: _FarmJob, obs: FrameObservation, state_enum: ScreenState) -> ActionPlan | None:
+        """On a tower stage's detail page. 推图: cleared before (any star) → back, next stage; else fight.
+
+        Cleared-but-not-3★ stages are left alone: refighting 关卡1 every day for a missing 光系英雄 star
+        would spend the shared attempts without getting anywhere."""
+        job.tower_opens = 0
+        stars = obs.star_conditions
+        if len(stars) != 3 and job.detail_waits < 3:
+            job.detail_waits += 1
+            return ActionPlan(
+                kind=ActionKind.WAIT, state=state_enum,
+                reason=f"【{job.area_name}】等关卡详情页的三条星级条件显示出来再决定",
+                wait_sec=0.8,
+            )
+        if job.exec_mode == "first_clear" and len(stars) == 3 and any(c.achieved for c in stars):
+            job.tower_stage += 1
+            got = sum(c.achieved for c in stars)
+            return ActionPlan(
+                kind=ActionKind.CLICK, state=state_enum,
+                reason=f"【{job.area_name}】第 {job.tower_stage - 1} 关已经通关（{got} 星），返回看下一关",
+                target_px=obs.viewport.to_px(0.045, 0.056), target_label="返回", wait_sec=1.3,
+            )
+        return None
 
     # Left-hand 降临 area cards (centre points, measured live 2026-12-11).
 
@@ -1098,6 +1323,10 @@ class FarmingStateMachine:
     def _trigger_sweep_or_battle(
         self, job: _FarmJob, obs: FrameObservation, joined: str, state_enum: ScreenState
     ) -> ActionPlan:
+        if is_tower_job(job):
+            plan = self._tower_detail(job, obs, state_enum)
+            if plan is not None:
+                return plan
         # First verify whether user selected `fight_highest` AND current stage is NOT yet 3-starred!
         unachieved_conds = [c for c in obs.star_conditions if not c.achieved]
         is_not_three_star = bool(obs.star_conditions and len(unachieved_conds) > 0) or ("未达三星" in joined)
@@ -1128,6 +1357,8 @@ class FarmingStateMachine:
 
         if not want_manual:
             rem_needed = (job.target_runs - job.runs_done) if job.target_runs > 0 else 5
+            if job.system_key == "material" and self._material_left is not None:
+                rem_needed = min(rem_needed, self._material_left)  # attempts shared across the page
             if rem_needed >= 5:
                 # Bottom button row only: the result popup's title also reads `扫荡5次`.
                 sw5 = find_box(obs, ("扫荡五次", "扫荡5次", "扫荡10次"), exact=True, roi=(0.35, 0.70, 0.95, 0.92))
@@ -1166,6 +1397,7 @@ class FarmingStateMachine:
                 if (job.strategy == "fight_highest" and is_not_three_star)
                 else "进入编队准备手打通关"
             )
+            self._in_active_battle = True  # this run starts the fight: its result page will count
             return ActionPlan(
                 kind=ActionKind.CLICK,
                 state=state_enum,

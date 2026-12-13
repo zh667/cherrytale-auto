@@ -178,7 +178,9 @@ class FarmingVictoryTest(unittest.TestCase):
                 material=MaterialFarmConfig(selected_areas=["经验书挑战"], count_per_area=3),
             )
         )
-        return DailySuiteStateMachine(RULES, cfg)
+        m = DailySuiteStateMachine(RULES, cfg)
+        m.decide(_obs(_box("2:58", 0.05, 0.03), _box("Auto", 0.93, 0.93)))  # this run's own fight
+        return m
 
     def test_victory_screen_does_not_crash_and_counts_once(self) -> None:
         m = self._machine()
@@ -195,6 +197,10 @@ class FarmingVictoryTest(unittest.TestCase):
         win = _obs(_box("获得经验", 0.45, 0.2), _box("离开", 0.7, 0.9))
         m.decide(win)
         m.decide(_obs(_box("经验书挑战", 0.3, 0.3)))
+        m.decide(win)  # back on the same result page: still the first fight
+        self.assertEqual(m._active_handler._jobs[0].runs_done, 1)
+        # The next fight passes the stage's detail page (or the team page / battle clock).
+        m.decide(_obs(_box("经验书挑战4", 0.7, 0.19), _box("星等条件", 0.5, 0.23), _box("战斗准备", 0.88, 0.81)))
         m.decide(win)
         self.assertEqual(m._active_handler._jobs[0].runs_done, 2)
 

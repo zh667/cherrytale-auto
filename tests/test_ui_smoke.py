@@ -40,6 +40,8 @@ def _boxes(app: CherryTaleAutoApp) -> dict[str, ValueBox]:
         out[f"daily.material:{name}"] = box
     for name, box in app.daily_ui.relic_elem_vars.items():
         out[f"daily.relic_elem:{name}"] = box
+    for name, box in app.daily_ui.tower_vars.items():
+        out[f"daily.tower:{name}"] = box
     return out
 
 

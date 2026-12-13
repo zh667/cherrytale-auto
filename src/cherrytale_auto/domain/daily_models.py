@@ -38,6 +38,17 @@ ROLE_MATERIAL_TYPES: tuple[str, ...] = (
     "经验书挑战",
 )
 
+# 素材关卡 → 元素试炼 (the ≡ menu top-left switches between 角色素材 and 元素试炼; both share the
+# page's 「关卡可进行 N/10」 daily attempts). Six towers, left icon column top to bottom.
+ELEMENT_TOWER_TYPES: tuple[str, ...] = (
+    "火之元素试炼塔",
+    "水之元素试炼塔",
+    "风之元素试炼塔",
+    "土之元素试炼塔",
+    "光之元素试炼塔",
+    "暗之元素试炼塔",
+)
+
 RELIC_AREA_TYPES: tuple[str, ...] = (
     "火之遗迹(物理)",
     "火之遗迹(魔法)",
@@ -72,6 +83,11 @@ class MaterialFarmConfig(BaseModel):
 
     selected_areas: list[str] = Field(default_factory=lambda: ["经验书挑战", "礼物挑战"])
     count_per_area: int = Field(default=5, ge=0, le=50)  # 0 = exhaust remaining daily free attempts
+    # 元素试炼 towers, run before the 角色素材 areas (they share the daily attempts).
+    tower_areas: list[str] = Field(default_factory=list)
+    # push: the lowest stage never cleared (no star yet), a win moves on; sweep: like 角色素材
+    tower_strategy: Literal["push", "sweep_three_star"] = "push"
+    tower_count: int = Field(default=2, ge=0, le=10)  # attempts per tower; 0 = until attempts run out
     strategy: Literal["sweep_three_star", "fight_highest"] = "sweep_three_star"
     team_build_mode: Literal["auto_power", "player_custom"] = "auto_power"
 

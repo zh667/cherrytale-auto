@@ -114,6 +114,9 @@ def export_app_preferences(app: Any) -> dict[str, Any]:
             "mat_count": int(du.var_mat_count.get() or 0),
             "mat_strategy": str(du.var_mat_strategy.get()),
             "mat_team": str(du.var_mat_team.get()),
+            "selected_towers": [t for t, b in du.tower_vars.items() if b.get()],
+            "tower_strategy": str(du.var_tower_strategy.get()),
+            "tower_count": int(du.var_tower_count.get() or 0),
             "selected_relic_elements": [el for el, b in du.relic_elem_vars.items() if b.get()],
             "relic_phys": bool(du.var_relic_phys.get()),
             "relic_magic": bool(du.var_relic_magic.get()),
@@ -231,6 +234,10 @@ def apply_boxes_from_preferences(app: Any, data: dict[str, Any]) -> None:
         sel_m = set(d["selected_materials"])
         for m, box in du.material_vars.items():
             box.set(m in sel_m)
+    if isinstance(d.get("selected_towers"), list):
+        sel_t = set(d["selected_towers"])
+        for t, box in du.tower_vars.items():
+            box.set(t in sel_t)
     if isinstance(d.get("selected_relic_elements"), list):
         sel_e = set(d["selected_relic_elements"])
         for el, box in du.relic_elem_vars.items():
@@ -267,6 +274,7 @@ def apply_boxes_from_preferences(app: Any, data: dict[str, Any]) -> None:
 
     for key, box in (
         ("mat_count", du.var_mat_count),
+        ("tower_count", du.var_tower_count),
         ("relic_count", du.var_relic_count),
         ("arena_max_refresh", du.var_arena_max_refresh),
     ):
@@ -276,6 +284,7 @@ def apply_boxes_from_preferences(app: Any, data: dict[str, Any]) -> None:
     for key, box in (
         ("mat_strategy", du.var_mat_strategy),
         ("mat_team", du.var_mat_team),
+        ("tower_strategy", du.var_tower_strategy),
         ("relic_strategy", du.var_relic_strategy),
         ("relic_no_ticket", du.var_relic_no_ticket),
         ("relic_team", du.var_relic_team),

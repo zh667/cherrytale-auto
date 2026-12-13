@@ -29,7 +29,8 @@ from qfluentwidgets import (
 )
 from qfluentwidgets.components.settings.expand_setting_card import GroupSeparator
 
-from cherrytale_auto.domain.daily_models import ROLE_MATERIAL_TYPES
+from cherrytale_auto.domain.daily_models import ELEMENT_TOWER_TYPES, ROLE_MATERIAL_TYPES
+from cherrytale_auto.ui.daily_task_panels import TOWER_STRAT_OPTS
 from cherrytale_auto.ui.fit import FitComboBox, fit_line_edit
 from cherrytale_auto.ui.daily_task_panels import (
     CRUSADE_INCOMP_OPTS,
@@ -366,6 +367,10 @@ def _material(app: Any, p: QWidget) -> list[tuple[RowCard, bool]]:
     du = app.daily_ui
     c1 = RowCard(FluentIcon.BOOK_SHELF, "素材类型", "角色素材关：0 体力且免扫荡券", p)
     c1.add_block(chips([(m, m.replace("挑战", "")) for m in ROLE_MATERIAL_TYPES], du.material_vars))
+    c0 = RowCard(FluentIcon.TILES, "元素试炼", "六座元素试炼塔，和角色素材共用每天 10 次，先打塔", p)
+    c0.add_block(chips([(t, t.replace("之元素试炼塔", "塔")) for t in ELEMENT_TOWER_TYPES], du.tower_vars))
+    c0.add_row("怎么打", "推图从还没通关的一关打起，打赢就下一关；扫荡要先有三星关。", combo(du.var_tower_strategy, TOWER_STRAT_OPTS))
+    c0.add_row("每座塔次数", "设为 0 表示打到今天的次数用完为止。", spin(du.var_tower_count, 0, 10, " 次"))
     c2 = RowCard(FluentIcon.SPEED_HIGH, "怎么刷", "扫荡还是手打、刷几次", p)
     cb = combo(du.var_mat_strategy, MAT_STRAT_OPTS)
     c2.add_row("刷取策略", "已三星直接扫荡，或挑战能打过的最高难度（未三星自动看条件配队手打）。", cb)
@@ -373,7 +378,7 @@ def _material(app: Any, p: QWidget) -> list[tuple[RowCard, bool]]:
     row_team = c2.add_row("手打时出战编队", "仅在手打推进未三星难度时生效；纯扫荡模式无需编队。", combo(du.var_mat_team, TEAM_COND_OPTS))
     cb.currentTextChanged.connect(lambda t: c2.set_row_visible(row_team, "最高难度" in t))
     c2.set_row_visible(row_team, "最高难度" in cb.currentText())
-    return [(c1, True), (c2, True)]
+    return [(c0, True), (c1, True), (c2, True)]
 
 
 def _relic(app: Any, p: QWidget) -> list[tuple[RowCard, bool]]:
