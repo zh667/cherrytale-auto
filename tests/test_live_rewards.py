@@ -705,6 +705,14 @@ class ElementTowerTest(unittest.TestCase):
         self.assertEqual(m.decide(_obs(*ADVENTURE_MATERIAL_LEFT)).target_label, "素材关卡")
         return m
 
+    def _win(self, m, frame, stars=()):
+        """A result page stays up for several frames while its stars light up; feed it until acted on."""
+        for _ in range(4):
+            plan = self._click(m, frame, stars)
+            if plan is None or plan.kind != ActionKind.WAIT:
+                return plan
+        self.fail("the result page was never acted on")
+
     def _click(self, m, frame, stars=()):
         obs = _obs(*frame, stars=stars)
         plan = m.decide(obs)
@@ -750,7 +758,7 @@ class ElementTowerTest(unittest.TestCase):
         self._click(m, _tower_detail("光之元素试炼塔", 1), stars=_stars(0))
         victory = (_box("关卡1", 0.07, 0.19), _box("获得经验", 0.09, 0.32), _box("获得道具", 0.56, 0.45),
                    _box("离开", 0.74, 0.94))
-        self._click(m, victory, stars=_stars(1))
+        self._win(m, victory, stars=_stars(1))
         self.assertIn("通关 1 次", m.stats.report.to_detailed_markdown())
         self.assertNotEqual(m.stats.stop_reason, StopReason.THREE_STAR_INCOMPLETE)  # 推图: 1★ is fine
         plan = self._click(m, victory, stars=_stars(1))
@@ -769,7 +777,7 @@ class ElementTowerTest(unittest.TestCase):
                    _box("冒险团等级32", 0.20, 0.32), _box("返回选关", 0.64, 0.94))
         popup = (_box("Congratulations", 0.50, 0.25), _box("X100", 0.45, 0.55), _box("X3000", 0.56, 0.55),
                  _box("请点击任一处", 0.50, 0.85))
-        self._click(m, victory, stars=_stars(1))
+        self._win(m, victory, stars=_stars(1))
         self._click(m, (_box("金", 0.5, 0.5),))  # half-drawn frame
         self._click(m, popup)
         self._click(m, victory, stars=_stars(1))
@@ -781,7 +789,7 @@ class ElementTowerTest(unittest.TestCase):
         # The dark tower's own fight still counts.
         self._click(m, _tower_page("暗之元素试炼塔"))
         self._click(m, _tower_detail("暗之元素试炼塔", 1), stars=_stars(0))
-        self._click(m, victory, stars=_stars(1))
+        self._win(m, victory, stars=_stars(1))
         self.assertIn("「暗之元素试炼塔」通关 1 次", m.stats.report.to_detailed_markdown())
 
     def test_role_material_on_the_tower_view_switches_back_first(self) -> None:
@@ -822,7 +830,7 @@ class ElementTowerTest(unittest.TestCase):
         self._click(m, MATERIAL_MENU_OPEN)
         self._click(m, _tower_page("光之元素试炼塔"))
         self._click(m, _tower_detail("光之元素试炼塔", 1), stars=_stars(0))
-        self._click(m, (_box("关卡1", 0.07, 0.19), _box("获得经验", 0.09, 0.32), _box("返回选关", 0.64, 0.94)))
+        self._win(m, (_box("关卡1", 0.07, 0.19), _box("获得经验", 0.09, 0.32), _box("返回选关", 0.64, 0.94)))
         plan = self._click(m, _tower_page("光之元素试炼塔"))
         self.assertEqual(plan.target_label, "暗之元素试炼塔图标")
 
@@ -853,6 +861,18 @@ class ElementTowerTest(unittest.TestCase):
         md = m.stats.report.to_detailed_markdown()
         self.assertIn("「经验书挑战」今日素材关卡挑战次数已经用尽", md)
         self.assertNotIn("通关 1 次", md)
+
+    def test_stars_are_read_after_they_light_up(self) -> None:
+        # Live 2026-12-13: light tower 关卡3 is 3★ on its detail page but was booked as 0★.
+        m = self._machine(tower_count=1)
+        self._click(m, MATERIAL_MENU_OPEN)
+        self._click(m, _tower_page("光之元素试炼塔"))
+        self._click(m, _tower_detail("光之元素试炼塔", 1), stars=_stars(0))
+        victory = (_box("关卡1", 0.07, 0.19), _box("获得经验", 0.09, 0.32), _box("返回选关", 0.64, 0.94))
+        self.assertEqual(self._click(m, victory, stars=_stars(0)).kind, ActionKind.WAIT)
+        self.assertNotIn("通关 1 次", m.stats.report.to_detailed_markdown())
+        self._win(m, victory, stars=_stars(3))
+        self.assertIn("「光之元素试炼塔」通关 1 次（3星）", m.stats.report.to_detailed_markdown())
 
     def test_locked_stage_ends_the_tower(self) -> None:
         m = self._machine(towers=("暗之元素试炼塔",))

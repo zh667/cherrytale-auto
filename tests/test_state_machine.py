@@ -1466,6 +1466,32 @@ class BattlePauseAndStartRetryTest(unittest.TestCase):
         self.assertEqual(p.target_label, "战斗开始")
 
 
+class EmptyTeamTest(unittest.TestCase):
+    """Live 2026-12-13 火之遗迹(物理)关卡3: 「战斗开始」 pressed 15 times on an empty team (power 0)."""
+
+    START = _cbox("战斗开始", 0.940, 0.931, 70)
+    ONE_TOUCH = _cbox("一键组队", 0.753, 0.930, 70)
+    PAGE = [_cbox("组队", 0.060, 0.033, 40), _cbox("战力", 0.812, 0.116, 40), _cbox("降序", 0.877, 0.114, 40),
+            _cbox("火之遗迹（物理）关卡3", 0.158, 0.578, 140), _cbox("关卡详情", 0.099, 0.947, 60)]
+
+    def test_a_start_that_leaves_nobody_on_the_field_fills_the_team(self) -> None:
+        sm = CrusadeStateMachine(load_crusade_rules(), RunConfig(team_build_mode="auto_power"))
+        # Frame one misses 「一键组队」 (live: start was pressed on an empty team).
+        p = sm.decide(obs([*self.PAGE, self.START], ts=2.0, h="b"))
+        self.assertEqual(p.target_label, "战斗开始")
+        p = sm.decide(obs([*self.PAGE, self.START, self.ONE_TOUCH], ts=20.0, h="c"))
+        self.assertEqual(p.target_label, "一键组队", p.reason)
+        self.assertIn("队伍是空的", p.reason)
+
+    def test_a_team_on_the_field_is_not_refilled(self) -> None:
+        sm = CrusadeStateMachine(load_crusade_rules(), RunConfig(team_build_mode="auto_power"))
+        team = [_cbox("战力58754", 0.40, 0.40, 90), _cbox("战力13937", 0.30, 0.50, 90)]
+        p = sm.decide(obs([*self.PAGE, self.START, *team], ts=2.0, h="b"))
+        self.assertEqual(p.target_label, "战斗开始")
+        p = sm.decide(obs([*self.PAGE, self.START, self.ONE_TOUCH, *team], ts=20.0, h="c"))
+        self.assertEqual(p.target_label, "战斗开始")
+
+
 class NoProgressAndSweepDefeatTest(unittest.TestCase):
     """Step 3 of the 12-12 plan: going round in circles stops; in the sweep an unbeatable stage is
     left for the next one instead of ending the run (a lost fight costs no stamina)."""

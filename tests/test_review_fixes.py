@@ -195,14 +195,47 @@ class FarmingVictoryTest(unittest.TestCase):
     def test_next_settlement_after_leaving_counts_again(self) -> None:
         m = self._machine()
         win = _obs(_box("获得经验", 0.45, 0.2), _box("离开", 0.7, 0.9))
-        m.decide(win)
+        for _ in range(3):  # the stars light up while the page stays
+            m.decide(win)
         m.decide(_obs(_box("经验书挑战", 0.3, 0.3)))
         m.decide(win)  # back on the same result page: still the first fight
         self.assertEqual(m._active_handler._jobs[0].runs_done, 1)
         # The next fight passes the stage's detail page (or the team page / battle clock).
         m.decide(_obs(_box("经验书挑战4", 0.7, 0.19), _box("星等条件", 0.5, 0.23), _box("战斗准备", 0.88, 0.81)))
-        m.decide(win)
+        for _ in range(3):
+            m.decide(win)
         self.assertEqual(m._active_handler._jobs[0].runs_done, 2)
+
+
+class FarmingDefeatTest(unittest.TestCase):
+    def test_battle_failed_page_is_a_defeat_left_by_the_arrow(self) -> None:
+        # Live 2026-12-13 火之遗迹(物理)关卡3 lost: the page reads only its shortcut links.
+        from cherrytale_auto.domain.daily_models import RelicFarmConfig
+
+        cfg = RunConfig(daily=DailyRoutineConfig(enabled_tasks=["relic"], relic=RelicFarmConfig(
+            selected_areas=["火之遗迹(物理)"], count_per_area=1, strategy="fight_highest")))
+        m = DailySuiteStateMachine(RULES, cfg)
+        m.decide(_obs(_box("2:57", 0.05, 0.03), _box("火之遗迹（物理）关卡3", 0.2, 0.03), _box("Auto", 0.05, 0.93)))
+        failed = _obs(_box("Battle Failed", 0.499, 0.087), _box("培养英雄", 0.673, 0.344), _box("Go", 0.884, 0.344),
+                      _box("召唤更多英雄", 0.689, 0.460), _box("Go", 0.884, 0.460), _box("购买礼包", 0.673, 0.577),
+                      _box("Go", 0.884, 0.577), _box("市集", 0.658, 0.693), _box("Go", 0.884, 0.693))
+        plan = m.decide(failed)
+        self.assertEqual(plan.state, ScreenState.BATTLE_DEFEAT, plan.reason)
+        self.assertAlmostEqual(plan.target_px[0] / 1136, 0.940, delta=0.01)
+        self.assertTrue(m.guard.verify_click(failed, plan).allowed)
+        self.assertNotIn("未在当前开放列表中找到", m.stats.report.to_detailed_markdown())
+
+    def test_a_defeat_left_over_from_before_the_run_changes_nothing(self) -> None:
+        from cherrytale_auto.domain.daily_models import RelicFarmConfig
+
+        cfg = RunConfig(daily=DailyRoutineConfig(enabled_tasks=["relic"], relic=RelicFarmConfig(
+            selected_areas=["火之遗迹(物理)"], count_per_area=1, strategy="fight_highest")))
+        m = DailySuiteStateMachine(RULES, cfg)
+        failed = _obs(_box("Battle Failed", 0.499, 0.087), _box("召唤更多英雄", 0.689, 0.460), _box("Go", 0.884, 0.460))
+        plan = m.decide(failed)
+        self.assertAlmostEqual(plan.target_px[0] / 1136, 0.940, delta=0.01)
+        self.assertEqual(m._active_handler._jobs[0].difficulty_offset, 0)
+        self.assertNotIn("战败", m.stats.report.to_detailed_markdown())
 
 
 class ArenaResultCountTest(unittest.TestCase):

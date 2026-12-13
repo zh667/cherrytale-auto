@@ -43,7 +43,9 @@ from .state_machine import CrusadeStateMachine
 _STAGE_NUM_RE = re.compile(r"(?:关卡|挑战|试炼|第)\s*(\d{1,3})")
 
 _VICTORY_CUES = ("获得经验", "获得道具", "章节完成", "秒后返回")
-_DEFEAT_CUES = ("失败了", "战斗失败", "挑战失败")
+# 「Battle Failed」 is drawn art; its page reads only the shortcuts 培养英雄 / 召唤更多英雄 / 购买礼包 / 市集
+# (live 2026-12-13 火之遗迹 关卡3: missed, so a lost fight was reported as "area not found").
+_DEFEAT_CUES = ("失败了", "战斗失败", "挑战失败", "召唤更多英雄", "召唤更多角色")
 _BATTLE_TIMER_RE = re.compile(r"^\d{1,2}\s*:\s*\d{2}$")
 # Screens every next fight passes through (detail page, team page, battle HUD). Only these re-arm the
 # result counter: a first-clear reward popup (「Congratulations / 请点击任一处」) or a half-drawn frame
@@ -301,6 +303,7 @@ class FarmingStateMachine:
     _sweep_pending: bool = False
     _sweep_waits: int = 0
     _result_counted: bool = False
+    _victory_star_waits: int = 0
     _finished: bool = False
     # 素材关卡 attempts left today (「关卡可进行 N/10」, shared by 角色素材 and 元素试炼); None = not read
     _material_left: int | None = None
@@ -565,6 +568,8 @@ class FarmingStateMachine:
             "失败了",
             "战斗失败",
             "挑战失败",
+            "召唤更多英雄",
+            "召唤更多角色",
             "选别",
         )
         # A stage detail page (星等条件 + 扫荡) is not a fight, even when its text holds a cue:
@@ -594,6 +599,18 @@ class FarmingStateMachine:
             self._result_counted = True
             return self._leave_victory_screen(job, obs)
         if is_victory:
+            # The result's stars light up one by one: read too early, light tower 关卡3 (3★ on its
+            # detail page) was booked as 0★ (live 2026-12-13). Look again before counting.
+            v_stars = obs.star_conditions
+            if (len(v_stars) != 3 or not all(c.achieved for c in v_stars)) and self._victory_star_waits < 2:
+                self._victory_star_waits += 1
+                return ActionPlan(
+                    kind=ActionKind.WAIT,
+                    state=ScreenState.BATTLE_VICTORY,
+                    reason=f"【{job.area_name}】结算页的星星还在亮起，等一下再记星数（第 {self._victory_star_waits} 次）",
+                    wait_sec=0.8,
+                )
+            self._victory_star_waits = 0
             self._result_counted = True
             self._in_active_battle = False
             job.runs_done += 1
@@ -645,6 +662,10 @@ class FarmingStateMachine:
             return self._leave_victory_screen(job, obs)
 
         if is_defeat and self._result_counted:
+            return self._leave_defeat_screen(job, obs)
+        if is_defeat and not self._in_active_battle:
+            # A defeat left over from before the run (live 2026-12-13): leave it, change nothing.
+            self._result_counted = True
             return self._leave_defeat_screen(job, obs)
         if is_defeat:
             self._result_counted = True
@@ -703,7 +724,9 @@ class FarmingStateMachine:
 
     def _leave_defeat_screen(self, job: _FarmJob, obs: FrameObservation) -> ActionPlan:
         exit_btn = find_box(obs, ("EXIT", "离开", "返回"))
-        t_px = exit_btn.bbox.center if exit_btn is not None else obs.viewport.to_px(0.39, 0.87)
+        # No button on 「Battle Failed」: the → icon bottom-right leaves it (as the 主线 machine does);
+        # the 「Go」 shortcuts beside it open shops.
+        t_px = exit_btn.bbox.center if exit_btn is not None else obs.viewport.to_px(0.940, 0.937)
         return ActionPlan(
             kind=ActionKind.CLICK,
             state=ScreenState.BATTLE_DEFEAT,

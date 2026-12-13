@@ -192,6 +192,8 @@ class CrusadeStateMachine:
         self._toggled_element_icon: str = ""
         self._pre_deploy_power: str = ""
         self._one_touch_clicked_for_stage: bool = False
+        self._start_clicks_in_session: int = 0
+        self._empty_team_retry_done: bool = False
         self._undeploy_slot_cursor: int = 0
         self._swap_attempts: int = 0
         self._last_start_click_ts: float = -1e9
@@ -333,6 +335,8 @@ class CrusadeStateMachine:
         self._toggled_element_icon = ""
         self._pre_deploy_power = ""
         self._one_touch_clicked_for_stage = False
+        self._start_clicks_in_session = 0
+        self._empty_team_retry_done = False
         self._swap_attempts = 0
         self._undeploy_slot_cursor = 0
         self._one_touch_settle = 0
@@ -1172,6 +1176,32 @@ class CrusadeStateMachine:
             self._stage_prep_same_hash = observation.frame_hash
             self._stage_prep_clicks_on_hash = 1
 
+        # 「战斗开始」 did not start a fight and nobody stands on the field: the team is empty (the
+        # frame-identical check below never fires on this animated page). Fill it once.
+        if (
+            self._start_clicks_in_session >= 1
+            and not self._empty_team_retry_done
+            and not self._field_hero_powers(observation)
+            and self._rules.buttons.one_touch_team
+        ):
+            auto_team = self._find_button(
+                observation, self._rules.buttons.one_touch_team, exact=True, roi_key="bottom_actions"
+            )
+            if auto_team is not None:
+                t_box, t_label = auto_team
+                self._empty_team_retry_done = True
+                self._one_touch_settle = 1
+                self._one_touch_last_sig = None
+                return ActionPlan(
+                    kind=ActionKind.CLICK,
+                    state=ScreenState.STAGE_PREP,
+                    reason=f"点了「{start_label}」没有进入战斗，场上也没有英雄（队伍是空的），先点「{t_label}」上阵",
+                    target_px=t_box.bbox.center,
+                    target_label=t_label,
+                    wait_sec=self._rules.timings.post_click_delay_sec,
+                    matched_box=t_box,
+                )
+
         if self._stage_prep_clicks_on_hash == 3 and self._rules.buttons.one_touch_team:
             auto_team = self._find_button(
                 observation,
@@ -1196,6 +1226,7 @@ class CrusadeStateMachine:
             # (live 2026-12-12: 2-1-4 was fought three times in one sweep).
             self._record_attempted_incomplete_stage()
         self._last_start_click_ts = observation.timestamp
+        self._start_clicks_in_session += 1
         return ActionPlan(
             kind=ActionKind.CLICK,
             state=ScreenState.STAGE_PREP,
