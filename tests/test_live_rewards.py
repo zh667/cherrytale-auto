@@ -874,6 +874,15 @@ class ElementTowerTest(unittest.TestCase):
         self._win(m, victory, stars=_stars(3))
         self.assertIn("「光之元素试炼塔」通关 1 次（3星）", m.stats.report.to_detailed_markdown())
 
+    def test_a_run_stopped_mid_way_still_reports_the_attempts(self) -> None:
+        m = self._machine(tower_count=2)
+        self._click(m, MATERIAL_MENU_OPEN)  # 6/10 seen
+        self._click(m, _tower_page("光之元素试炼塔"))
+        m.on_run_end()  # e.g. stuck timeout
+        m.on_run_end()  # once only
+        md = m.stats.report.to_detailed_markdown()
+        self.assertEqual(md.count("开始时可进行 6/10 次"), 1)
+
     def test_locked_stage_ends_the_tower(self) -> None:
         m = self._machine(towers=("暗之元素试炼塔",))
         self._click(m, MATERIAL_MENU_OPEN)

@@ -38,7 +38,7 @@ def is_tower_job(job: "_FarmJob") -> bool:
     return job.sub_label_hint == "元素试炼"
 
 
-from .state_machine import CrusadeStateMachine
+from .state_machine import PRE_BATTLE_PAGE_CUES, CrusadeStateMachine
 
 _STAGE_NUM_RE = re.compile(r"(?:关卡|挑战|试炼|第)\s*(\d{1,3})")
 
@@ -309,6 +309,7 @@ class FarmingStateMachine:
     _material_left: int | None = None
     _material_cap: int = 10
     _material_left_at_start: tuple[int, int] | None = None
+    _material_attempts_reported: bool = False
 
     def __post_init__(self) -> None:
         self._jobs = _build_jobs_for_task(self.config, self.task_key)
@@ -339,9 +340,14 @@ class FarmingStateMachine:
             self._finished = True
             self._report_material_attempts()
 
+    def on_run_end(self) -> None:
+        """Stopped mid-way (stuck, user, guard...): the attempts line still goes in the report."""
+        self._report_material_attempts()
+
     def _report_material_attempts(self) -> None:
-        if self._material_left_at_start is None:
+        if self._material_left_at_start is None or self._material_attempts_reported:
             return
+        self._material_attempts_reported = True
         start, cap = self._material_left_at_start
         left = self._material_left if self._material_left is not None else start
         used = sum(j.runs_done for j in self._jobs if j.system_key == "material")  # fights + sweeps this run
@@ -578,6 +584,8 @@ class FarmingStateMachine:
         # after the last sweep the bot clicked "next" on that page 14 times), so 星等条件 alone decides,
         # unless the team page's own words show.
         if "星等条件" in joined and not any(k in joined for k in ("一键组队", "战斗开始", "队伍总战斗力")):
+            return False
+        if any(normalize_text(k) in joined for k in PRE_BATTLE_PAGE_CUES):
             return False
         return any(normalize_text(c) in joined for c in combat_cues)
 

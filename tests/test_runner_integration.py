@@ -193,6 +193,26 @@ class TestRunnerIntegration(unittest.TestCase):
         self.assertEqual(crusade.status, "paused")
         self.assertIn("你手动停止时这项还没做完", crusade.skipped_or_failed_reasons)
 
+    def test_a_stopped_material_run_still_reports_the_attempts_left(self) -> None:
+        from cherrytale_auto.domain.daily_models import DailyRoutineConfig, MaterialFarmConfig
+
+        page = [_box("素材关卡", 50, 8, 90, 26), _box("角色素材", 22, 92, 80, 26),
+                _box("关卡可进行：6/10次", 520, 120, 160, 26), _box("镇守挑战", 330, 190, 110, 26)]
+        ocr = _SequenceOcr([page, page, page])
+        cfg = RunConfig(dry_run=True, poll_interval_sec=0.3, daily=DailyRoutineConfig(
+            enabled_tasks=["material"], material=MaterialFarmConfig(selected_areas=["镇守挑战"], count_per_area=3)))
+        runner = CrusadeRunner(window=_FakeWindow(), ocr=ocr, rules=self.rules, config=cfg, clock=lambda: 100.0)
+        calls = [0]
+
+        def sleep(_sec: float) -> bool:
+            calls[0] += 1
+            return calls[0] >= 2  # the user presses 停止
+
+        runner._sleep_interruptible = sleep  # type: ignore[method-assign]
+        stats = runner.run()
+        self.assertEqual(stats.stop_reason, StopReason.USER_STOPPED)
+        self.assertIn("开始时可进行 6/10 次", stats.report.to_detailed_markdown())
+
     def test_live_run_clicks_and_stops_on_stamina(self) -> None:
         win = _FakeWindow()
         ocr = _SequenceOcr(

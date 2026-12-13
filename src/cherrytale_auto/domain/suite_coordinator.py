@@ -222,6 +222,12 @@ class DailySuiteStateMachine:
             if k != "wakeup":
                 self.stats.report.record_task(k, status="skipped", skip_reason=reason)
 
+    def on_run_end(self) -> None:
+        """The run stops (any reason): let the task in progress add what it knows to the report."""
+        hook = getattr(self._active_handler, "on_run_end", None)
+        if callable(hook):
+            hook()
+
     def _advance_to_next_zero_stamina_task(self) -> None:
         self._handoff_ticks = 0
         self._active_handler = None

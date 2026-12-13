@@ -595,6 +595,10 @@ class CrusadeRunner:
         return self.stats
 
     def _finalize_and_notify_report(self, elapsed: float) -> None:
+        try:
+            self._machine.on_run_end()
+        except Exception as exc:  # the report must still be written
+            self._emit_log("WARN", f"收尾时补写战报失败：{exc}")
         rep = self.stats.report
         rep.elapsed_sec = elapsed
         rep.dry_run = self._config.dry_run

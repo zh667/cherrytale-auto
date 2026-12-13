@@ -1492,6 +1492,25 @@ class EmptyTeamTest(unittest.TestCase):
         self.assertEqual(p.target_label, "战斗开始")
 
 
+class PreBattlePageIsNotABattleTest(unittest.TestCase):
+    """Live 2026-12-13 荣耀之巅 main page: its 「跳过战斗演出」 switch label was clicked 15 times as a battle."""
+
+    PAGE = [_cbox("荣耀之巅", 0.097, 0.031, 70), _cbox("赛季倒数", 0.113, 0.117, 60), _cbox("周结算倒数", 0.114, 0.161, 70),
+            _cbox("防守阵容", 0.124, 0.566, 60), _cbox("战报", 0.258, 0.566, 40), _cbox("今日可挑战次数", 0.143, 0.644, 90),
+            _cbox("5/5", 0.250, 0.648, 30), _cbox("挑战", 0.190, 0.737, 40), _cbox("跳过战斗演出", 0.140, 0.817, 90)]
+
+    def test_switch_label_on_a_lobby_page_is_not_clicked_as_a_battle(self) -> None:
+        sm = CrusadeStateMachine(load_crusade_rules(), RunConfig(auto_skip_battle_anim=True))
+        p = sm.decide(obs(self.PAGE, ts=1.0, h="g"))
+        self.assertNotEqual(p.state, ScreenState.BATTLE_ACTIVE, p.reason)
+        self.assertNotEqual(p.target_label, "跳过战斗演出")
+
+    def test_the_real_battle_hud_still_counts(self) -> None:
+        sm = CrusadeStateMachine(load_crusade_rules(), RunConfig(auto_skip_battle_anim=True))
+        p = sm.decide(obs([_cbox("2:57", 0.04, 0.03, 40), _cbox("跳过战斗演出", 0.85, 0.90, 90)], ts=1.0, h="b"))
+        self.assertEqual(p.state, ScreenState.BATTLE_ACTIVE, p.reason)
+
+
 class NoProgressAndSweepDefeatTest(unittest.TestCase):
     """Step 3 of the 12-12 plan: going round in circles stops; in the sweep an unbeatable stage is
     left for the next one instead of ending the run (a lost fight costs no stamina)."""

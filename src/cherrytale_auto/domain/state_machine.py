@@ -44,6 +44,9 @@ _PEOPLE_LIMIT_RE = re.compile(r"以([1-4])人完成关卡")
 _HERO_LV_RE = re.compile(r"^l?v(\d+)$")
 # Field hero HUD power line, e.g. 「战力：4250」 (OCR sometimes prefixes a stray digit: 「5战力：54373」).
 _FIELD_POWER_RE = re.compile(r"战力(\d{3,})")
+# Pages before a fight that carry a 「跳过战斗演出」 switch label (live 2026-12-13 荣耀之巅: taken for a
+# battle, the label was clicked 15 times). Their own words say they are not a battle.
+PRE_BATTLE_PAGE_CUES = ("今日可挑战次数", "赛季倒数", "防守阵容")
 _FIELD_ROI = (0.05, 0.12, 0.66, 0.70)
 _SWAP_MAX_ATTEMPTS = 3
 # A start tap that took was seen to need up to 12 s to leave the team page (live 2026-12-12, 75
@@ -507,7 +510,7 @@ class CrusadeStateMachine:
     def _detect_active_battle(self, observation: FrameObservation, joined: str) -> str | None:
         """Detect `Battle_Main` via combat phrases or HUD (`Stage 1..9` top-left, `Auto` bottom-left)."""
         hit = self._has_any_phrase(joined, self._rules.battle_active_phrases)
-        if hit is not None:
+        if hit is not None and not any(normalize_text(k) in joined for k in PRE_BATTLE_PAGE_CUES):
             return hit
         for box in observation.ocr_boxes:
             b_norm = normalize_text(box.text)
