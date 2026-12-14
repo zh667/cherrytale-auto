@@ -171,6 +171,24 @@ class TestConfigAndVisionUtils(unittest.TestCase):
         for got, want in ((rect.left, 388), (rect.top, 272), (rect.right, 1524)):
             self.assertAlmostEqual(got, want, delta=2)
 
+    def test_page_column_around_a_zoomed_out_canvas_is_no_wider_canvas(self) -> None:
+        from cherrytale_auto.vision.frame_utils import locate_game_viewport
+
+        # Live 2026-12-14, Chrome at 90 %: the page's pink content column (x 93..1821, hanging
+        # from the full-width site header) shows around the canvas; it was taken for a wider
+        # canvas and the whole canvas went unfound ("no complete game view", tool stopped).
+        img = self._page(1920, 1032, (446, 303, 1468, 879), header=(120, 192))
+        draw = ImageDraw.Draw(img)
+        draw.rectangle([0, 193, 92, 1032], fill=(246, 246, 248))
+        draw.rectangle([1822, 193, 1920, 1032], fill=(246, 246, 248))
+        draw.rectangle([412, 150, 1494, 175], outline=(90, 100, 110))  # the site's search box
+        for y in range(240, 1000):  # page art (a character) left of the canvas
+            draw.line([150, y, 400, y], fill=(200, 120, 170) if y % 3 else (120, 60, 90))
+        rect, source = locate_game_viewport(img)
+        self.assertEqual(source, "embedded", rect)
+        for got, want in ((rect.left, 446), (rect.top, 303), (rect.right, 1468), (rect.bottom, 879)):
+            self.assertAlmostEqual(got, want, delta=2)
+
     def test_canvas_a_few_rows_past_the_window_bottom_is_not_found(self) -> None:
         from cherrytale_auto.vision.frame_utils import locate_game_viewport
 

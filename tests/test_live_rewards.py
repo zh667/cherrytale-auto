@@ -283,6 +283,18 @@ class NavigationAndGuardTest(unittest.TestCase):
         self.assertAlmostEqual(_norm(plan)[0], 0.930, delta=0.01)
         self.assertTrue(self.guard.verify_click(_obs(*MAIL_DONE), plan).allowed)
 
+    def test_mail_popup_cross_unread_is_clicked_at_its_spot(self) -> None:
+        # Live 2026-12-14, Chrome at 67 %: no × read; back / home under the popup did nothing.
+        small = _obs(*(b for b in MAIL_DONE if b.text != "×"))
+        plan = navigate_back_to_lobby(small, self.guard, purpose_zh="t", step_count=1)
+        self.assertEqual(plan.target_label, "关闭")
+        self.assertAlmostEqual(_norm(plan)[0], 0.930, delta=0.005)
+        self.assertAlmostEqual(_norm(plan)[1], 0.092, delta=0.005)
+        self.assertTrue(self.guard.verify_click(small, plan).allowed)
+        # Not on a page that only mentions 信箱 elsewhere (no mail rows).
+        other = _obs(_box("信箱", 0.501, 0.111), _box("公告", 0.3, 0.5))
+        self.assertNotEqual(navigate_back_to_lobby(other, self.guard, purpose_zh="t", step_count=1).target_label, "关闭")
+
     def test_home_icon_uses_measured_position(self) -> None:
         plan = navigate_back_to_lobby(_obs(*GUILD_BINGO_DONE), self.guard, purpose_zh="t", step_count=2)
         self.assertEqual(plan.target_label, "返回主页")

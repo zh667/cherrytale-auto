@@ -153,17 +153,22 @@ def _detect_embedded_webgl_canvas(rgb: np.ndarray) -> Rect | None:
     # still no canvas.
     candidates.sort(key=lambda c: c[0], reverse=True)
     for _, rect in candidates:
-        if not _inside_a_wider_frame(gx, rect, mid_x, max_center_err):
+        if not _inside_a_wider_frame(gx, gy, rect, mid_x, max_center_err, y_browser_skip):
             return rect
     return None
 
 
-def _inside_a_wider_frame(gx: np.ndarray, rect: Rect, mid_x: float, max_center_err: float) -> bool:
-    """A centred pair of sharp vertical edges further out than ``rect``, over its full height.
+def _inside_a_wider_frame(
+    gx: np.ndarray, gy: np.ndarray, rect: Rect, mid_x: float, max_center_err: float, y_top: int
+) -> bool:
+    """A wider canvas around ``rect``: a centred pair of sharp vertical edges further out, over
+    its full height, joined above it by a top edge of their own.
 
     That is the real canvas's sides with ``rect`` a popup inside it (the part-select panel is
     nearly 16:9): the canvas itself did not fit in the window. Page art beside a real canvas
-    (characters, halftone) never gave such a pair in the simulation."""
+    (characters, halftone) never gave such a pair in the simulation. The page's own content
+    column does (Chrome at 90 %, live 2026-12-14: its sides at x 93 / 1821 around the canvas),
+    but it hangs from the full-width site header: no top edge of its own between its sides."""
     h, w = gx.shape[0], gx.shape[1] + 1
     band = gx[rect.top : rect.bottom] > 12.0
     if band.shape[0] < 10:
@@ -171,7 +176,28 @@ def _inside_a_wider_frame(gx: np.ndarray, rect: Rect, mid_x: float, max_center_e
     cover = np.maximum(np.maximum(band[:, :-2], band[:, 1:-1]), band[:, 2:]).mean(axis=0)  # x-1..x+1
     lefts = [x + 1 for x in np.where(cover[: max(rect.left - 21, 0)] >= 0.9)[0] if x + 1 >= 10]
     rights = [x + 1 for x in np.where(cover >= 0.9)[0] if x + 1 > rect.right + 20 and x + 1 < w - 10]
-    return any(abs((lx + rx) / 2.0 - mid_x) <= max_center_err for lx in lefts for rx in rights)
+    pairs = [(lx, rx) for lx in lefts for rx in rights if abs((lx + rx) / 2.0 - mid_x) <= max_center_err]
+    return any(_has_own_top_edge(gx, gy, lx, rx, y_top, rect) for lx, rx in pairs[:40])
+
+
+def _has_own_top_edge(gx: np.ndarray, gy: np.ndarray, lx: int, rx: int, y_top: int, rect: Rect) -> bool:
+    """A row above ``rect`` sharp across ``lx..rx`` and quiet outside it, with both sides sharp
+    from there down to the bottom of ``rect`` (as the canvas's own top border would be)."""
+    w = gx.shape[1] + 1
+    rows = gy[y_top : max(rect.top - 2, y_top)]
+    if rows.shape[0] == 0:
+        return False
+    inside = (rows[:, lx:rx] > 12.0).mean(axis=1)
+    outside_cols = np.concatenate([rows[:, 10 : max(lx - 10, 11)], rows[:, min(rx + 10, w - 12) : w - 10]], axis=1)
+    outside = (outside_cols > 12.0).mean(axis=1) if outside_cols.size else np.zeros_like(inside)
+    for rel in np.where((inside >= 0.8) & (outside <= 0.38))[0]:
+        y = y_top + int(rel)
+        sides = [
+            float((gx[y + 1 : rect.bottom, max(x - 1, 0) : x + 2] > 12.0).max(axis=1).mean()) for x in (lx, rx)
+        ]
+        if min(sides) >= 0.9:
+            return True
+    return False
 
 
 def embedded_canvas_still_at(image: Image.Image, rect: Rect) -> bool:

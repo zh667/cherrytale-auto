@@ -306,6 +306,21 @@ def navigate_back_to_lobby(
             allow_on_promo_dismiss=True,
             wait_sec=1.0,
         )
+    # The 信箱 popup's × is a small glyph OCR misses on a zoomed-out page (live 2026-12-14: Chrome
+    # at 67 % never read it in 30 tries, back / home under the popup did nothing; at 80 % it was
+    # read on the 5th try). It sits at a fixed spot: (0.930, 0.092) at 75 % and 80 %.
+    if find_box(obs, ("信箱",), roi=(0.35, 0.03, 0.65, 0.18), exact=True) is not None and any(
+        normalize_text(b.text) in ("领取", "已领取") and b.norm_x >= 0.75 for b in obs.ocr_boxes
+    ):
+        return ActionPlan(
+            kind=ActionKind.CLICK,
+            state=ScreenState.LOBBY_NAV,
+            reason=f"准备{purpose_zh}：「信箱」弹窗的 × 没认出字，按实测位置点右上角关闭",
+            target_px=obs.viewport.to_px(0.930, 0.092),
+            target_label="关闭",
+            allow_on_promo_dismiss=True,
+            wait_sec=1.0,
+        )
 
     # Battle result screens have neither Back nor Home (live 2026-12-11: a paused crusade left the
     # game on the 2★ victory screen and the next run clicked the empty corners for minutes).
