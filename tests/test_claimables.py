@@ -740,6 +740,19 @@ class GuildContributionChestTest(unittest.TestCase):
         self.assertTrue(m.guard.verify_click(_obs(*CONTRIB_POPUP), closed).allowed)
         self.assertIn("已领取公会贡献奖励宝箱", report.to_detailed_markdown())
 
+    def test_bigger_chest_badges_are_claimed(self) -> None:
+        """Live 2026-12-14: the four chest badges were 214-222 px, over the everyday size."""
+        from test_live_rewards import GUILD_HALL
+
+        hall = GUILD_HALL + (_box("贡献奖励", 0.195, 0.662),)
+        m, report = _machine(claim_guild_gold_donate=True)
+        m.decide(_obs(*GUILD_MAIN))
+        m.decide(_px(_obs(*hall), badges=GUILD_HALL_CONTRIB_BADGE))  # 捐献
+        self.assertEqual(m.decide(_px(_obs(*hall), badges=GUILD_HALL_CONTRIB_BADGE)).target_label, "贡献奖励")
+        popup = dataclasses.replace(_obs(*CONTRIB_POPUP), large_reward_badges=CONTRIB_CHESTS + ((0.695, 0.488),))
+        self.assertEqual(m.decide(popup).target_label, "贡献奖励宝箱")
+        self.assertIn("已领取公会贡献奖励宝箱", report.to_detailed_markdown())
+
     def test_no_badge_no_popup(self) -> None:
         from test_live_rewards import GUILD_HALL
 
@@ -976,6 +989,26 @@ class ClaimPixelDetectorTest(unittest.TestCase):
         a[400:480, 500:620] = (240, 130, 100)  # orange artwork, far too big
         got = extract_reward_badges(a)
         self.assertEqual(len(got), 1)
+        self.assertAlmostEqual(got[0][0], 300 / 1136, delta=0.005)
+
+    def test_bigger_contribution_chest_badge_is_found(self) -> None:
+        """Live 2026-12-14 贡献奖励 chests: 20 px badges with ~220 orange pixels (white gift inside)."""
+        import cv2
+
+        a = self._canvas()
+        cv2.circle(a, (465, 313), 10, (241, 141, 102), -1)
+        a[309:318, 461:470] = (255, 252, 247)  # the white gift symbol
+        self.assertEqual(extract_reward_badges(a), ())  # too big for the everyday size
+        got = extract_reward_badges(a, large=True)
+        self.assertEqual(len(got), 1)
+        self.assertAlmostEqual(got[0][0], 465 / 1136, delta=0.005)
+
+    def test_badge_disc_position(self) -> None:
+        import cv2
+
+        a = self._canvas()
+        cv2.circle(a, (300, 200), 8, (240, 130, 100), -1)
+        got = extract_reward_badges(a)
         self.assertAlmostEqual(got[0][0], 300 / 1136, delta=0.005)
         self.assertAlmostEqual(got[0][1], 200 / 640, delta=0.005)
 

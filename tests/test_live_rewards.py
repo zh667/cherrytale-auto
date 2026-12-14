@@ -1674,6 +1674,18 @@ def _diamond_page(claimable: bool = True) -> FrameObservation:
     )
 
 
+def _resource_page(claimable: bool = True) -> FrameObservation:
+    """Live 2026-12-14 特惠礼包 →「资源」: first card 「每日免费赠礼」 with 「领取」, the rest priced."""
+    return _obs(
+        _box("特惠礼包", 0.084, 0.033), _box("免费礼包", 0.084, 0.103), _box("礼包优惠", 0.328, 0.125),
+        _box("订阅/月卡", 0.087, 0.189), _box("每日免费赠礼", 0.283, 0.275), _box("获得大量卡包", 0.517, 0.275),
+        _box("取得CP", 0.731, 0.275), _box("限时礼包", 0.085, 0.361), _box("循环优惠", 0.084, 0.447),
+        _box("资源", 0.070, 0.533), _box("卡包常态礼", 0.582, 0.525), _box("CP补充优惠礼包", 0.814, 0.527),
+        *((_box("每日免费赠礼", 0.347, 0.525), _box("领取", 0.347, 0.589)) if claimable else (_box("023:59:10", 0.347, 0.589),)),
+        _box("1050", 0.596, 0.589), _box("350", 0.829, 0.589), _box("钻石", 0.070, 0.789),
+    )
+
+
 class DailyFreeDiamondTest(unittest.TestCase):
     def _to_diamond_tab(self) -> RewardsStateMachine:
         m, _ = _machine(claim_free_gift_pack=True)
@@ -1697,13 +1709,39 @@ class DailyFreeDiamondTest(unittest.TestCase):
         self.assertAlmostEqual(_norm(plan)[1], 0.458, delta=0.01)
         self.assertTrue(m.guard.verify_click(page, plan).allowed)
         m.decide(_obs(_box("恭喜获得", 0.5, 0.2), _box("请点击任一处", 0.5, 0.9)))
-        self.assertIsNone(m.decide(_diamond_page(claimable=False)))
+        self.assertEqual(m.decide(_diamond_page(claimable=False)).target_label, "资源")  # then the 资源 tab
+        self.assertIsNone(m.decide(_resource_page(claimable=False)))
         self.assertIn("已领取每日免费钻石", m.report.to_detailed_markdown())
 
     def test_already_claimed_today(self) -> None:
         m = self._to_diamond_tab()
-        self.assertIsNone(m.decide(_diamond_page(claimable=False)))
-        self.assertIn("今天已经领过，13:44:23 后可再领", m.report.to_detailed_markdown())
+        self.assertEqual(m.decide(_diamond_page(claimable=False)).target_label, "资源")
+        self.assertIsNone(m.decide(_resource_page(claimable=False)))
+        md = m.report.to_detailed_markdown()
+        self.assertIn("今天已经领过，13:44:23 后可再领", md)
+        self.assertIn("「资源」每日免费赠礼：今天已经领过，23:59:10 后可再领", md)
+
+    def test_resource_tab_daily_gift_is_claimed(self) -> None:
+        """Live 2026-12-14: the 「资源」 tab's 「每日免费赠礼」 was never claimed (only 钻石 was visited)."""
+        m = self._to_diamond_tab()
+        self.assertEqual(m.decide(_diamond_page(claimable=False)).target_label, "资源")
+        page = _resource_page()
+        plan = m.decide(page)
+        self.assertEqual(plan.target_label, "领取")
+        self.assertAlmostEqual(_norm(plan)[0], 0.347, delta=0.01)
+        self.assertAlmostEqual(_norm(plan)[1], 0.589, delta=0.01)
+        self.assertTrue(m.guard.verify_click(page, plan).allowed)
+        m.decide(_obs(_box("恭喜获得", 0.5, 0.2), _box("请点击任一处", 0.5, 0.9)))
+        self.assertIsNone(m.decide(_resource_page(claimable=False)))
+        self.assertIn("已领取「资源」每日免费赠礼", m.report.to_detailed_markdown())
+
+    def test_priced_resource_cards_stay_blocked(self) -> None:
+        m = self._to_diamond_tab()
+        page = _resource_page()
+        price = find_box(page, ("1050",), exact=True)
+        buy = ActionPlan(kind=ActionKind.CLICK, state=ScreenState.DAILY_REWARDS, reason="x",
+                         target_px=price.bbox.center, target_label="1050", matched_box=price)
+        self.assertFalse(m.guard.verify_click(page, buy).allowed)
 
     def test_priced_cards_and_tab_off_the_page_stay_blocked(self) -> None:
         m = self._to_diamond_tab()

@@ -932,12 +932,15 @@ def extract_claim_buttons(
     return tuple(out)
 
 
-def extract_reward_badges(cropped_rgb: np.ndarray) -> tuple[tuple[float, float], ...]:
+def extract_reward_badges(cropped_rgb: np.ndarray, *, large: bool = False) -> tuple[tuple[float, float], ...]:
     """Centres of the small orange gift badges the game puts on anything claimable.
 
-    On a 1136x640 canvas a badge is a 14-19 px orange disc with 90-150 orange pixels (任务 tabs,
-    公会签到 bingo lines, 公会挖矿 rows, 竞技场每日奖励; live frames 2026-12-11). Callers only
-    look inside the area where a page's badges can be, because busy artwork can match too.
+    On a 1136x640 canvas a badge is a 14-20 px orange disc with 90-150 orange pixels (任务 tabs,
+    公会签到 bingo lines, 公会挖矿 rows, 竞技场每日奖励; live frames 2026-12-11); the 贡献奖励
+    chests carry bigger ones, 20 px with 214-222 (live 2026-12-14: all four dropped as too big,
+    so the chests were never claimed). Those come back only with `large=True` (200-260 px), kept
+    apart because that size also matches artwork on 68 of that day's frames (top bar, lobby).
+    Callers only look inside the area where a page's badges can be.
     """
     ch, cw, _ = cropped_rgb.shape
     if cw < 300 or ch < 200:
@@ -950,7 +953,10 @@ def extract_reward_badges(cropped_rgb: np.ndarray) -> tuple[tuple[float, float],
     out: list[tuple[float, float]] = []
     for i in range(1, n):
         w, h, area = stats[i][2], stats[i][3], stats[i][4]
-        if not (75 * k * k <= area <= 200 * k * k and 12 * k <= w <= 22 * k and 12 * k <= h <= 22 * k):
+        lo, hi = (200, 260) if large else (75, 200)
+        if not (lo * k * k < area <= hi * k * k if large else lo * k * k <= area <= hi * k * k):
+            continue
+        if not (12 * k <= w <= 22 * k and 12 * k <= h <= 22 * k):
             continue
         if not 0.7 <= w / max(h, 1) <= 1.4:
             continue

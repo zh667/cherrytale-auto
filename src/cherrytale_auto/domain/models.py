@@ -118,6 +118,8 @@ class FrameObservation:
     claim_buttons: tuple[tuple[float, float, bool], ...] = ()
     # Centres of the small orange "reward ready" gift badges anywhere on the canvas.
     reward_badges: tuple[tuple[float, float], ...] = ()
+    # Same badges, a size up (200-260 px): only the 贡献奖励 chests use these (live 2026-12-14).
+    large_reward_badges: tuple[tuple[float, float], ...] = ()
     # `< 讨伐` map: fill of the selected sub-chapter's star bar (1.0 = all 18 stars), and the stars
     # under each stage row of the right-hand book as (row norm_y, earned 0..3), top to bottom.
     area_star_fill: float | None = None
@@ -155,6 +157,7 @@ class FrameObservation:
         welfare_badges: tuple[str, ...] = (),
         claim_buttons: tuple[tuple[float, float, bool], ...] = (),
         reward_badges: tuple[tuple[float, float], ...] = (),
+        large_reward_badges: tuple[tuple[float, float], ...] = (),
         area_star_fill: float | None = None,
         book_stage_stars: tuple[tuple[float, int], ...] = (),
     ) -> FrameObservation:
@@ -180,6 +183,7 @@ class FrameObservation:
             area_star_fill=area_star_fill,
             book_stage_stars=tuple(book_stage_stars),
             reward_badges=tuple(reward_badges),
+            large_reward_badges=tuple(large_reward_badges),
         )
 
 

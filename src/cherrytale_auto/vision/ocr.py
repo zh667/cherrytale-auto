@@ -152,6 +152,7 @@ class OcrEngine:
         welfare_badges = extract_welfare_tab_badges(rgb, viewport, box_tuple)
         claim_buttons = extract_claim_buttons(rgb, viewport, box_tuple)
         reward_badges = extract_reward_badges(rgb)
+        large_reward_badges = extract_reward_badges(rgb, large=True)
         area_star_fill = extract_area_star_fill(rgb, box_tuple)
         book_stage_stars = extract_book_stage_stars(rgb, box_tuple)
 
@@ -175,6 +176,7 @@ class OcrEngine:
             welfare_badges=welfare_badges,
             claim_buttons=claim_buttons,
             reward_badges=reward_badges,
+            large_reward_badges=large_reward_badges,
             area_star_fill=area_star_fill,
             book_stage_stars=book_stage_stars,
         )
