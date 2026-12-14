@@ -207,9 +207,19 @@ class GuildDonateOncePerDayTest(unittest.TestCase):
         m, report = _machine(claim_guild_gold_donate=True)
         m.decide(_obs(*GUILD_MAIN))
         hall = tuple(b for b in GUILD_HALL if "捐献次数" not in b.text)
-        plan = m.decide(_obs(*hall))
-        self.assertNotEqual(plan.target_label if plan else "", "捐献")
+        for _ in range(3):
+            plan = m.decide(_obs(*hall))
+            self.assertNotEqual(plan.target_label if plan else "", "捐献")
         self.assertIn("没读到「捐献次数」", report.to_detailed_markdown())
+
+    def test_hall_still_loading_is_looked_at_again(self) -> None:
+        """Live 2026-12-14: the first 公会大厅 frame had no donation panel yet."""
+        m, report = _machine(claim_guild_gold_donate=True)
+        m.decide(_obs(*GUILD_MAIN))
+        loading = (_box("公会大厅", 0.083, 0.033), _box("Lv.9", 0.30, 0.20), _box("7400/180000", 0.40, 0.25))
+        self.assertEqual(m.decide(_obs(*loading)).kind, ActionKind.WAIT)
+        self.assertEqual(m.decide(_obs(*GUILD_HALL)).target_label, "捐献")
+        self.assertNotIn("没读到", report.to_detailed_markdown())
 
 
 class GuildTest(unittest.TestCase):
@@ -541,6 +551,16 @@ class ArenaLiveTest(unittest.TestCase):
         for _ in range(4):
             self.assertEqual(m.decide(_obs(*blurry)).kind, ActionKind.WAIT)
         self.assertNotIn("没认出页面", m.report.to_detailed_markdown())
+
+    def test_loss_page_before_its_title_fades_in_counts_as_loss(self) -> None:
+        m, report = _arena(enable_pvp=True)
+        m.decide(_obs(*PVP_LIST))
+        early = (_box("召唤", 0.370, 0.702), _box("获得积分", 0.434, 0.941), _box("英雄", 0.643, 0.702))
+        plan = m.decide(_obs(*early))
+        self.assertAlmostEqual(_norm(plan)[0], 0.968, delta=0.01)
+        md = report.to_detailed_markdown()
+        self.assertIn("0胜 1负", md)
+        self.assertNotIn("胜负没认出来", md)
 
     def test_garbled_battle_win_title_counts_as_win(self) -> None:
         m, report = _arena(enable_pvp=True)

@@ -60,6 +60,8 @@ class _SubStep:
     mining_dispatched: bool = False
     # 任务 每日/每周 activity chests and 公会大厅 贡献奖励 chests clicked.
     chest_clicks: int = 0
+    # 公会大厅 frames looked at for 「捐献次数」 (live 2026-12-14: the first frame was still loading).
+    donate_looks: int = 0
     # 团队挖矿: rows opened on this screen of the list, slots clicked, result pending.
     team_tab_clicks: int = 0
     personal_tab_clicks: int = 0
@@ -1412,10 +1414,16 @@ class RewardsStateMachine:
             return self._decide_guild(step, obs, joined, state_enum)
 
         if phase == "donate":
-            step.sub_tab_idx += 1  # donate at most once per run
             # Once a day (user 2026-12-12). The counter shows the donations LEFT (`捐献次数：3/5`
             # after two); one 初级捐献 gives 10 contribution, enough for the 贡献奖励 chests.
             left = re.search(r"捐献次数[:：]?\s*(\d+)\s*/\s*(\d+)", joined)
+            if left is None and step.donate_looks < 2:
+                step.donate_looks += 1
+                return ActionPlan(
+                    kind=ActionKind.WAIT, state=state_enum,
+                    reason="【公会大厅】还没读到「捐献次数」，等页面加载完再看一次", wait_sec=1.0,
+                )
+            step.sub_tab_idx += 1  # donate at most once per run
             if left is None:
                 self._record(step, status="partial", skip_reason="公会捐献：没读到「捐献次数」，不确定今天捐没捐过，未捐献")
                 return self._decide_guild(step, obs, joined, state_enum)

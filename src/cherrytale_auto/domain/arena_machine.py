@@ -420,9 +420,13 @@ class ArenaStateMachine:
         # Settlement (live 竞技场 2026-12-11: `Battle Failed` + `获得积分 +7` + 召唤/英雄 shortcuts;
         # the hint `这场战斗你没有获得胜利` contains 胜利, and 获得积分 shows on wins and losses alike).
         # OCR garbles the English title (`BattueWin`, `BatteWin`), so match it loosely.
+        # The two 「召唤」「英雄」 shortcut buttons are only on the loss page, and they show before the
+        # `Battle Failed` title has faded in (live 2026-12-14: 「召唤」「获得积分」「英雄」 alone was
+        # reported as "胜负没认出来"). The lobby has the same icons, hence 获得积分.
+        words = {normalize_text(b.text) for b in obs.ocr_boxes}
         is_loss = bool(_LOSS_TITLE_RE.search(joined)) or any(
             k in joined for k in ("战斗失败", "挑战失败", "没有获得胜利")
-        )
+        ) or ("获得积分" in joined and ({"召唤", "英雄"} <= words or "召唤更多英雄" in joined))
         is_win = not is_loss and (
             bool(_WIN_TITLE_RE.search(joined))
             or any(k in joined for k in ("victory", "战斗胜利", "挑战成功", "排名提升"))
