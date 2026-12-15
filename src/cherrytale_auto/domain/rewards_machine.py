@@ -56,6 +56,11 @@ class _SubStep:
     tab_popup: bool = False
     tab_reclicks: int = 0
     collapse_tries: int = 0
+    # Right-hand list as it was when a tab was clicked; the tab counts as open once it changed.
+    tab_sig: tuple[str, ...] | None = None
+    tab_waits: int = 0
+    tab_sig_reclicked: bool = False
+    friend_retries: int = 0
     # 公会签到: daily sign-in clicked; bingo line rewards already clicked (badge positions).
     signed: bool = False
     bingo_clicked: list[str] = field(default_factory=list)
@@ -267,13 +272,16 @@ class RewardsStateMachine:
                 or acfg.claim_guild_team_mining
             ):
                 steps.append(_SubStep("guild", "公会签到/金币捐献/挖矿", ("公会",), max_ticks=80))
-            if acfg.claim_ceremony_pass:
-                # 征途指引 is a tab of the 任务 page (冒险里程 lives in 福利, see `_decide_welfare`).
-                steps.append(
-                    _SubStep("ceremony", "征途指引任务奖励", ("任务",), max_ticks=20, tabs=("征途指引",))
-                )
             if acfg.claim_free_gift_pack:
                 steps.append(_SubStep("free_gift", "特惠礼包免费礼/每日免费钻石", ("特惠礼包",), max_ticks=80))
+            if acfg.claim_ceremony_pass:
+                # 征途指引 is a tab of the 任务 page (冒险里程 lives in 福利, see `_decide_welfare`).
+                # After the steps above: it also takes every badged tab, and 好友 gifts, guild
+                # donations and the like finish daily/weekly tasks after the first 任务 visit
+                # (live 2026-12-15: rows finished by them were left).
+                steps.append(
+                    _SubStep("ceremony", "征途指引任务奖励", ("任务",), max_ticks=30, tabs=("征途指引",))
+                )
             if acfg.claim_mail:
                 # Last: the steps above can trigger reward mails (achievements, guild), and the
                 # arena's daily ranking reward is mailed at 23:00 while the run may be going.
@@ -978,6 +986,29 @@ class RewardsStateMachine:
                     step, again, state_enum, f"【任务领奖】弹窗打断了切换，重新点开「{step.cur_tab}」", wait_sec=1.0
                 )
 
+        if step.tab_sig is not None:
+            # live 2026-12-15: 每周 was clicked, the next frame still showed 每日's list, and 每周
+            # was counted as checked with its rewards left. Wait until the list changes.
+            if step.tab_sig and self._mission_list_sig(obs) == step.tab_sig:
+                if step.tab_waits < 2:
+                    step.tab_waits += 1
+                    return ActionPlan(
+                        kind=ActionKind.WAIT,
+                        state=state_enum,
+                        reason=f"【任务领奖】「{step.cur_tab}」页还没切过来，再看一次",
+                        wait_sec=1.0,
+                    )
+                # Live 2026-12-15: the 公会 click went to a reward popup closing over it; the
+                # page stayed on 每周 for three frames. Click the tab once more.
+                again = find_box(obs, (step.cur_tab,), roi=(0.0, 0.08, 0.32, 0.95), exact=True)
+                if again is not None and not step.tab_sig_reclicked:
+                    step.tab_sig_reclicked = True
+                    step.tab_waits = 0
+                    return self._click(
+                        step, again, state_enum, f"【任务领奖】「{step.cur_tab}」没切过来，再点一次", wait_sec=1.0
+                    )
+            step.tab_sig = None
+
         if step.cur_tab and step.cur_tab not in step.done_tabs:
             buttons = [
                 b
@@ -1028,22 +1059,25 @@ class RewardsStateMachine:
                 step.done_tabs.append(step.cur_tab)
 
         # Labels with the orange badge hold claimable rows, including 主线's sub-pages
-        # (live 2026-12-11: 知己知彼 had a 100-diamond row the bot never opened).
-        for lab in self._badged_left_labels(obs):
-            if lab.text not in step.done_tabs and step.extra_tabs < 6:
+        # (live 2026-12-11: 知己知彼 had a 100-diamond row the bot never opened). 征途指引 unfolds
+        # nine sub-pages that push 每周 / 公会 / 主线 off-screen (live 2026-12-15: opened first
+        # because its badge was higher up, and 每周 was then never found): it goes last.
+        badged = [lab for lab in self._badged_left_labels(obs) if lab.text not in step.done_tabs]
+        journey = [lab for lab in badged if normalize_text(lab.text).startswith("征途指引")]
+        for lab in [lab for lab in badged if lab not in journey]:
+            if step.extra_tabs < 8:
                 step.extra_tabs += 1
-                step.cur_tab = lab.text
-                step.tab_claims = 0
-                return self._click(
-                    step, lab, state_enum, f"【任务领奖】「{lab.text}」有可领奖励角标，点开检查", wait_sec=1.0
-                )
+                return self._open_mission_tab(step, lab, obs, state_enum, f"「{lab.text}」有可领奖励角标，点开检查")
 
         for tab in step.tabs:
             box = tab_boxes.get(tab)
             if tab not in step.done_tabs and box is not None:
-                step.cur_tab = tab
-                step.tab_claims = 0
-                return self._click(step, box, state_enum, f"【任务领奖】切换到「{tab}」页签检查可领奖励", wait_sec=1.0)
+                return self._open_mission_tab(step, box, obs, state_enum, f"切换到「{tab}」页签检查可领奖励")
+
+        for lab in journey:
+            if step.extra_tabs < 8:
+                step.extra_tabs += 1
+                return self._open_mission_tab(step, lab, obs, state_enum, f"「{lab.text}」有可领奖励角标，点开检查")
 
         missing = [t for t in step.tabs if t not in step.done_tabs]
         if missing and step.collapse_tries < 2:
@@ -1068,6 +1102,26 @@ class RewardsStateMachine:
                 action=f"检查任务页「{'、'.join(step.tabs)}」：没有可领取的任务奖励",
             )
         return None
+
+    @staticmethod
+    def _mission_list_sig(obs: FrameObservation) -> tuple[str, ...]:
+        """The 任务 page's right-hand list, without numbers (timers and counters tick on)."""
+        return tuple(
+            normalize_text(b.text)
+            for b in obs.ocr_boxes
+            if b.norm_x >= 0.30 and 0.15 <= b.norm_y <= 0.95 and not any(c.isdigit() for c in b.text)
+        )
+
+    def _open_mission_tab(
+        self, step: _SubStep, box: OcrBox, obs: FrameObservation, state_enum: ScreenState, why: str
+    ) -> ActionPlan:
+        # The page opens on 每日: the first tab clicked may already be showing, nothing to wait for.
+        step.tab_sig = self._mission_list_sig(obs) if step.cur_tab else None
+        step.tab_waits = 0
+        step.tab_sig_reclicked = False
+        step.cur_tab = box.text
+        step.tab_claims = 0
+        return self._click(step, box, state_enum, f"【任务领奖】{why}", wait_sec=1.0)
 
     def _decide_mail(
         self, step: _SubStep, obs: FrameObservation, joined: str, state_enum: ScreenState
@@ -1246,14 +1300,31 @@ class RewardsStateMachine:
         if any(_ZERO_FRIENDS_RE.search(b.text) for b in obs.ocr_boxes):
             self._record(step, status="skipped", skip_reason=f"{step.title}：好友列表为空（0 位好友），没有可收送的礼物")
             return None
-        for idx, label in enumerate(("一键领取", "一键赠送")):
+        # OCR often drops the 一 (live 2026-12-15: 「键领取」, so 一键领取 was never pressed).
+        for idx, labels in enumerate((("一键领取", "键领取"), ("一键赠送", "键赠送"))):
             if step.sub_tab_idx != idx:
                 continue
             step.sub_tab_idx += 1
-            btn = find_box(obs, (label,), roi=(0.60, 0.85, 1.0, 1.0), exact=True)
+            label = labels[0]
+            btn = find_box(obs, labels, roi=(0.60, 0.85, 1.0, 1.0), exact=True)
             if btn is not None:
                 step.claimed = True
                 return self._click(step, btn, state_enum, f"【好友】点击「{label}」", wait_sec=1.0)
+        # A press right after the gift popups close can be lost (live 2026-12-15: 一键赠送 did
+        # nothing, one friend kept 「赠送」). A row still showing 「领取」 / 「赠送」 (done rows read
+        # 已领取 / 已赠送) gets its one-touch button again.
+        if step.claimed and step.friend_retries < 2:
+            for row_label, labels in (("领取", ("一键领取", "键领取")), ("赠送", ("一键赠送", "键赠送"))):
+                rows = [
+                    b for b in obs.ocr_boxes
+                    if normalize_text(b.text) == row_label and b.norm_x >= 0.78 and 0.15 <= b.norm_y <= 0.85
+                ]
+                btn = find_box(obs, labels, roi=(0.60, 0.85, 1.0, 1.0), exact=True)
+                if rows and btn is not None:
+                    step.friend_retries += 1
+                    return self._click(
+                        step, btn, state_enum, f"【好友】还有好友显示「{row_label}」，再点一次「{labels[0]}」", wait_sec=1.0
+                    )
         if step.claimed:
             self._record(
                 step,

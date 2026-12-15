@@ -48,7 +48,7 @@ class MissionSubTabTest(unittest.TestCase):
     def test_badged_sub_page_is_opened_and_only_lit_row_claimed(self) -> None:
         m, report = _machine(claim_daily_weekly_missions=True)
         m.decide(_obs(*LIVE_LOBBY))
-        self.assertEqual(m.decide(_px(_obs(*MAINQ), **MAINQ_PX)).target_label, "主线")
+        self.assertEqual(m.decide(_px(_obs(*DAILY_DONE), **DAILY_DONE_PX)).target_label, "主线")
         self.assertEqual(m.decide(_px(_obs(*MAINQ), **MAINQ_PX)).target_label, "知己知彼")
         plan = m.decide(_px(_obs(*ZJZB), **ZJZB_PX))
         self.assertEqual(plan.target_label, "领取")
@@ -86,8 +86,8 @@ class SlowRepaintClaimTest(unittest.TestCase):
     def test_claim_still_showing_one_frame_later_is_confirmed_by_the_next(self) -> None:
         m, report = _machine(claim_daily_weekly_missions=True)
         m.decide(_obs(*LIVE_LOBBY))
-        m.decide(_px(_obs(*MAINQ), **MAINQ_PX))
-        m.decide(_px(_obs(*MAINQ), **MAINQ_PX))
+        m.decide(_px(_obs(*DAILY_DONE), **DAILY_DONE_PX))  # 主线
+        m.decide(_px(_obs(*MAINQ), **MAINQ_PX))  # 知己知彼
         self.assertEqual(m.decide(_px(_obs(*ZJZB), **ZJZB_PX)).target_label, "领取")
         # Live 2026-12-12: 1.2 s later the row still read 领取 (lit), one frame later COMPLETE.
         self.assertEqual(m.decide(_px(_obs(*ZJZB), **ZJZB_PX)).kind.value, "wait")
@@ -1148,3 +1148,101 @@ class ClaimPixelDetectorTest(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+# Live 2026-12-15 好友 page (friend names left out): OCR read 一键领取 as 「键领取」.
+FRIENDS = (
+    _box("好友", 0.059, 0.033), _box("好友列表", 0.098, 0.122), _box("收到申请", 0.272, 0.122),
+    _box("赠送", 0.845, 0.225), _box("领取", 0.951, 0.225), _box("已赠送", 0.845, 0.345),
+    _box("领取", 0.951, 0.359), _box("我的好友（20/50）", 0.232, 0.925), _box("一键赠送", 0.780, 0.938),
+    _box("键领取", 0.916, 0.938),
+)
+
+
+class FriendGiftsTest(unittest.TestCase):
+    def test_both_one_touch_buttons_are_pressed_when_ocr_drops_a_character(self) -> None:
+        m, report = _machine(claim_friend_gifts=True)
+        plan = m.decide(_obs(*FRIENDS))
+        self.assertAlmostEqual(_norm(plan)[0], 0.916, delta=0.01)  # 一键领取
+        plan = m.decide(_obs(*FRIENDS))
+        self.assertAlmostEqual(_norm(plan)[0], 0.780, delta=0.01)  # 一键赠送
+        # After both presses: rows done read 已领取 / 已赠送; one friend still showing 赠送 gets
+        # 一键赠送 pressed again (live: the first press right after the gift popups was lost).
+        left = tuple(
+            _box("已领取", b.norm_x, b.norm_y) if b.text == "领取"
+            else _box("已赠送", b.norm_x, b.norm_y + 0.01) if b.text == "已赠送" else b
+            for b in FRIENDS
+        )
+        plan = m.decide(_obs(*left))
+        self.assertAlmostEqual(_norm(plan)[0], 0.780, delta=0.01)
+        self.assertIn("再点一次", plan.reason)
+        done = tuple(_box("已赠送", b.norm_x, b.norm_y) if b.text == "赠送" else b for b in left)
+        m.decide(_obs(*done))
+        self.assertIn("已点击好友「一键领取」「一键赠送」", report.to_detailed_markdown())
+
+
+class ArenaAfterFightTest(unittest.TestCase):
+    def test_list_loading_after_a_fight_is_waited_for_and_wins_chest_opened(self) -> None:
+        """Live 2026-12-15: after the result the 竞技场 list showed its title and currencies only;
+        the sub-mode ended there and the 每日奖励 chest of the win was left to the player."""
+        from test_live_rewards import PVP_LIST, PVP_LOST
+
+        m, _ = _arena(enable_pvp=True)
+        self.assertEqual(m.decide(_obs(*PVP_LIST)).target_label, "挑战")
+        m.decide(_obs(*PVP_LOST))  # counted, then left
+        loading = (_box("竞技场", 0.071, 0.031), _box("58052+", 0.418, 0.031), _box("3650", 0.680, 0.031))
+        for _ in range(2):
+            self.assertEqual(m.decide(_obs(*loading)).kind.value, "wait")
+        plan = m.decide(_px(_obs(*ARENA_PAGE), badges=((0.329, 0.860),)))
+        self.assertEqual(plan.target_label, "每日奖励")
+
+
+# Live 2026-12-15 11:51: 每日 list already claimed; then 每周 with a ready row.
+TASK_TABS = (
+    _box("任务", 0.062, 0.034), _box("每日", 0.135, 0.197), _box("每周", 0.135, 0.300),
+    _box("征途指引", 0.136, 0.403), _box("主线", 0.136, 0.508), _box("公会", 0.135, 0.609),
+)
+DAILY_CLAIMED = TASK_TABS + (
+    _box("8/9", 0.293, 0.170), _box("礼尚往来", 0.266, 0.302), _box("好友赠礼3次", 0.289, 0.361),
+    _box("COMPLETE", 0.886, 0.358),
+)
+WEEKLY_READY = TASK_TABS + (
+    _box("每周活跃", 0.270, 0.302), _box("完成每日任务", 0.300, 0.361), _box("领取", 0.889, 0.358),
+)
+
+
+class MissionTabOrderTest(unittest.TestCase):
+    def test_tab_counts_only_once_its_list_shows_and_journey_guide_goes_last(self) -> None:
+        m, report = _machine(claim_daily_weekly_missions=True)
+        m.decide(_obs(*LIVE_LOBBY))
+        journey_badge = dict(badges=((0.20, 0.38),))  # 征途指引 badged: it would hide the tabs below
+        self.assertEqual(m.decide(_px(_obs(*DAILY_CLAIMED), **journey_badge)).target_label, "每日")
+        self.assertEqual(m.decide(_px(_obs(*DAILY_CLAIMED), **journey_badge)).target_label, "每周")
+        plan = m.decide(_px(_obs(*DAILY_CLAIMED), **journey_badge))  # still 每日's list
+        self.assertEqual(plan.kind.value, "wait")
+        self.assertIn("还没切过来", plan.reason)
+        plan = m.decide(_px(_obs(*WEEKLY_READY), buttons=((0.889, 0.358, True),), **journey_badge))
+        self.assertEqual(plan.target_label, "领取")
+        self.assertIn("「每周」", plan.reason)
+
+    def test_tab_that_does_not_open_is_clicked_once_more(self) -> None:
+        """Live 2026-12-15: the 公会 click landed on a closing reward popup; 每周 stayed."""
+        m, _ = _machine(claim_daily_weekly_missions=True)
+        m.decide(_obs(*LIVE_LOBBY))
+        m.decide(_obs(*DAILY_CLAIMED))  # 每日
+        self.assertEqual(m.decide(_obs(*DAILY_CLAIMED)).target_label, "每周")
+        for _ in range(2):
+            self.assertEqual(m.decide(_obs(*DAILY_CLAIMED)).kind.value, "wait")
+        plan = m.decide(_obs(*DAILY_CLAIMED))
+        self.assertEqual(plan.target_label, "每周")
+        self.assertIn("再点一次", plan.reason)
+        for _ in range(2):
+            self.assertEqual(m.decide(_obs(*DAILY_CLAIMED)).kind.value, "wait")
+        self.assertEqual(m.decide(_obs(*DAILY_CLAIMED)).target_label, "公会")  # gives up on it after that
+
+    def test_last_task_visit_comes_after_the_steps_that_finish_tasks(self) -> None:
+        m, _ = _machine(
+            claim_daily_weekly_missions=True, claim_friend_gifts=True, claim_guild_signin=True,
+            claim_free_gift_pack=True, claim_ceremony_pass=True, claim_mail=True,
+        )
+        self.assertEqual([s.key for s in m._steps], ["missions", "friends", "guild", "free_gift", "ceremony", "mail"])
