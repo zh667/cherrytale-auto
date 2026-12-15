@@ -124,6 +124,8 @@ class FrameObservation:
     # under each stage row of the right-hand book as (row norm_y, earned 0..3), top to bottom.
     area_star_fill: float | None = None
     book_stage_stars: tuple[tuple[float, int], ...] = ()
+    # 荣耀之巅 「跳过战斗演出」 switch: True on, False off, None not on screen / unreadable.
+    skip_anim_on: bool | None = None
 
     def button_lit(self, box: OcrBox) -> bool:
         """False only when the pixels say this claim button is greyed out (unknown counts as lit)."""
@@ -160,6 +162,7 @@ class FrameObservation:
         large_reward_badges: tuple[tuple[float, float], ...] = (),
         area_star_fill: float | None = None,
         book_stage_stars: tuple[tuple[float, int], ...] = (),
+        skip_anim_on: bool | None = None,
     ) -> FrameObservation:
         vp = viewport or Rect(0, 0, image_width, image_height)
         return cls(
@@ -184,6 +187,7 @@ class FrameObservation:
             book_stage_stars=tuple(book_stage_stars),
             reward_badges=tuple(reward_badges),
             large_reward_badges=tuple(large_reward_badges),
+            skip_anim_on=skip_anim_on,
         )
 
 

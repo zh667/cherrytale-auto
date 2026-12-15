@@ -21,7 +21,7 @@ TASK_TITLES_ZH: dict[str, str] = {
     "banquet_idle": "体力与挂机补给",
     "material": "素材关卡日常",
     "relic": "降临 · 遗迹日常",
-    "arena": "竞技日常（炼成阵/竞技/天命）",
+    "arena": "竞技日常（炼成阵/竞技场/天命/荣耀之巅）",
     "crusade": "主线讨伐",
     "universal_stages": "总关卡刷取清单",
     "awards": "奖励一键领取",
@@ -103,7 +103,7 @@ class RelicFarmConfig(BaseModel):
 
 
 class ArenaDailyConfig(BaseModel):
-    """Settings for Coliseum 3 daily modes (`失控炼成阵` / `竞技场` / `天命对决`)."""
+    """Settings for the 竞技 modes (`失控炼成阵` / `竞技场` / `天命对决` / `荣耀之巅`)."""
 
     enable_yimo: bool = True
     yimo_team_mode: Literal["auto_power", "player_custom"] = "auto_power"
@@ -116,6 +116,11 @@ class ArenaDailyConfig(BaseModel):
     # Verified optimal conclusion: losing against rank #1 vs lowest power yields identical loss rewards,
     # while fighting lowest power fulfills daily/weekly mission counts and gives upset win chances.
     on_all_opponents_stronger: Literal["fight_lowest", "skip_keep_streak"] = "fight_lowest"
+
+    # 荣耀之巅: three teams against three, 5 free matches a day; every match pays its reward, a lost one
+    # too (live 2026-12-15). `glory_skip_anim` switches the mode's own 「跳过战斗演出」 on.
+    enable_glory: bool = True
+    glory_skip_anim: bool = True
 
 
 class AwardsClaimConfig(BaseModel):

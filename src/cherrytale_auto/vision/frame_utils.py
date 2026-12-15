@@ -1031,6 +1031,45 @@ def extract_battle_auto_toggle(
     return (viewport.left + int(round(cx)), viewport.top + int(round(cy))), brightness
 
 
+# 荣耀之巅 mode page: the 「跳过战斗演出」 radio sits at a fixed spot left of its label (live
+# 2026-12-15, 100 % zoom): white disc (~252,255,246) = off, orange dot (~246,182,72) = on.
+# The label itself is no switch: a click on it started the 挑战 flow.
+SKIP_ANIM_SWITCH = (0.083, 0.817)
+
+
+def extract_skip_anim_switch(
+    cropped_rgb: np.ndarray,
+    ocr_boxes: tuple[OcrBox, ...],
+) -> bool | None:
+    """True/False for the 荣耀之巅 「跳过战斗演出」 switch, None when it is not on screen / unclear."""
+    ch, cw, _ = cropped_rgb.shape
+    label = next(
+        (
+            b
+            for b in ocr_boxes
+            if "跳过战斗演出" in b.text
+            and "已开启" not in b.text
+            and "已关闭" not in b.text
+            and 0.08 <= b.norm_x <= 0.22
+            and abs(b.norm_y - SKIP_ANIM_SWITCH[1]) <= 0.03
+        ),
+        None,
+    )
+    if label is None or cw < 300 or ch < 200:
+        return None
+    cx, cy = int(round(SKIP_ANIM_SWITCH[0] * cw)), int(round(SKIP_ANIM_SWITCH[1] * ch))
+    r = max(2, int(round(0.003 * cw)))
+    patch = cropped_rgb[max(cy - r, 0) : cy + r + 1, max(cx - r, 0) : cx + r + 1].astype(np.int16).reshape(-1, 3)
+    if patch.size == 0:
+        return None
+    red, green, blue = (float(v) for v in patch.mean(axis=0))
+    if red >= 200 and blue <= 150 and red - blue >= 80:
+        return True
+    if min(red, green, blue) >= 215:
+        return False
+    return None
+
+
 def extract_story_skip_button(
     cropped_rgb: np.ndarray,
     viewport: Rect,

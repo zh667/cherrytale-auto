@@ -56,7 +56,7 @@ TASK_SUBTITLES: dict[str, str] = {
     "banquet_idle": "每天两顿免费体力 + 挂机收益",
     "material": "0 体力，免扫荡券",
     "relic": "消耗体力",
-    "arena": "炼成阵 / 竞技场 / 天命对决",
+    "arena": "炼成阵 / 竞技场 / 天命对决 / 荣耀之巅",
     "crusade": "推图与补三星",
     "universal_stages": "在「关卡」页挑关卡加进来",
     "awards": "全部免费档，不花钻石",
@@ -419,16 +419,22 @@ def _arena(app: Any, p: QWidget) -> list[tuple[RowCard, bool]]:
     row_ref = c2.add_row("免费刷新上限", "当前列表对手战力全高于我方时，最多等待冷却刷新几次。", spin(du.var_arena_max_refresh, 0, 15, " 次"))
     row_fb = c2.add_row("刷新后仍全比我方高时", "败场奖励与对手排名无关，挑最低战力打满日常次数收益最高。", combo(du.var_arena_all_stronger, ARENA_FB_OPTS))
 
+    c3 = RowCard(FluentIcon.PEOPLE, "荣耀之巅", "三队对三队，每天免费 5 场，输了也发结算奖励", p)
+    sw_gl = switch(du.var_arena_glory)
+    c3.add_row("荣耀之巅（打完每日免费次数）", "一键组队补满三队后开始配对；从不点次数旁的「+」。", sw_gl)
+    row_gs = c3.add_row("打开「跳过战斗演出」", "游戏自带的开关，打开后不播战斗动画、直接出结果（实测一场约 20 秒，不开约 2～4 分钟）。", switch(du.var_glory_skip))
+
     def _sync(_: object = None) -> None:
         c1.set_row_visible(row_yt, sw_yimo.isChecked())
         has_match = sw_pvp.isChecked() or sw_wd.isChecked()
         c2.set_row_visible(row_ref, has_match)
         c2.set_row_visible(row_fb, has_match)
+        c3.set_row_visible(row_gs, sw_gl.isChecked())
 
-    for sw in (sw_yimo, sw_pvp, sw_wd):
+    for sw in (sw_yimo, sw_pvp, sw_wd, sw_gl):
         sw.checkedChanged.connect(_sync)
     _sync()
-    return [(c1, True), (c2, True)]
+    return [(c1, True), (c2, True), (c3, True)]
 
 
 def _crusade(app: Any, p: QWidget) -> list[tuple[RowCard, bool]]:

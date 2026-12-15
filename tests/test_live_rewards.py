@@ -485,7 +485,7 @@ def _arena(**flags: bool):
     from cherrytale_auto.domain.arena_machine import ArenaStateMachine
     from cherrytale_auto.domain.daily_models import ArenaDailyConfig
 
-    off = {"enable_yimo": False, "enable_pvp": False, "enable_wudou": False}
+    off = {"enable_yimo": False, "enable_pvp": False, "enable_wudou": False, "enable_glory": False}
     cfg = RunConfig(daily=DailyRoutineConfig(arena=ArenaDailyConfig(**{**off, **flags})))
     report = ExecutionReport()
     return ArenaStateMachine(cfg, DiamondSafetyGuard(RULES.safety), report), report

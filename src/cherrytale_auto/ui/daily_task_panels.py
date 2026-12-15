@@ -118,6 +118,8 @@ class DailyTaskSettingsState(QObject):
         self.var_yimo_boxes = ValueBox(True, emit)
         self.var_arena_pvp = ValueBox(True, emit)
         self.var_arena_wudou = ValueBox(True, emit)
+        self.var_arena_glory = ValueBox(True, emit)
+        self.var_glory_skip = ValueBox(True, emit)
         self.var_arena_max_refresh = ValueBox(5, emit)
         self.var_arena_all_stronger = ValueBox("挑全场最低战力打完日常次数（最优收益）", emit)
 
@@ -170,6 +172,7 @@ class DailyTaskSettingsState(QObject):
                     (self.var_arena_yimo, "失控炼成阵"),
                     (self.var_arena_pvp, "竞技场"),
                     (self.var_arena_wudou, "天命对决"),
+                    (self.var_arena_glory, "荣耀之巅"),
                 )
                 if flag.get()
             ]
@@ -243,6 +246,8 @@ class DailyTaskSettingsState(QObject):
             yimo_claim_boxes=bool(self.var_yimo_boxes.get()),
             enable_pvp=bool(self.var_arena_pvp.get()),
             enable_wudou=bool(self.var_arena_wudou.get()),
+            enable_glory=bool(self.var_arena_glory.get()),
+            glory_skip_anim=bool(self.var_glory_skip.get()),
             max_refresh_times=max(min(ref, 15), 0),
             on_all_opponents_stronger=(
                 "skip_keep_streak"

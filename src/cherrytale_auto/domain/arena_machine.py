@@ -21,7 +21,14 @@ from .safety import DiamondSafetyGuard, normalize_text
 
 _WIN_TITLE_RE = re.compile(r"ba[a-z]{0,4}win")
 _LOADING_RE = re.compile(r"^\d{1,3}%$")
-_MODE_TITLES = ("竞技场", "天命对决", "失控炼成阵", "竞技")
+_MODE_TITLES = ("竞技场", "天命对决", "失控炼成阵", "竞技", "荣耀之巅")
+# 荣耀之巅 pages, measured on the 1136x640 canvas (live 2026-12-15).
+_GLORY_ATTEMPTS_ROI = (0.15, 0.60, 0.35, 0.70)  # 「今日可挑战次数」 「4/ 5」; its 「+」 buys more: never
+_GLORY_CHALLENGE_ROI = (0.08, 0.66, 0.32, 0.80)
+_GLORY_SWITCH = (0.083, 0.817)  # 「跳过战斗演出」 radio; a click on its label started 挑战 instead
+_GLORY_TEAM_POWER_ROI = (0.40, 0.85, 0.62, 0.92)  # 「⚔217799」 under the 组队 field (0 is not read)
+_GLORY_RESULT_EXIT = (0.4595, 0.809)  # 积分结算: 统计 | 离开 (door) | 重新配对
+_GLORY_MAX_WAITS = 240  # 3 rounds of up to 180 s at X1 when the battles are played out
 
 
 def _page_title(obs: FrameObservation) -> str | None:
@@ -35,9 +42,13 @@ def _page_title(obs: FrameObservation) -> str | None:
 _LOSS_TITLE_RE = re.compile(r"ba[a-z]{0,4}fail")
 
 
+def _in_roi(b: OcrBox, roi: tuple[float, float, float, float]) -> bool:
+    return roi[0] <= b.norm_x <= roi[2] and roi[1] <= b.norm_y <= roi[3]
+
+
 @dataclass
 class _ArenaModeJob:
-    mode_key: Literal["yimo", "pvp", "wudou"]
+    mode_key: Literal["yimo", "pvp", "wudou", "glory"]
     title: str
     entry_label: str
     route_idx: int = 0
@@ -68,11 +79,18 @@ class _ArenaModeJob:
     daily_pending: tuple[float, float] | None = None
     daily_dead: list[tuple[float, float]] = field(default_factory=list)
     daily_tabs_seen: list[str] = field(default_factory=list)
+    # 荣耀之巅: 组队 page clicks for the match being prepared, frames the 组队 page stayed up after
+    # 开始配对, 开始配对 clicks in all, switch clicks.
+    team_fills: int = 0
+    next_team_clicks: int = 0
+    prep_frames: int = 0
+    starts: int = 0
+    switch_clicks: int = 0
 
 
 @dataclass
 class ArenaStateMachine:
-    """Visual state machine for Coliseum 3 daily modes (`失控炼成阵` / `竞技场` / `天命对决`)."""
+    """Visual state machine for the 竞技 daily modes (`失控炼成阵` / `竞技场` / `天命对决` / `荣耀之巅`)."""
 
     config: RunConfig
     guard: DiamondSafetyGuard
@@ -94,12 +112,14 @@ class ArenaStateMachine:
             self._jobs.append(_ArenaModeJob("pvp", "竞技场", "竞技场"))
         if acfg.enable_wudou:
             self._jobs.append(_ArenaModeJob("wudou", "天命对决", "天命对决"))
+        if acfg.enable_glory:
+            self._jobs.append(_ArenaModeJob("glory", "荣耀之巅", "荣耀之巅"))
         if not self._jobs:
             self._finished = True
             self.report.record_task(
                 "arena",
                 status="skipped",
-                skip_reason="未勾选任何竞技子玩法（炼成阵/竞技场/天命对决），已跳过",
+                skip_reason="未勾选任何竞技子玩法（炼成阵/竞技场/天命对决/荣耀之巅），已跳过",
             )
 
     @property
@@ -162,6 +182,11 @@ class ArenaStateMachine:
         pop = try_dismiss_reward_or_popup(obs, self.guard, state=state_enum)
         if pop is not None:
             return pop
+
+        # 荣耀之巅 has its own pages; the generic battle code below would take its mode page's
+        # 「跳过战斗演出」 label for a skip button (and that label click starts a match).
+        if job.mode_key == "glory":
+            return self._decide_glory(job, obs, joined, state_enum)
 
         # 失控炼成阵 battles have a top-left "Skip" (跳过该场次战斗, added with the 炼成阵 update):
         # a fight run out at X1 took ~4 minutes (live 2026-12-12), so skip it right away.
@@ -916,6 +941,217 @@ class ArenaStateMachine:
                 wait_sec=1.3,
             )
         return None
+
+    def _glory_give_up(self, job: _ArenaModeJob, obs: FrameObservation, why: str) -> ActionPlan | None:
+        self._rec(job, status="partial" if job.fights_done else "skipped", skip_reason=why)
+        self._next_job()
+        return self.decide(obs)
+
+    def _decide_glory(
+        self, job: _ArenaModeJob, obs: FrameObservation, joined: str, state_enum: ScreenState
+    ) -> ActionPlan | None:
+        """荣耀之巅: mode page 「挑战」 → 组队 (three teams: 一键组队 / 下一队 / 开始配对) → matching,
+        three battles (VERSUS, Round N, WIN / LOSE) → rank card 「点选任一处继续」 (the popup
+        handler taps it) → 积分结算 (第1~3场 胜利/失败, total, rewards) → door back to the mode page.
+        Only the free daily attempts are used; the 「+」 next to them is never touched."""
+        title = _page_title(obs)
+
+        if "游戏暂停" in joined:
+            cont = find_box(obs, ("继续",), exact=True)
+            if cont is not None:
+                return ActionPlan(
+                    kind=ActionKind.CLICK,
+                    state=state_enum,
+                    reason="【荣耀之巅】战斗被暂停，点击「继续」（不点离开，离开等于认输）",
+                    target_px=cont.bbox.center,
+                    target_label=cont.text,
+                    matched_box=cont,
+                    wait_sec=1.0,
+                )
+
+        # Match result.
+        if "积分结算" in joined and ("重新配对" in joined or "积分总和" in joined):
+            job.ticks_idle = 0
+            if job.battle_pending:
+                job.battle_pending = False
+                job.battle_waits = 0
+                job.fights_done += 1
+                rounds = sorted(
+                    (b for b in obs.ocr_boxes if normalize_text(b.text) in ("胜利", "失败") and 0.36 <= b.norm_y <= 0.42),
+                    key=lambda b: b.norm_x,
+                )
+                won = sum(1 for b in rounds if normalize_text(b.text) == "胜利")
+                overall = next(
+                    (
+                        normalize_text(b.text)
+                        for b in obs.ocr_boxes
+                        if normalize_text(b.text) in ("胜利", "失败") and 0.43 <= b.norm_y <= 0.48 and b.norm_x < 0.45
+                    ),
+                    None,
+                )
+                if overall is None and len(rounds) == 3:
+                    overall = "胜利" if won >= 2 else "失败"
+                pts = next(
+                    (
+                        b.text.strip()
+                        for b in obs.ocr_boxes
+                        if re.fullmatch(r"[+-]?\d{1,4}", b.text.strip()) and 0.43 <= b.norm_y <= 0.48 and b.norm_x > 0.55
+                    ),
+                    None,
+                )
+                if overall == "胜利":
+                    job.wins += 1
+                elif overall == "失败":
+                    job.losses += 1
+                detail = f"三队 {won} 胜 {len(rounds) - won} 负" if len(rounds) == 3 else "各队胜负没读全"
+                self._rec(
+                    job,
+                    status="completed",
+                    action=(
+                        f"「荣耀之巅」完成第 {job.fights_done} 场配对：{overall or '胜负没认出来'}（{detail}"
+                        + (f"，积分 {pts}" if pts and pts != "0" else "")
+                        + f"；累计 {job.wins}胜 {job.losses}负）"
+                    ),
+                    reward="荣耀之巅结算奖励（输了也发）",
+                )
+            # The door, not 「重新配对」: the attempts left are read again on the mode page.
+            return ActionPlan(
+                kind=ActionKind.CLICK,
+                state=state_enum,
+                reason="【荣耀之巅】积分结算看完，点「离开」回荣耀之巅首页",
+                target_px=obs.viewport.to_px(*_GLORY_RESULT_EXIT),
+                target_label="离开结算",
+                wait_sec=1.6,
+            )
+
+        # 组队: three teams; the game keeps them between matches and opens on the last one.
+        on_prep = title == "组队" and find_box(obs, ("队伍1",)) is not None and (
+            "开始配对" in joined or "下一队" in joined
+        )
+        if on_prep:
+            job.ticks_idle = 0
+            if job.battle_pending:
+                # Matching runs on this page, and it flashes up again between the last battle and
+                # the rank card (live 2026-12-15): never start another match from it.
+                job.prep_frames += 1
+                if job.prep_frames <= 8:
+                    return ActionPlan(
+                        kind=ActionKind.WAIT, state=state_enum, reason="【荣耀之巅】配对中 / 等待对决…", wait_sec=2.0
+                    )
+                job.battle_pending = False  # the 开始配对 click did not take
+            job.prep_frames = 0
+            power = next(
+                (
+                    int(m.group(1))
+                    for b in obs.ocr_boxes
+                    if _in_roi(b, _GLORY_TEAM_POWER_ROI) and (m := re.search(r"(\d{3,})", b.text)) is not None
+                ),
+                None,
+            )
+            one_touch = find_box(obs, ("一键组队",), exact=True)
+            if power is None and one_touch is not None and job.team_fills < 6:
+                job.team_fills += 1
+                return ActionPlan(
+                    kind=ActionKind.CLICK,
+                    state=state_enum,
+                    reason="【荣耀之巅】这一队还是空的，点「一键组队」",
+                    target_px=one_touch.bbox.center,
+                    target_label=one_touch.text,
+                    matched_box=one_touch,
+                    wait_sec=1.2,
+                )
+            nxt = find_box(obs, ("下一队",), exact=True)
+            if nxt is not None and job.next_team_clicks < 3:
+                job.next_team_clicks += 1
+                return ActionPlan(
+                    kind=ActionKind.CLICK,
+                    state=state_enum,
+                    reason="【荣耀之巅】这一队已上阵，点「下一队」",
+                    target_px=nxt.bbox.center,
+                    target_label=nxt.text,
+                    matched_box=nxt,
+                    wait_sec=1.2,
+                )
+            start = find_box(obs, ("开始配对",), exact=True)
+            if start is None or power is None:
+                return self._glory_give_up(job, obs, "「荣耀之巅」组队页三队没排满（英雄不够或页面没认出），已跳过")
+            if job.starts >= job.fights_done + 2:
+                return self._glory_give_up(job, obs, f"「荣耀之巅」点了「开始配对」没开打，已停止（已打 {job.fights_done} 场）")
+            job.starts += 1
+            job.battle_pending = True
+            job.battle_waits = 0
+            job.team_fills = 0
+            job.next_team_clicks = 0
+            return ActionPlan(
+                kind=ActionKind.CLICK,
+                state=state_enum,
+                reason=f"【荣耀之巅】三队就绪（当前队战力 {power:,}），点「开始配对」",
+                target_px=start.bbox.center,
+                target_label=start.text,
+                matched_box=start,
+                wait_sec=3.0,
+            )
+
+        # Mode page.
+        if title == normalize_text("荣耀之巅"):
+            job.entry_wait = 0
+            rem = extract_remaining_attempts(obs, roi=_GLORY_ATTEMPTS_ROI)
+            if rem is None:
+                job.ticks_idle += 1
+                if job.ticks_idle > 4:
+                    return self._glory_give_up(job, obs, "「荣耀之巅」首页没读到今日可挑战次数，已跳过")
+                return ActionPlan(kind=ActionKind.WAIT, state=state_enum, reason="【荣耀之巅】首页还没加载完，再看一次", wait_sec=1.0)
+            job.ticks_idle = 0
+            if job.battle_pending:
+                job.battle_pending = False  # back on the mode page without a 积分结算 seen
+            if rem[0] == 0:
+                if job.fights_done == 0:
+                    self._rec(job, status="completed", action="「荣耀之巅」今日免费挑战次数已打完（0/5），绝不花钻买次数")
+                self._next_job()
+                return self.decide(obs)
+            if self.config.daily.arena.glory_skip_anim and obs.skip_anim_on is False and job.switch_clicks < 2:
+                job.switch_clicks += 1
+                return ActionPlan(
+                    kind=ActionKind.CLICK,
+                    state=state_enum,
+                    reason="【荣耀之巅】按设定打开「跳过战斗演出」（只是不播战斗动画）",
+                    target_px=obs.viewport.to_px(*_GLORY_SWITCH),
+                    target_label="跳过战斗演出开关",
+                    wait_sec=1.0,
+                )
+            btn = find_box(obs, ("挑战",), exact=True, roi=_GLORY_CHALLENGE_ROI)
+            if btn is None:
+                job.ticks_idle += 1
+                if job.ticks_idle > 4:
+                    return self._glory_give_up(job, obs, "「荣耀之巅」首页没找到「挑战」按钮，已跳过")
+                return ActionPlan(kind=ActionKind.WAIT, state=state_enum, reason="【荣耀之巅】再看一次「挑战」按钮", wait_sec=1.0)
+            job.team_fills = 0
+            job.next_team_clicks = 0
+            return ActionPlan(
+                kind=ActionKind.CLICK,
+                state=state_enum,
+                reason=f"【荣耀之巅】今日还可挑战 {rem[0]}/{rem[1]} 次，点「挑战」去组队",
+                target_px=btn.bbox.center,
+                target_label=btn.text,
+                matched_box=btn,
+                wait_sec=2.5,
+            )
+
+        # Matching, VERSUS, battles, banners, loading: wait for the result.
+        if job.battle_pending:
+            job.battle_waits += 1
+            if job.battle_waits <= _GLORY_MAX_WAITS:
+                return ActionPlan(
+                    kind=ActionKind.WAIT, state=state_enum, reason="【荣耀之巅】三场对决进行中，等待结算…", wait_sec=3.0
+                )
+            job.battle_pending = False
+            return self._glory_give_up(job, obs, f"「荣耀之巅」对决等了太久没看到结算，已停止（已打 {job.fights_done} 场）")
+
+        plan = self._navigate_to_coliseum_mode(job, obs, joined, state_enum)
+        if plan is not None:
+            return plan
+        self._next_job()
+        return self.decide(obs)
 
     def _resolve_challenge_button_for_row(
         self, obs: FrameObservation, power_box: OcrBox
