@@ -288,9 +288,11 @@ class ArenaStateMachine:
             job.idle_frames = 0
             return plan
         # A page that names itself before its content loads (live 天命对决 2026-12-12: title and
-        # currencies only) gets a few more looks before the sub-mode is given up.
+        # currencies only) gets a few more looks before the sub-mode is given up. Also after a
+        # fight (live 竞技场 2026-12-15: the list loading after the result ended the sub-mode, and
+        # the 每日奖励 chest of that win was left for the player).
         job.idle_frames += 1
-        if job.idle_frames <= 3 and not job.reported:
+        if job.idle_frames <= 3 and (not job.reported or job.fights_done > 0):
             return ActionPlan(
                 kind=ActionKind.WAIT,
                 state=state_enum,
