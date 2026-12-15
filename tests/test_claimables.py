@@ -496,6 +496,24 @@ class LoginBonusTest(unittest.TestCase):
         self.assertTrue(m.guard.verify_click(_obs(*gift), plan).allowed)
         self.assertEqual(m._steps[m._idx].route_idx, 0)
 
+    def test_step_leaves_the_account_page_a_stray_return_opened(self) -> None:
+        from cherrytale_auto.domain.models import ActionKind
+
+        # Live 2026-12-15 (labels only): the lobby avatar's 帐号 page.
+        account = (
+            _box("帐号", 0.060, 0.033), _box("帐号资讯", 0.074, 0.120), _box("玩家资讯", 0.084, 0.205),
+            _box("队伍情报", 0.083, 0.277), _box("系统设定", 0.074, 0.361), _box("战斗操作", 0.074, 0.453),
+            _box("创建时间", 0.229, 0.470), _box("主线完成度", 0.238, 0.528), _box("拥有角色", 0.229, 0.583),
+            _box("切换伺服器", 0.539, 0.945), _box("成就", 0.654, 0.945),
+        )
+        m, _ = _machine(claim_mail=True)
+        m.decide(_obs(*LIVE_LOBBY))  # clicks the 信箱 icon
+        self.assertEqual(m.decide(_obs(*account)).kind, ActionKind.WAIT)
+        plan = m.decide(_obs(*account))
+        self.assertEqual(plan.kind, ActionKind.CLICK)
+        self.assertIn(plan.target_label, ("返回", "返回主页"))
+        self.assertEqual(m._steps[m._idx].route_idx, 0)
+
     def test_mail_step_closes_the_popup_instead_of_waiting(self) -> None:
         from cherrytale_auto.domain.models import ActionKind
 

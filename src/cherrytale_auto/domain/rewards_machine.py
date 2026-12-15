@@ -116,7 +116,9 @@ _LOBBY_ICON_FALLBACK: dict[str, tuple[float, float]] = {
     "任务": (0.511, 0.977),
 }
 # Pages the game opens by itself (a shop push after the login popups): their top-left title.
-_PUSHED_PAGES = frozenset(normalize_text(t) for t in ("特惠礼包", "市集", "召唤"))
+# 帐号 is the lobby avatar's page: a page's 「返回」 arrow sits on the avatar, so a 返回 meant for a
+# page that has just closed opens it (live 2026-12-15: the 宴席 step waited 12 frames on it).
+_PUSHED_PAGES = frozenset(normalize_text(t) for t in ("特惠礼包", "市集", "召唤", "帐号"))
 # Supply ship (搜集物资) on the 辉煌航迹 map, bottom-left; shows a lock while not unlocked.
 _GRANDLINE_SHIP = (0.085, 0.895)
 _LEVEL_LOCK_RE = re.compile(r"(\d+)\s*级开放")
