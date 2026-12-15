@@ -28,13 +28,17 @@ from cherrytale_auto.domain.models import (
     StopReason,
 )
 from cherrytale_auto.domain.suite_coordinator import DailySuiteStateMachine
-from cherrytale_auto.vision.frame_utils import is_mostly_black, render_debug_overlay
+from cherrytale_auto.vision.frame_utils import frame_drift, is_mostly_black, render_debug_overlay
 
 
 # Frames in a row with the canvas not completely visible before stopping (about 10-20 s).
 VIEWPORT_INCOMPLETE_FRAMES = 6
 # Checks in a row with the session locked before stopping (a UAC prompt passes in a moment).
 SESSION_LOCKED_CHECKS = 3
+# A slow read (busy PC) can describe a page that is already gone; see `_stale_frame_gate`.
+STALE_CHECK_OCR_MS = 3000
+STALE_DRIFT = 25.0
+STALE_MAX_SKIPS = 2
 
 
 class WindowController(Protocol):
@@ -97,6 +101,8 @@ class CrusadeRunner:
         self._incomplete_frames = 0
         self._locked_checks = 0
         self._still_since_ts: float | None = None
+        self._stale_skips = 0
+        self._stale_check_ocr_ms = STALE_CHECK_OCR_MS
 
     @property
     def stats(self) -> RunStats:
@@ -197,6 +203,34 @@ class CrusadeRunner:
         self._emit_log("WARN", plan.reason)
         return plan
 
+    def _stale_frame_gate(self, image: Image.Image, observation: FrameObservation, ocr_ms: int) -> ActionPlan | None:
+        """After a slow read, look at the game again before acting on what was read.
+
+        Live 2026-12-15, PC busy (reads took 6-27 s): the page changed while a frame was read, so
+        the 「返回」 arrow meant for it landed on the lobby's avatar (opened 帐号资讯) and the next
+        click went nowhere; 2.5 minutes lost. The diamond guard also checks the frame that was read.
+        A changed screen drops the frame (the state machine never sees it); at most
+        `STALE_MAX_SKIPS` in a row, so a screen that never holds still is still played.
+        """
+        if ocr_ms < self._stale_check_ocr_ms or self._stale_skips >= STALE_MAX_SKIPS:
+            self._stale_skips = 0
+            return None
+        try:
+            drift = frame_drift(image, self._window.capture(), observation.viewport)
+        except Exception:
+            return None
+        if drift < STALE_DRIFT:
+            self._stale_skips = 0
+            return None
+        self._stale_skips += 1
+        self.stats.ticks += 1  # a frame looked at, as the state machine counts its own
+        return ActionPlan(
+            kind=ActionKind.WAIT,
+            state=self.stats.last_state,
+            reason=f"这一帧识字花了 {ocr_ms / 1000:.1f} 秒，其间画面已经变了（差异 {drift:.0f}），不按它操作，重新看一次",
+            wait_sec=0.2,
+        )
+
     def _viewport_gate(self, observation: FrameObservation, black: bool) -> ActionPlan | None:
         """In a Chrome window whose game canvas is not completely visible, do not act on a guess.
 
@@ -290,7 +324,11 @@ class CrusadeRunner:
             still_sec = max(now_ts - (self._still_since_ts or now_ts), 0.0)
             motion_desc = f"画面已静止 {still_sec:.1f} 秒"
 
-        plan = self._viewport_gate(observation, black) or self._machine.decide(observation)
+        plan = (
+            self._viewport_gate(observation, black)
+            or self._stale_frame_gate(image, observation, ocr_ms)
+            or self._machine.decide(observation)
+        )
         tick_no = self.stats.ticks
 
         vp = observation.viewport

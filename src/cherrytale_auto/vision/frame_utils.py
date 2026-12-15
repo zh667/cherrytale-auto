@@ -1157,6 +1157,22 @@ def compute_frame_hash(image: Image.Image) -> str:
     return hashlib.sha1(quantized).hexdigest()[:16]
 
 
+def frame_drift(before: Image.Image, after: Image.Image, viewport: Rect | None = None) -> float:
+    """How far two captures of the game differ: mean grey-level difference (0-255) at 64x36.
+
+    Live 2026-12-15 (99 consecutive frames): the same page with its idle animation stays at or
+    below ~18 (lobby, 特惠礼包, popups); a page change is 33 and up. Different sizes count as 255.
+    """
+    if before.size != after.size:
+        return 255.0
+    if viewport is not None:
+        box = (viewport.left, viewport.top, viewport.right, viewport.bottom)
+        before, after = before.crop(box), after.crop(box)
+    a = np.asarray(before.convert("L").resize((64, 36), Image.Resampling.BILINEAR), dtype=np.int16)
+    b = np.asarray(after.convert("L").resize((64, 36), Image.Resampling.BILINEAR), dtype=np.int16)
+    return float(np.abs(a - b).mean())
+
+
 def render_debug_overlay(
     image: Image.Image,
     observation: FrameObservation,

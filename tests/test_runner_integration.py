@@ -143,6 +143,50 @@ class TestRunnerIntegration(unittest.TestCase):
         self.assertNotEqual(stats.stop_reason, StopReason.VIEWPORT_INCOMPLETE)
         self.assertTrue(win.clicks)
 
+    def test_slow_read_of_a_page_that_changed_is_dropped(self) -> None:
+        """Live 2026-12-15: a 23 s read described a page that was gone; its click hit the lobby."""
+        page_a = Image.new("RGB", (1136, 640), (50, 60, 80))
+        page_b = Image.new("RGB", (1136, 640), (220, 200, 170))
+
+        def run(captures: list[Image.Image], check_ms: int = 0):
+            win = _FakeWindow()
+            seq = iter(captures + [captures[-1]] * 50)
+            win.capture = lambda: next(seq)  # type: ignore[method-assign]
+            ocr = _SequenceOcr([[_box("开始战斗", 860, 540)]])
+            r = CrusadeRunner(window=win, ocr=ocr, rules=self.rules, config=RunConfig(dry_run=False), clock=lambda: 100.0)
+            r._stale_check_ocr_ms = check_ms  # every read counts as slow
+            return win, r, [r.step_once() for _ in range(4)]
+
+        # read page A, the game shows page B by the time the read is done: no click on A's frame
+        win, r, plans = run([page_a, page_b])
+        self.assertEqual(plans[0].kind.value, "wait")
+        self.assertIn("画面已经变了", plans[0].reason)
+        self.assertEqual(plans[1].kind.value, "click")  # B read, B still there
+        self.assertEqual(len(win.clicks), sum(p.kind.value == "click" for p in plans))
+
+        # a screen that never holds still is dropped at most twice in a row, then played
+        win, r, plans = run([page_a, page_b, page_a, page_b, page_a, page_b, page_a, page_b, page_a])
+        self.assertEqual([p.kind.value for p in plans[:3]], ["wait", "wait", "click"])
+
+        # a fast read is acted on without a second look; so is a slow one whose page held
+        win, r, plans = run([page_a, page_b], check_ms=60_000)
+        self.assertEqual(plans[0].kind.value, "click")
+        win, r, plans = run([page_a])
+        self.assertEqual(plans[0].kind.value, "click")
+
+    def test_frame_drift_separates_a_page_change_from_animation(self) -> None:
+        from cherrytale_auto.application import runner as runner_mod
+        from cherrytale_auto.vision.frame_utils import frame_drift
+
+        a = Image.new("RGB", (1136, 640), (50, 60, 80))
+        shimmer = a.copy()
+        shimmer.paste((90, 100, 120), (500, 200, 700, 400))  # a small part moves
+        other = Image.new("RGB", (1136, 640), (200, 190, 160))
+        self.assertLess(frame_drift(a, shimmer), runner_mod.STALE_DRIFT)
+        self.assertGreaterEqual(frame_drift(a, other), runner_mod.STALE_DRIFT)
+        self.assertEqual(frame_drift(a, a.resize((1000, 600))), 255.0)
+        self.assertEqual(frame_drift(a, other, Rect(0, 0, 10, 10)), frame_drift(a.crop((0, 0, 10, 10)), other.crop((0, 0, 10, 10))))
+
     def test_locked_pc_stops_without_clicking_and_says_why(self) -> None:
         def run(locks: list[bool]):
             win = _FakeWindow()
