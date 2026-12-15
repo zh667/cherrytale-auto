@@ -838,6 +838,22 @@ class ArenaStateMachine:
                     wait_sec=min(rem_cd, 3.0),
                 )
 
+        # 天命对决 home: the `出战` button opens the opponent list. Exact labels only, so the
+        # `今日可挑战次数：4` caption next to it is never mistaken for a button. Checked before the
+        # powers are read: the home page can list last week's ranking with a 战力 on every row
+        # (live 2026-12-15), which is no opponent list (no 挑战 button per row).
+        enter_list = find_box(obs, ("出战", "进行竞技场挑战"), exact=True, roi=(0.55, 0.75, 1.0, 1.0))
+        if enter_list is not None and not self._row_challenge_buttons(obs):
+            return ActionPlan(
+                kind=ActionKind.CLICK,
+                state=state_enum,
+                reason=f"【{job.title}】点击「{enter_list.text}」打开候选对手列表",
+                target_px=enter_list.bbox.center,
+                target_label=enter_list.text,
+                matched_box=enter_list,
+                wait_sec=1.3,
+            )
+
         # BAAS-style Opponent Power Weak-Picking!
         self_power, opponents = parse_player_and_opponent_powers(obs)
         if self_power is not None:
@@ -926,20 +942,6 @@ class ArenaStateMachine:
                 wait_sec=1.6,
             )
 
-        # If on overview screen before entering opponent list (e.g. WuDou home has a "挑战" button to open list)
-        # 天命对决 home: the `出战` button opens the opponent list. Exact labels only, so the
-        # `今日可挑战次数：4` caption next to it is never mistaken for a button.
-        enter_list = find_box(obs, ("出战", "进行竞技场挑战"), exact=True, roi=(0.55, 0.75, 1.0, 1.0))
-        if enter_list is not None and not opponents:
-            return ActionPlan(
-                kind=ActionKind.CLICK,
-                state=state_enum,
-                reason=f"【{job.title}】点击「{enter_list.text}」打开候选对手列表",
-                target_px=enter_list.bbox.center,
-                target_label=enter_list.text,
-                matched_box=enter_list,
-                wait_sec=1.3,
-            )
         return None
 
     def _glory_give_up(self, job: _ArenaModeJob, obs: FrameObservation, why: str) -> ActionPlan | None:
@@ -1153,11 +1155,16 @@ class ArenaStateMachine:
         self._next_job()
         return self.decide(obs)
 
+    @staticmethod
+    def _row_challenge_buttons(obs: FrameObservation) -> list[OcrBox]:
+        """The per-row `挑战` buttons of an opponent list; never the `今日可挑战次数` caption."""
+        return [b for b in find_all_boxes(obs, ("挑战",), roi=(0.55, 0.14, 0.98, 0.94)) if "次数" not in b.text]
+
     def _resolve_challenge_button_for_row(
         self, obs: FrameObservation, power_box: OcrBox
     ) -> tuple[tuple[int, int], str]:
         """Find the '挑战' button aligned horizontally with `power_box`'s opponent card row."""
-        chal_btns = find_all_boxes(obs, ("挑战",), roi=(0.55, 0.14, 0.98, 0.94))
+        chal_btns = self._row_challenge_buttons(obs)
         aligned = [b for b in chal_btns if abs(b.norm_y - power_box.norm_y) <= 0.11]
         if aligned:
             best = min(aligned, key=lambda b: abs(b.norm_y - power_box.norm_y))

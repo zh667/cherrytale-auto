@@ -476,6 +476,37 @@ WUDOU_LIST = (
     _box("4/5", 0.519, 0.953, w=30),
     _box("排名刷新", 0.867, 0.939),
 )
+# Live 天命对决 2026-12-15: the home page lists last week's ranking, a 战力 on every row, and no
+# 挑战 button per row (the tool took it for the opponent list and clicked the attempts caption).
+WUDOU_HOME_RANKED = (
+    _box("天命对决", 0.085, 0.034),
+    _box("58052+", 0.418, 0.031),
+    _box("天命对决", 0.249, 0.105),
+    _box("战区16", 0.364, 0.105),
+    _box("前周排名", 0.662, 0.105),
+    _box("其他分区", 0.790, 0.103),
+    _box("科学少女不怕受伤", 0.291, 0.163),
+    _box("战力", 0.386, 0.164),
+    _box("4917358", 0.475, 0.164),
+    _box("财大器粗小金主", 0.291, 0.322),
+    _box("战力", 0.386, 0.322),
+    _box("4646777", 0.475, 0.322),
+    _box("見你就射", 0.298, 0.478),
+    _box("战力", 0.386, 0.480),
+    _box("4434303", 0.475, 0.478),
+    _box("背德之人", 0.291, 0.636),
+    _box("战力", 0.385, 0.637),
+    _box("5410701", 0.474, 0.636),
+    _box("不给糖就色色", 0.295, 0.794),
+    _box("战力", 0.386, 0.792),
+    _box("4532922", 0.474, 0.791),
+    _box("当前防守阵容", 0.392, 0.823),
+    _box("今日可挑战次数：5", 0.836, 0.869, w=130),
+    _box("防守战力", 0.333, 0.895),
+    _box("出战", 0.837, 0.930),
+    _box("排行奖励", 0.236, 0.961),
+    _box("217116", 0.335, 0.947),
+)
 LOADING = (_box("人3", 0.57, 0.55), _box("41%", 0.68, 0.84, w=40), _box("【宴席】记得注意时段回来", 0.25, 0.90, w=300))
 BATTLE_HUD = (_box("153", 0.504, 0.045, w=40), _box("zh667", 0.205, 0.084), _box("Auto", 0.07, 0.88, w=50))
 PAUSED = (_box("-游戏暂停-", 0.501, 0.339, w=150), _box("继续", 0.448, 0.536), _box("离开", 0.550, 0.537))
@@ -515,6 +546,24 @@ class ArenaLiveTest(unittest.TestCase):
         plan = m.decide(_obs(*WUDOU_HOME))
         self.assertEqual(plan.target_label, "出战")
         self.assertAlmostEqual(_norm(plan)[1], 0.930, delta=0.01)
+
+    def test_wudou_home_with_ranking_opens_the_list(self) -> None:
+        m, report = _arena(enable_wudou=True)
+        plan = m.decide(_obs(*WUDOU_HOME_RANKED))
+        self.assertEqual(plan.target_label, "出战")
+        self.assertAlmostEqual(_norm(plan)[1], 0.930, delta=0.01)
+        self.assertIsNone(m._cached_self_power)  # a ranking row's 战力 is not ours
+        # Then the real list, judged by our own power (every opponent there is stronger: refresh).
+        plan = m.decide(_obs(*WUDOU_LIST))
+        self.assertEqual(plan.target_label, "排名刷新")
+        self.assertIn("151,817", plan.reason)
+        self.assertEqual(report.to_detailed_markdown().count("4,917,358"), 0)
+
+    def test_attempts_caption_is_never_a_row_button(self) -> None:
+        from cherrytale_auto.domain.arena_machine import ArenaStateMachine
+
+        self.assertEqual(ArenaStateMachine._row_challenge_buttons(_obs(*WUDOU_HOME_RANKED)), [])
+        self.assertEqual(len(ArenaStateMachine._row_challenge_buttons(_obs(*WUDOU_LIST))), 5)
 
     def test_wudou_list_reads_own_and_opponent_powers(self) -> None:
         from cherrytale_auto.domain.navigation import parse_player_and_opponent_powers
