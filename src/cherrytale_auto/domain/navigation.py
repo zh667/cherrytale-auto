@@ -2,7 +2,7 @@ from __future__ import annotations
 
 import re
 
-from .models import ActionKind, ActionPlan, FrameObservation, OcrBox, ScreenState
+from .models import WELFARE_TABS, ActionKind, ActionPlan, FrameObservation, OcrBox, ScreenState
 from .safety import DiamondSafetyGuard, normalize_text
 
 _LOBBY_KEYWORDS = (
@@ -195,12 +195,84 @@ def close_ad_carousel(obs: FrameObservation, *, state: ScreenState = ScreenState
     )
 
 
+# Login-bonus screens of a new day (live 2026-12-15, after the first lobby frame). The day's reward
+# is granted when the screen opens; nothing on it has to be clicked except the way out.
+# - 「七天连续登入奖励」 (新手 7 days, a framed popup over the lobby): its × reads as `X` only now and
+#   then; measured (0.970, 0.052) of the canvas. A 信箱 step waited 15 frames under it.
+# - full-screen event pages (「欢庆4周年登入奖励」, 「4周年前夜祭登入奖励」: ribbon title top-left,
+#   第1天..第7天 with GET stamps, no ×). A tap on the top-left corner closed one.
+# - 「每日出席活动」 (15-day attendance board, popup; title centre-right): × reads `X` at
+#   (0.964, 0.180), below the usual popup-cross band, so back / home were tried under it first.
+LOGIN_BONUS_CLOSE = (0.970, 0.052)
+ATTENDANCE_CLOSE = (0.964, 0.180)
+_LOGIN_BONUS_CORNER = (0.045, 0.056)
+_DAY_LABEL_RE = re.compile(r"第[1-7一二三四五六七]天")
+
+
+def _on_welfare_page(obs: FrameObservation) -> bool:
+    """The 福利 page shows the same boards next to its tab column."""
+    tabs = {normalize_text(t) for t in WELFARE_TABS}
+    return sum(1 for b in obs.ocr_boxes if b.norm_x <= 0.25 and normalize_text(b.text) in tabs) >= 2
+
+
+def close_login_bonus(obs: FrameObservation, *, state: ScreenState = ScreenState.LOBBY_NAV) -> ActionPlan | None:
+    if (
+        find_box(obs, ("每日出席活动",), roi=(0.45, 0.10, 0.95, 0.32)) is not None
+        and sum(1 for b in obs.ocr_boxes if normalize_text(b.text) == "get") >= 3
+        and not _on_welfare_page(obs)
+    ):
+        cross = find_box(obs, ("×", "x"), roi=(0.90, 0.10, 1.0, 0.26), exact=True)
+        return ActionPlan(
+            kind=ActionKind.CLICK,
+            state=state,
+            reason="检测到「每日出席活动」弹窗（当天奖励打开时已自动盖章），点击右上角 × 关闭",
+            target_px=cross.bbox.center if cross is not None else obs.viewport.to_px(*ATTENDANCE_CLOSE),
+            target_label="关闭",
+            matched_box=cross,
+            allow_on_promo_dismiss=True,
+            wait_sec=1.0,
+        )
+    title = next(
+        (b for b in obs.ocr_boxes if "登入奖励" in normalize_text(b.text) and b.norm_y <= 0.30 and b.norm_x <= 0.60),
+        None,
+    )
+    if title is None:
+        return None
+    if len(_DAY_LABEL_RE.findall("".join(b.text for b in obs.ocr_boxes))) < 4:
+        return None
+    if _on_welfare_page(obs):
+        return None
+    if "七天连续" in normalize_text(title.text):
+        cross = find_box(obs, ("×", "x"), roi=(0.90, 0.0, 1.0, 0.14), exact=True)
+        return ActionPlan(
+            kind=ActionKind.CLICK,
+            state=state,
+            reason="检测到「七天连续登入奖励」弹窗（当天奖励打开时已自动发放），点击右上角 × 关闭",
+            target_px=cross.bbox.center if cross is not None else obs.viewport.to_px(*LOGIN_BONUS_CLOSE),
+            target_label="关闭",
+            matched_box=cross,
+            allow_on_promo_dismiss=True,
+            wait_sec=1.0,
+        )
+    return ActionPlan(
+        kind=ActionKind.CLICK,
+        state=state,
+        reason=f"检测到全屏「{title.text}」页（当天奖励已自动发放，没有 ×），点左上角空白处关闭",
+        target_px=obs.viewport.to_px(*_LOGIN_BONUS_CORNER),
+        target_label="关闭",
+        allow_on_promo_dismiss=True,
+        wait_sec=1.2,
+    )
+
+
 def close_opening_screens(obs: FrameObservation, *, state: ScreenState = ScreenState.LOBBY_NAV) -> ActionPlan | None:
-    """What stands between login and the lobby: the ad carousel, the announcement, the title."""
+    """What stands between login and the lobby: the ad carousel, the announcement, the title,
+    the daily login-bonus screens."""
     return (
         close_ad_carousel(obs, state=state)
         or close_game_notice(obs, state=state)
         or enter_from_title(obs, state=state)
+        or close_login_bonus(obs, state=state)
     )
 
 

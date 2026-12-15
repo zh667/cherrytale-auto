@@ -115,6 +115,8 @@ _LOBBY_ICON_FALLBACK: dict[str, tuple[float, float]] = {
     "冒险": (0.939, 0.966),
     "任务": (0.511, 0.977),
 }
+# Pages the game opens by itself (a shop push after the login popups): their top-left title.
+_PUSHED_PAGES = frozenset(normalize_text(t) for t in ("特惠礼包", "市集", "召唤"))
 # Supply ship (搜集物资) on the 辉煌航迹 map, bottom-left; shows a lock while not unlocked.
 _GRANDLINE_SHIP = (0.085, 0.895)
 _LEVEL_LOCK_RE = re.compile(r"(\d+)\s*级开放")
@@ -534,6 +536,25 @@ class RewardsStateMachine:
 
         # An entry was clicked but the target page is not recognised yet: wait for it.
         step.wait_ticks += 1
+        # Unless the game put another system's page up by itself (live 2026-12-15: right after the
+        # login popups it opened 特惠礼包, and the 信箱 step waited 15 frames on it): leave, retry.
+        foreign = next(
+            (
+                b.text
+                for b in obs.ocr_boxes
+                if b.norm_x <= 0.22 and b.norm_y <= 0.08 and normalize_text(b.text) in _PUSHED_PAGES
+            ),
+            None,
+        )
+        if foreign is not None and normalize_text(foreign) not in {normalize_text(h) for h in step.route}:
+            if step.wait_ticks >= 2:
+                step.route_idx = 0
+                step.wait_ticks = 0
+                self._nav_back_ticks += 1
+                return navigate_back_to_lobby(
+                    obs, self.guard, purpose_zh=f"前往{step.title}（游戏自己打开了「{foreign}」）",
+                    step_count=self._nav_back_ticks,
+                )
         if is_on_main_lobby(obs) and step.wait_ticks >= 3:
             # The click did not take effect (still on lobby) -> retry from the first hop.
             step.route_idx = 0

@@ -411,6 +411,121 @@ class TitleScreenTest(unittest.TestCase):
         self.assertIsNone(enter_from_title(_obs(_box("进入游戏", 0.50, 0.93), _box("活动说明", 0.5, 0.2))))
 
 
+# New-day login-bonus screens (live 2026-12-15 09:58, 100 % zoom, canvas 1136x640 coordinates).
+SEVEN_DAY_POPUP = (
+    _box("七天连续登入奖励", 0.272, 0.238), _box("新手奖励", 0.237, 0.295), _box("登入7日可获得大量", 0.257, 0.358),
+    _box("钻石【英雄】召唤SSR英雄随机箱", 0.402, 0.420, w=480), _box("共可获得：", 0.250, 0.503),
+    _box("明日", 0.101, 0.534), _box("钻石*1688颗！", 0.266, 0.559), _box("第一天第二天第三天", 0.415, 0.614, w=320),
+    _box("第四天", 0.588, 0.613), _box("第五天", 0.686, 0.613), _box("第六天", 0.784, 0.613),
+    _box("第七天", 0.884, 0.613), _box("GET", 0.289, 0.702), _box("GET", 0.486, 0.700), _box("×5", 0.778, 0.738),
+    _box("钻石", 0.488, 0.794), _box("梦幻召唤单抽券", 0.784, 0.794),
+)
+EVENT_LOGIN_PAGE = (
+    _box("4周年前夜祭登入奖励", 0.228, 0.130, w=280), _box("①活动倒数23:01:41", 0.173, 0.209),
+    _box("七天登入可领取奖励。", 0.193, 0.294), _box("第1天", 0.129, 0.625), _box("第2天", 0.252, 0.639),
+    _box("第3天", 0.375, 0.652), _box("第4天", 0.498, 0.664), _box("第5天", 0.621, 0.675),
+    _box("第6天", 0.744, 0.688), _box("第7天", 0.867, 0.700), _box("GET", 0.129, 0.725),
+    _box("【4周年前夜祭】特", 0.134, 0.820), _box("殊召唤十抽券", 0.130, 0.844),
+)
+
+ATTENDANCE_POPUP = (
+    _box("每日出席活动", 0.698, 0.214), *(_box("GET", x, 0.397) for x in (0.505, 0.604, 0.703, 0.800, 0.899)),
+    _box("GET", 0.505, 0.578), _box("X100000", 0.606, 0.428), _box("6", 0.508, 0.498), _box("10", 0.901, 0.498),
+    _box("11", 0.508, 0.677), _box("15", 0.901, 0.678), _box("X200000", 0.705, 0.786),
+)
+
+
+class LoginBonusTest(unittest.TestCase):
+    def _guard(self):
+        from cherrytale_auto.domain.safety import DiamondSafetyGuard
+        from test_live_rewards import RULES
+
+        return DiamondSafetyGuard(RULES.safety)
+
+    def test_seven_day_popup_is_closed_at_its_cross(self) -> None:
+        from cherrytale_auto.domain.navigation import try_dismiss_reward_or_popup
+
+        guard = self._guard()
+        for extra in ((), (_box("X", 0.969, 0.052, w=13, h=9),)):
+            obs = _obs(*SEVEN_DAY_POPUP, *extra)
+            plan = try_dismiss_reward_or_popup(obs, guard)
+            self.assertEqual(plan.target_label, "关闭")
+            x, y = _norm(plan)
+            self.assertAlmostEqual(x, 0.970, places=2)
+            self.assertAlmostEqual(y, 0.052, places=2)
+            self.assertTrue(guard.verify_click(obs, plan).allowed, guard.verify_click(obs, plan).reason)
+
+    def test_event_login_page_is_closed_at_the_corner(self) -> None:
+        from cherrytale_auto.domain.navigation import try_dismiss_reward_or_popup
+
+        guard = self._guard()
+        obs = _obs(*EVENT_LOGIN_PAGE)
+        plan = try_dismiss_reward_or_popup(obs, guard)
+        self.assertEqual(plan.target_label, "关闭")
+        x, y = _norm(plan)
+        self.assertAlmostEqual(x, 0.045, places=2)
+        self.assertAlmostEqual(y, 0.056, places=2)
+        self.assertTrue(guard.verify_click(obs, plan).allowed)
+
+    def test_attendance_popup_is_closed_at_its_cross(self) -> None:
+        from cherrytale_auto.domain.navigation import try_dismiss_reward_or_popup
+
+        guard = self._guard()
+        for extra in ((), (_box("X", 0.964, 0.180, w=16, h=14),)):
+            obs = _obs(*ATTENDANCE_POPUP, *extra)
+            plan = try_dismiss_reward_or_popup(obs, guard)
+            self.assertEqual(plan.target_label, "关闭")
+            x, y = _norm(plan)
+            self.assertAlmostEqual(x, 0.964, places=2)
+            self.assertAlmostEqual(y, 0.180, places=2)
+            self.assertTrue(guard.verify_click(obs, plan).allowed)
+
+    def test_mail_step_leaves_a_pushed_gift_page(self) -> None:
+        from cherrytale_auto.domain.models import ActionKind
+
+        gift = (
+            _box("特惠礼包", 0.084, 0.034), _box("58022+", 0.417, 0.031), _box("周年梦幻特典", 0.092, 0.222),
+            _box("免费礼包", 0.085, 0.633), _box("700", 0.398, 0.788), _box("购买", 0.486, 0.786),
+        )
+        m, _ = _machine(claim_mail=True)
+        m.decide(_obs(*LIVE_LOBBY))  # clicks the 信箱 icon
+        self.assertEqual(m.decide(_obs(*gift)).kind, ActionKind.WAIT)  # may still be loading
+        plan = m.decide(_obs(*gift))
+        self.assertEqual(plan.kind, ActionKind.CLICK)
+        self.assertIn(plan.target_label, ("返回", "返回主页"))
+        self.assertTrue(m.guard.verify_click(_obs(*gift), plan).allowed)
+        self.assertEqual(m._steps[m._idx].route_idx, 0)
+
+    def test_mail_step_closes_the_popup_instead_of_waiting(self) -> None:
+        from cherrytale_auto.domain.models import ActionKind
+
+        m, _ = _machine(claim_mail=True)
+        m.decide(_obs(*LIVE_LOBBY))  # clicks the 信箱 icon
+        plan = m.decide(_obs(*SEVEN_DAY_POPUP))
+        self.assertEqual((plan.kind, plan.target_label), (ActionKind.CLICK, "关闭"))
+
+    def test_crusade_alone_closes_the_event_page(self) -> None:
+        from cherrytale_auto.domain.models import RunConfig
+        from cherrytale_auto.domain.state_machine import CrusadeStateMachine
+        from test_live_rewards import RULES
+
+        plan = CrusadeStateMachine(RULES, RunConfig(dry_run=True)).decide(_obs(*EVENT_LOGIN_PAGE))
+        self.assertEqual(plan.target_label, "关闭")
+
+    def test_same_content_on_the_welfare_page_is_left_alone(self) -> None:
+        from cherrytale_auto.domain.navigation import close_login_bonus
+        from test_live_rewards import WELFARE_COL
+
+        self.assertIsNone(close_login_bonus(_obs(_box("福利", 0.085, 0.033), *WELFARE_COL, *EVENT_LOGIN_PAGE)))
+        self.assertIsNone(close_login_bonus(_obs(_box("福利", 0.085, 0.033), *WELFARE_COL, *SEVEN_DAY_POPUP)))
+        self.assertIsNone(close_login_bonus(_obs(_box("福利", 0.085, 0.033), *WELFARE_COL, *ATTENDANCE_POPUP)))
+
+    def test_title_without_day_row_is_not_a_login_bonus(self) -> None:
+        from cherrytale_auto.domain.navigation import close_login_bonus
+
+        self.assertIsNone(close_login_bonus(_obs(_box("期间登入奖励", 0.10, 0.20), _box("第1天", 0.3, 0.5))))
+
+
 # Sign-in board opened as a popup, not yet signed (live 2026-12-12 10:02, no top-bar title).
 _NUMS = {2: (0.43, 0.28), 3: (0.49, 0.29), 4: (0.54, 0.29), 5: (0.59, 0.29), 9: (0.48, 0.38),
          10: (0.54, 0.38), 11: (0.59, 0.38), 12: (0.64, 0.38), 13: (0.38, 0.47), 14: (0.43, 0.47),
