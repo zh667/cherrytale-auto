@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import re
 from dataclasses import dataclass, field
 from typing import Literal
 
@@ -10,6 +11,7 @@ DEFAULT_DAILY_TASK_ORDER: tuple[str, ...] = (
     "banquet_idle",
     "material",
     "relic",
+    "advent_events",
     "arena",
     "crusade",
     "universal_stages",
@@ -21,6 +23,7 @@ TASK_TITLES_ZH: dict[str, str] = {
     "banquet_idle": "体力与挂机补给",
     "material": "素材关卡日常",
     "relic": "降临 · 遗迹日常",
+    "advent_events": "降临活动（期间活动推图）",
     "arena": "竞技日常（炼成阵/竞技场/天命/荣耀之巅）",
     "crusade": "主线讨伐",
     "universal_stages": "总关卡刷取清单",
@@ -174,6 +177,52 @@ class StageQueueItem(BaseModel):
         return f"[日常刷取] {self.system_label.split('（')[0]} · {self.area_name} | {f_strat} × {cnt_zh}"
 
 
+class AdventEventPref(BaseModel):
+    """The player's choice for one 降临 期间活动, keyed by its title in `AdventEventsConfig.events`."""
+
+    enabled: bool = True
+    strategy: Literal["default", "push_only", "three_star"] = "default"
+
+
+class AdventEventsConfig(BaseModel):
+    """降临 → 期间活动: every event card is read live (title, progress), so new events need no update.
+
+    `strategy` "follow_crusade" takes the 主线讨伐 过关策略 / 结算未满三星时 (user decision 2026-12-16).
+    Events with no star conditions (四周年纪念, 纪念塔) are done once every stage is cleared.
+    """
+
+    strategy: Literal["follow_crusade", "push_only", "three_star"] = "follow_crusade"
+    max_defeats: int = Field(default=2, ge=1, le=10)  # losses in a row on one stage, then the next event
+    new_events_enabled: bool = True
+    events: dict[str, AdventEventPref] = Field(default_factory=dict)
+
+    def pref_for(self, title: str) -> AdventEventPref:
+        # OCR reads the same title with full- or half-width brackets on different days.
+        want = event_title_norm(title)
+        for saved, pref in self.events.items():
+            if event_title_norm(saved) == want:
+                return pref
+        return AdventEventPref(enabled=self.new_events_enabled)
+
+
+def event_title_norm(title: str) -> str:
+    """Same event whatever brackets / spaces OCR read: `四周年纪念塔（初级）` == `四周年纪念塔(初级)`."""
+    return re.sub(r"[()（）【】\[\]\s·:：「」『』]", "", title)
+
+
+class AdventEventSeen(BaseModel):
+    """What a run saw of one event card, shown on the 活动 page until the next run."""
+
+    title: str
+    done: int | None = None  # cleared stages (card `1/5`)
+    total: int | None = None
+    lock_level: int = 0  # every stage locked behind this account level (`LV.50`)
+    time_left: str = ""  # centre countdown, e.g. `27d21:54`
+    stars_event: bool | None = None  # None = not known yet (nothing cleared)
+    status: str = ""  # 已全部通关 / 需要 Lv.50 / 推到关卡3 / 已关闭 ...
+    seen_at: str = ""
+
+
 class NotificationConfig(BaseModel):
     """MAA-style post-task Windows notification & detailed report settings."""
 
@@ -192,6 +241,7 @@ class DailyRoutineConfig(BaseModel):
     relic: RelicFarmConfig = Field(default_factory=RelicFarmConfig)
     arena: ArenaDailyConfig = Field(default_factory=ArenaDailyConfig)
     awards: AwardsClaimConfig = Field(default_factory=AwardsClaimConfig)
+    advent: AdventEventsConfig = Field(default_factory=AdventEventsConfig)
     universal_queue: list[StageQueueItem] = Field(default_factory=list)
     notification: NotificationConfig = Field(default_factory=NotificationConfig)
 
@@ -238,6 +288,7 @@ class ExecutionReport:
     task_summaries: list[TaskExecutionSummary] = field(default_factory=list)
     log_path: str = ""
     report_path: str = ""
+    advent_events: list[AdventEventSeen] = field(default_factory=list)  # 降临活动 cards seen this run
 
     def record_task(
         self,

@@ -9,7 +9,7 @@ from typing import Literal, Protocol
 
 from PIL import Image
 
-from cherrytale_auto.adapters.storage import RunStorage
+from cherrytale_auto.adapters.storage import RunStorage, save_advent_events
 from cherrytale_auto.adapters.windows_notifier import (
     NotificationSendResult,
     save_markdown_report,
@@ -673,6 +673,11 @@ class CrusadeRunner:
                 rep.report_path = str(saved_md)
             except Exception as exc:
                 self._emit_log("WARN", f"写入战报 Markdown 失败：{exc}")
+            if rep.advent_events:
+                try:
+                    save_advent_events(rep.advent_events, self._storage.advent_path)
+                except Exception as exc:
+                    self._emit_log("WARN", f"写入降临活动列表失败：{exc}")
 
         ncfg = self._config.daily.notification
         if self._dispatch_os_toast and ncfg.enable_windows_toast:

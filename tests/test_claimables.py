@@ -652,6 +652,30 @@ class SuiteReconnectTest(unittest.TestCase):
         self.assertEqual(plan.stop_reason, StopReason.RECONNECT_LIMIT)
         self.assertEqual(m.stats.reconnects_total, 4)
 
+    def test_pages_other_than_the_lobby_also_count_as_back_online(self) -> None:
+        """Live 2026-12-16: three drops over two minutes on the 降临 pages, each one reconnected, and the
+        run stopped: the count only started over in the lobby."""
+        from cherrytale_auto.domain.models import ActionKind
+
+        m = self._suite()
+        m.decide(_obs(*LIVE_LOBBY))
+        for _ in range(4):
+            self.assertEqual(m.decide(_obs(*DISCONNECT)).target_label, "确认")
+            for _ in range(3):
+                m.decide(_obs(*MAIL_PAGE))
+        self.assertNotEqual(m.decide(_obs(*DISCONNECT)).kind, ActionKind.STOP)
+
+    def test_one_frame_between_drops_is_not_back_online(self) -> None:
+        from cherrytale_auto.domain.models import ActionKind, StopReason
+
+        m = self._suite()
+        m.decide(_obs(*LIVE_LOBBY))
+        for _ in range(3):
+            m.decide(_obs(*DISCONNECT))
+            m.decide(_obs(*MAIL_PAGE))
+        plan = m.decide(_obs(*DISCONNECT))
+        self.assertEqual((plan.kind, plan.stop_reason), (ActionKind.STOP, StopReason.RECONNECT_LIMIT))
+
 
 # 失控炼成阵 boss page (live 2026-12-12 09:36): one 攻击 per part under its HP percentage.
 _YIMO_BASE = (

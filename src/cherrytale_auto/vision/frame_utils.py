@@ -860,9 +860,12 @@ def extract_activity_stage_rows(
     if not (has_header and has_badge):
         return ()
     sx, sy = cw / 1136.0, ch / 640.0
+    scroll = _stage_list_scroll(cropped_rgb)
     rows: list[ActivityStageRow] = []
     for i, ny in enumerate(_STAGE_ROW_NY):
-        cx, cy = int(_STAGE_MEDAL_NX * cw), int(ny * ch)
+        if not 0.29 <= ny + scroll <= 0.90:
+            continue  # half hidden under the header / below the panel
+        cx, cy = int(_STAGE_MEDAL_NX * cw), int((ny + scroll) * ch)
         # Areas with fewer stages (挑战关卡 often has 3) leave the slot as flat near-white
         # background (std <= 4); a real row panel, locked or not, has std >= 7 (live 2026-12-11).
         ex = int(0.745 * cw)
@@ -875,6 +878,17 @@ def extract_activity_stage_rows(
         if medal.size == 0:
             continue
         unlocked = float((medal.max(axis=1) - medal.min(axis=1)).mean()) > 65
+        # Cleared medal: green (107, 223, 115); open: teal (20, 98, 104); locked: grey (live 2026-12-16).
+        # A boss stage (神之焰 关卡9) has a yellow face over that background: cleared 42 % green / 1 % teal,
+        # open 17 % / 33 %, so the share of green alone (> 0.5 for the others) missed it.
+        core = cropped_rgb[cy - int(10 * sy) : cy + int(6 * sy), cx - int(10 * sx) : cx + int(10 * sx)]
+        core = core.reshape(-1, 3).astype(np.int16)
+        cleared = False
+        if unlocked and core.size:
+            r, g, b = core[:, 0], core[:, 1], core[:, 2]
+            green = float(((g > r + 30) & (g > b + 10) & (g > 150)).mean())
+            teal = float(((g > r + 30) & (g < 150) & (b > g - 50) & (r < 90)).mean())
+            cleared = green > 0.5 or (green > 0.3 and teal < 0.05)
         stars = 0
         for dx in _STAGE_STAR_DX:
             sxp = cx + int(dx * sx)
@@ -888,9 +902,33 @@ def extract_activity_stage_rows(
                 px=(viewport.left + int(round(cx * viewport.width / cw)), viewport.top + int(round(cy * viewport.height / ch))),
                 unlocked=unlocked,
                 stars=stars if unlocked else 0,
+                cleared=cleared,
+                scroll=scroll,
             )
         )
     return tuple(rows)
+
+
+def _stage_list_scroll(cropped_rgb: np.ndarray) -> float:
+    """How far the stage list is scrolled: top edge of its first row panel vs the unscrolled 0.274.
+
+    Panels are beige (210, 201, 173), or grey (126, 126, 114) when locked, against a light sky; a
+    9-stage list dragged to its end sits 0.009 higher (live 2026-12-16), enough to miss the stars.
+    Trophy icons on some rows cut the panel edge after ~0.026, so a 0.02 run is enough.
+    """
+    ch, cw, _ = cropped_rgb.shape
+    x = int(0.745 * cw)
+    col = cropped_rgb[:, max(x - 3, 0) : x + 3].astype(np.int16).mean(axis=1)
+    r, g, b = col[:, 0], col[:, 1], col[:, 2]
+    beige = (np.abs(r - 210) < 18) & (np.abs(g - 201) < 18) & (np.abs(b - 173) < 18)
+    grey = (np.abs(r - 126) < 18) & (np.abs(g - 126) < 18) & (np.abs(b - 114) < 18)
+    panel = beige | grey
+    need = max(int(0.02 * ch), 2)
+    for y in range(int(0.22 * ch), int(0.40 * ch)):
+        if panel[y : y + need].all():
+            # Rows repeat every 0.125: a list stopped mid-way still maps onto the five slots.
+            return ((y / ch - 0.274 + 0.0625) % 0.125) - 0.0625
+    return 0.0
 
 
 def extract_welfare_tab_badges(

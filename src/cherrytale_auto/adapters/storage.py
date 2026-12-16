@@ -18,9 +18,11 @@ class RunStorage:
         if root_dir is not None:
             self.captures_dir = root_dir / "local_captures"
             self.logs_dir = root_dir / "logs"
+            self.advent_path = root_dir / "configs" / "advent_events.local.json"
         else:
             self.captures_dir = app_paths.captures_dir()
             self.logs_dir = app_paths.logs_dir()
+            self.advent_path = app_paths.advent_events_path()
         self.captures_dir.mkdir(parents=True, exist_ok=True)
         self.logs_dir.mkdir(parents=True, exist_ok=True)
         ts = datetime.now().strftime("%Y%m%d_%H%M%S")
@@ -96,3 +98,43 @@ class RunStorage:
             saved["meta"] = meta_path
 
         return saved
+
+
+def load_advent_events(path: Path) -> list[dict[str, Any]]:
+    """Event cards saved by earlier runs (newest first by `seen_at`); [] if none or unreadable."""
+    try:
+        data = json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return []
+    events = data.get("events", []) if isinstance(data, dict) else []
+    return [e for e in events if isinstance(e, dict) and e.get("title")]
+
+
+def save_advent_events(seen: list[Any], path: Path, *, keep_days: int = 7) -> None:
+    """Merge this run's cards into the file: same title -> newest wins; cards no run has seen for
+    `keep_days` are dropped (the event is over)."""
+    now = datetime.now()
+    merged: dict[str, dict[str, Any]] = {}
+    for e in load_advent_events(path):
+        try:
+            age = (now - datetime.strptime(str(e.get("seen_at", "")), "%Y-%m-%d %H:%M")).days
+        except ValueError:
+            age = keep_days + 1
+        if age <= keep_days:
+            merged[str(e["title"])] = e
+    for rec in seen:
+        d = rec.model_dump() if hasattr(rec, "model_dump") else dict(rec)
+        old = merged.get(str(d["title"]), {})
+        # A finished card shows FINISH instead of `9/9`, and a run that starts on an event's page never
+        # reads its card: keep what an earlier run read (progress only goes up).
+        for k in ("total", "done", "stars_event"):
+            if d.get(k) is None and old.get(k) is not None:
+                d[k] = old[k]
+        if str(d.get("status", "")).startswith("已全部") and d.get("total") is not None:
+            d["done"] = d["total"]
+        merged[str(d["title"])] = d
+    path.parent.mkdir(parents=True, exist_ok=True)
+    events = sorted(merged.values(), key=lambda e: str(e.get("seen_at", "")), reverse=True)
+    tmp = path.with_suffix(".tmp")
+    tmp.write_text(json.dumps({"events": events}, ensure_ascii=False, indent=1), encoding="utf-8")
+    tmp.replace(path)

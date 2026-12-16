@@ -60,12 +60,19 @@ WELFARE_TABS: tuple[str, ...] = (
 
 @dataclass(frozen=True)
 class ActivityStageRow:
-    """One stage row of the 降临/挑战关卡 right-hand list (`通关奖励`): medal click point, lock, stars."""
+    """One stage row of the 降临/挑战关卡 right-hand list (`通关奖励`): medal click point, lock, stars.
+
+    `stage_no` is the slot (1 = top visible row); it is the stage number only while the list is not
+    scrolled (`scroll` ~0). `cleared`: the medal turned green (a stage cleared once; 降临 event stages
+    without star conditions show nothing else).
+    """
 
     stage_no: int
     px: tuple[int, int]
     unlocked: bool
     stars: int
+    cleared: bool = False
+    scroll: float = 0.0
 
 
 @dataclass(frozen=True)
@@ -217,6 +224,7 @@ class ScreenState(str, Enum):
     ARENA_YIMO = "arena_yimo"
     ARENA_PVP = "arena_pvp"
     UNIVERSAL_STAGE = "universal_stage"
+    ADVENT_EVENTS = "advent_events"
     REWARD_OR_CONTINUE = "reward_or_continue"
     UNKNOWN = "unknown"
 
@@ -251,6 +259,7 @@ _SCREEN_STATE_ZH: dict[ScreenState, str] = {
     ScreenState.ARENA_YIMO: "失控炼成阵（自动挑战/领讨伐宝箱）",
     ScreenState.ARENA_PVP: "竞技对决（战力择弱/刷新挑战）",
     ScreenState.UNIVERSAL_STAGE: "总关卡队列执行中",
+    ScreenState.ADVENT_EVENTS: "降临活动（期间活动推图）",
     ScreenState.REWARD_OR_CONTINUE: "奖励/提示弹窗",
     ScreenState.UNKNOWN: "过渡或加载中",
 }

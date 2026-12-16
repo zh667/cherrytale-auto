@@ -16,7 +16,7 @@ from .rewards_machine import RewardsStateMachine
 from .safety import DiamondSafetyGuard, normalize_text
 from .state_machine import CrusadeStateMachine
 
-_STAMINA_TASKS = ("relic", "crusade", "universal_stages")
+_STAMINA_TASKS = ("relic", "advent_events", "crusade", "universal_stages")
 _ZERO_STAMINA_TASKS = frozenset({"banquet_idle", "material", "arena", "awards"})
 
 
@@ -48,6 +48,8 @@ class DailySuiteStateMachine:
         # one does not know (live 2026-12-11: arena left 天命对决's opponent list, crusade waited
         # 45 s there and the stuck watchdog stopped the whole run).
         self._handoff_ticks: int | None = None
+        # Ordinary pages seen since the last network-drop dialog: 3 in a row = back online.
+        self._online_frames: int = 0
 
     @property
     def guard(self) -> DiamondSafetyGuard:
@@ -64,9 +66,14 @@ class DailySuiteStateMachine:
             None,
         )
         if hit is None:
-            if self.stats.reconnect_attempts and is_on_main_lobby(obs):
-                self.stats.reconnect_attempts = 0  # reconnected: the limit is per outage
+            if self.stats.reconnect_attempts:
+                # Reconnected: the limit is per outage. Tasks that never pass the lobby (降临 events)
+                # stopped after three drops spread over minutes (live 2026-12-16).
+                self._online_frames += len(obs.ocr_boxes) >= 6
+                if is_on_main_lobby(obs) or self._online_frames >= 3:
+                    self.stats.reconnect_attempts = 0
             return None
+        self._online_frames = 0
         if self.stats.reconnect_attempts >= self._config.max_reconnects:
             self.stats.stop_reason = StopReason.RECONNECT_LIMIT
             self.stats.report.is_alert = True
@@ -272,7 +279,7 @@ class DailySuiteStateMachine:
             return RewardsStateMachine(self._config, self.guard, "banquet_idle", self.stats.report)
         if task_key == "awards":
             return RewardsStateMachine(self._config, self.guard, "awards", self.stats.report)
-        if task_key in ("material", "relic", "universal_stages"):
+        if task_key in ("material", "relic", "universal_stages", "advent_events"):
             return FarmingStateMachine(
                 self._config,
                 self.guard,

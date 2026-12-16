@@ -4,6 +4,7 @@ import re
 from dataclasses import dataclass, field
 from typing import Literal
 
+from .advent_events import AdventEventsPlanner, detail_header
 from .daily_models import ExecutionReport, StageQueueItem
 from .models import ActionKind, ActionPlan, FrameObservation, OcrBox, RunConfig, ScreenState, StopReason
 from .navigation import (
@@ -149,7 +150,7 @@ def _pick_activity_row(job: "_FarmJob", rows) -> tuple[object | None, str, bool]
 
 @dataclass
 class _FarmJob:
-    task_key: str  # "material" | "relic" | "universal_stages"
+    task_key: str  # "material" | "relic" | "universal_stages" | "advent_events"
     system_key: str
     sub_label_hint: str
     area_name: str
@@ -198,7 +199,7 @@ class _FarmJob:
 
 def _build_jobs_for_task(
     config: RunConfig,
-    task_key: Literal["material", "relic", "universal_stages"],
+    task_key: Literal["material", "relic", "universal_stages", "advent_events"],
 ) -> list[_FarmJob]:
     jobs: list[_FarmJob] = []
     if task_key == "material":
@@ -264,6 +265,25 @@ def _build_jobs_for_task(
                     team_build_mode=rcfg.team_build_mode,
                 )
             )
+    elif task_key == "advent_events":
+        # One job walks every 期间活动 card; AdventEventsPlanner holds the per-event state.
+        jobs.append(
+            _FarmJob(
+                task_key="advent_events",
+                system_key="advent_event",
+                sub_label_hint="期间活动",
+                area_name="降临活动",
+                route=("降临", "降临"),
+                exec_mode="first_clear",
+                strategy="fight_highest",
+                target_stage_no=0,
+                target_runs=0,
+                on_no_sweep_ticket="manual_fight",
+                clear_strategy="push_only",
+                incomplete_action="skip_next",
+                team_build_mode=config.team_build_mode,
+            )
+        )
     else:
         for item in config.daily.universal_queue:
             jobs.append(_job_from_queue_item(item))
@@ -305,7 +325,7 @@ class FarmingStateMachine:
     config: RunConfig
     guard: DiamondSafetyGuard
     combat_helper: CrusadeStateMachine
-    task_key: Literal["material", "relic", "universal_stages"]
+    task_key: Literal["material", "relic", "universal_stages", "advent_events"]
     report: ExecutionReport
     _jobs: list[_FarmJob] = field(default_factory=list)
     _idx: int = 0
@@ -326,8 +346,11 @@ class FarmingStateMachine:
     _material_cap: int = 10
     _material_left_at_start: tuple[int, int] | None = None
     _material_attempts_reported: bool = False
+    _advent: AdventEventsPlanner | None = None
 
     def __post_init__(self) -> None:
+        if self.task_key == "advent_events":
+            self._advent = AdventEventsPlanner(self.config, self.report)
         self._jobs = _build_jobs_for_task(self.config, self.task_key)
         if not self._jobs:
             self._finished = True
@@ -346,6 +369,8 @@ class FarmingStateMachine:
             return ScreenState.MATERIAL_FARM
         if self.task_key == "relic":
             return ScreenState.RELIC_FARM
+        if self.task_key == "advent_events":
+            return ScreenState.ADVENT_EVENTS
         return ScreenState.UNIVERSAL_STAGE
 
     def _next_job(self) -> None:
@@ -511,7 +536,7 @@ class FarmingStateMachine:
 
         # 5. Check if daily attempt limit for this area is exhausted ("剩余挑战次数：0/10" or "次数已满")
         # (Relics have no daily attempts; the `2/5` on 降临 cards is clear progress, not attempts.)
-        if job.in_area and job.task_key != "relic":
+        if job.in_area and job.task_key not in ("relic", "advent_events"):
             rem_info = extract_remaining_attempts(obs)
             if (rem_info is not None and rem_info[0] == 0) or "次数已满" in joined or "今日关闭" in joined:
                 if job.runs_done == 0:
@@ -637,10 +662,14 @@ class FarmingStateMachine:
             self._victory_star_waits = 0
             self._result_counted = True
             self._in_active_battle = False
+            self.combat_helper.note_progress()
             job.runs_done += 1
             job.ticks_without_progress = 0
             self.combat_helper.stats.stages_cleared += 1
             stars = _count_victory_earned_stars(obs)
+            if job.system_key == "advent_event" and self._advent is not None:
+                stop = self._advent.on_victory(stars, star_event=stars is not None)
+                return stop or self._leave_victory_screen(job, obs)
             star_desc = f"（{stars}星）" if stars is not None else ""
             self.report.record_task(
                 self.task_key,
@@ -694,7 +723,12 @@ class FarmingStateMachine:
         if is_defeat:
             self._result_counted = True
             self._in_active_battle = False
+            self.combat_helper.note_progress()
             self.combat_helper.stats.total_defeats += 1
+            if job.system_key == "advent_event" and self._advent is not None:
+                job.ticks_without_progress = 0
+                self._advent.on_defeat()
+                return self._leave_defeat_screen(job, obs)
             job.difficulty_offset += 1
             job.ticks_without_progress = 0
             if job.difficulty_offset > 4 or job.exec_mode == "first_clear":
@@ -722,6 +756,7 @@ class FarmingStateMachine:
         if (
             job.exec_mode == "first_clear"
             and not is_tower_job(job)
+            and job.system_key != "advent_event"  # back to the event page: the next stage is picked there
             and (job.target_runs == 0 or job.runs_done < job.target_runs)
         ):
             nxt = find_box(obs, ("下一关", "章节完成"))
@@ -736,7 +771,13 @@ class FarmingStateMachine:
                     wait_sec=1.5,
                 )
         leave_btn = find_box(obs, ("离开", "返回", "确定", "章节完成"))
-        target_px = leave_btn.bbox.center if leave_btn is not None else obs.viewport.to_px(0.735, 0.945)
+        if leave_btn is not None:
+            target_px = leave_btn.bbox.center
+        else:
+            # Icon row bottom-right: 重新挑战 | 离开 (door) | 统计 [| 下一关]. Without 下一关 (last stage of a
+            # list, live 2026-12-16 四周年纪念塔 关卡5) the row moves right and 0.735 is empty background.
+            nxt = find_box(obs, ("下一关",), roi=(0.70, 0.85, 1.0, 1.0), exact=True)
+            target_px = obs.viewport.to_px(0.735 if nxt is not None else 0.858, 0.945)
         return ActionPlan(
             kind=ActionKind.CLICK,
             state=ScreenState.BATTLE_VICTORY,
@@ -782,6 +823,9 @@ class FarmingStateMachine:
         pop = try_dismiss_reward_or_popup(obs, self.guard, state=state_enum)
         if pop is not None:
             return pop
+
+        if job.system_key == "advent_event" and self._advent is not None:
+            return self._navigate_advent(job, obs, joined, state_enum)
 
         # A locked tower stage still opens its detail page, with 「关卡未解锁 请先通过前一关卡」 and
         # no buttons (live 2026-12-13, 光之元素试炼塔 stage 6).
@@ -1180,6 +1224,60 @@ class FarmingStateMachine:
         # 5. Anything else (stage detail left behind, other pages): back to the lobby first.
         self._nav_back_ticks += 1
         return navigate_back_to_lobby(obs, self.guard, purpose_zh=f"前往{job.area_name}", step_count=self._nav_back_ticks)
+
+    def _navigate_advent(
+        self, job: _FarmJob, obs: FrameObservation, joined: str, state_enum: ScreenState
+    ) -> ActionPlan:
+        """降临 → 期间活动 (see advent_events.py): entry pages here, the event page in the planner."""
+        adv = self._advent
+        assert adv is not None
+        title = next((normalize_text(b.text) for b in obs.ocr_boxes if b.norm_x < 0.16 and b.norm_y < 0.07), "")
+        if title:
+            job.transition_waits = 0
+        if "战斗准备" in joined and detail_header(obs) is not None:
+            plan = adv.detail_page(obs, joined)
+            if plan.target_label == "战斗准备":
+                self._in_active_battle = True  # this run starts the fight: its result page will count
+                job.ticks_without_progress = 0
+            return plan
+        entrance = title == "降临" and find_box(obs, ("记忆档案馆",), exact=True) is not None
+        if title == "降临" and not entrance:
+            plan = adv.event_page(obs)
+            if plan is None:
+                return self._skip_job(job, obs, state_enum, adv.summary(), done=True)
+            if plan.kind != ActionKind.WAIT:
+                job.ticks_without_progress = 0
+            return plan
+        if job.entry_clicks > 8:
+            return self._skip_job(job, obs, state_enum, "进不去「降临」活动页，已跳过")
+        if entrance:
+            card = next((b for b in obs.ocr_boxes if normalize_text(b.text) == "降临" and b.norm_y > 0.6), None)
+            if card is not None:
+                job.entry_clicks += 1
+                return ActionPlan(
+                    kind=ActionKind.CLICK, state=state_enum, reason="【降临活动】进入「降临」活动列表",
+                    target_px=obs.viewport.to_px(card.norm_x, card.norm_y - 0.04), target_label=card.text,
+                    matched_box=card, wait_sec=1.6,
+                )
+        if is_on_main_lobby(obs):
+            job.entry_clicks += 1
+            entry = find_box(obs, ("降临",), exact=True, roi=(0.85, 0.65, 1.0, 0.88))
+            px = entry.bbox.center if entry is not None else obs.viewport.to_px(0.950, 0.760)
+            return ActionPlan(
+                kind=ActionKind.CLICK, state=state_enum, reason="【降临活动】从大厅点击「降临」",
+                target_px=px, target_label="降临", matched_box=entry, wait_sec=1.6,
+            )
+        if not title:
+            job.transition_waits += 1
+            # Our own fight shows no page title for its whole length, the victory pose not one word
+            # (live 2026-12-16: after ~25 s the back arrow was clicked on that pose).
+            if job.transition_waits <= (60 if self._in_active_battle else 5):
+                if self._in_active_battle:
+                    job.ticks_without_progress = 0  # bounded by the 60 waits instead
+                return ActionPlan(kind=ActionKind.WAIT, state=state_enum, reason="【降临活动】页面切换中...", wait_sec=1.2)
+        job.transition_waits = 0
+        self._nav_back_ticks += 1
+        return navigate_back_to_lobby(obs, self.guard, purpose_zh="前往降临活动", step_count=self._nav_back_ticks)
 
     def _skip_job(self, job: _FarmJob, obs: FrameObservation, state_enum: ScreenState, why: str, *, done: bool = False) -> ActionPlan:
         self.report.record_task(

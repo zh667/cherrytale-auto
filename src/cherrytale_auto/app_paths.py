@@ -110,6 +110,11 @@ def user_settings_path() -> Path:
     return data_dir() / "configs" / SETTINGS_FILE_NAME
 
 
+def advent_events_path() -> Path:
+    """降临 期间活动 cards the last runs saw (shown on the 活动 page)."""
+    return data_dir() / "configs" / "advent_events.local.json"
+
+
 def reset_cache() -> None:
     """Forget the chosen data folder (tests change the environment between cases)."""
     global _data_dir_cache, _data_dir_is_fallback

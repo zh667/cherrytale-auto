@@ -1609,6 +1609,11 @@ class CrusadeStateMachine:
             matched_box=box,
         )
 
+    def note_progress(self) -> None:
+        """A caller that handles results itself (FarmingStateMachine) reports a win or loss: the prep
+        clicks seen so far were not a loop (live 2026-12-16: 8 降临 fights in a row read as stuck)."""
+        self._recent_actions.clear()
+
     def _no_progress_stop(self, observation: FrameObservation, plan: ActionPlan) -> ActionPlan | None:
         """Generic watchdog: the same one or two taps over and over with nothing else happening."""
         if plan.kind not in (ActionKind.CLICK, ActionKind.DRAG):
