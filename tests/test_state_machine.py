@@ -438,19 +438,19 @@ class TestCrusadeStateMachine(unittest.TestCase):
         self.assertGreater(p_skip.target_px[0], 1100)
         self.assertAlmostEqual(p_skip.target_px[1], 315, delta=5)
 
-        # If `>` stays on the exact same last stage title in the small-chapter -> backs out to switch area
-        p_end_area = sm.decide(
-            obs(
-                [
-                    back_box,
-                    box("2-6隐藏之力关卡1", 745, 110, 145, 22),
-                    ready_box,
-                ],
-                ts=4.0,
-                h="sd_3star_same",
-                stars=three_stars,
+        # If `>` stays on the same stage title: the game may have dropped the click (live 2026-12-16), so
+        # `>` is clicked twice more; still the same stage -> backs out to switch area
+        def same(ts: float):
+            return sm.decide(
+                obs([back_box, box("2-6隐藏之力关卡1", 745, 110, 145, 22), ready_box], ts=ts, h=f"sd_same{ts}",
+                    stars=three_stars)
             )
-        )
+
+        for ts in (3.0, 3.5):
+            p_retry = same(ts)
+            self.assertEqual(p_retry.target_label, "下一关箭头(>)")
+            self.assertIn("再点一次", p_retry.reason)
+        p_end_area = same(4.0)
         self.assertEqual(p_end_area.state, ScreenState.STAGE_DETAIL)
         self.assertEqual(p_end_area.target_label, "返回(切换小章)")
         self.assertEqual(p_end_area.target_px, back_box.bbox.center)
@@ -1296,6 +1296,89 @@ def _map_at(code: str, title: str, sel_ny: float | None, ts: float, *, fill: flo
         selected_chapter_norm_y=sel_ny, area_star_fill=fill,
         book_stage_stars=rows if rows is not None else tuple(zip(_BOOK_YS, stars)),
     )
+
+
+class DroppedNextArrowTest(unittest.TestCase):
+    """Live 2026-12-16: on 5-2 关卡4 the `>` click was dropped, the next frame still showed 关卡4, and the
+    run took 5-2 as done: 关卡5-6 were never checked and it stopped at locked 5-3."""
+
+    STARS3 = (
+        StarConditionItem("关卡通关", True, Rect(550, 170, 630, 190)),
+        StarConditionItem("全员存活", True, Rect(550, 205, 630, 225)),
+        StarConditionItem("在60秒内通关", True, Rect(550, 240, 680, 260)),
+    )
+
+    def _detail(self, title: str, ts: float):
+        return obs([box("关卡", 50, 20, 60), box(title, 745, 110, 160, 22), box("战斗准备", 860, 468, 90, 24)],
+                   ts=ts, h=f"d{ts}", stars=self.STARS3)
+
+    def test_same_stage_after_arrow_is_clicked_again(self) -> None:
+        sm = CrusadeStateMachine(load_crusade_rules(), RunConfig(clear_strategy="push_only"))
+        self.assertEqual(sm.decide(self._detail("5-2森林中的重逢关卡4", 1.0)).target_label, "下一关箭头(>)")
+        p = sm.decide(self._detail("5-2森林中的重逢关卡4", 2.0))
+        self.assertEqual(p.target_label, "下一关箭头(>)", p.reason)
+        p = sm.decide(self._detail("5-2森林中的重逢关卡5", 3.0))
+        self.assertEqual(p.target_label, "下一关箭头(>)", p.reason)
+        self.assertNotIn("再点一次", p.reason)
+        self.assertEqual(sm.stats.skipped_three_star_stages, 2)  # the retry is not a skipped stage
+
+    def test_last_stage_backs_out_at_once(self) -> None:
+        sm = CrusadeStateMachine(load_crusade_rules(), RunConfig(clear_strategy="push_only"))
+        sm.decide(self._detail("5-2森林中的重逢关卡6", 1.0))
+        self.assertEqual(sm.decide(self._detail("5-2森林中的重逢关卡6", 2.0)).target_label, "返回(切换小章)")
+
+
+class PrerequisiteStageTest(unittest.TestCase):
+    """Live 2026-12-16: 5-3 said `解锁条件： 通关章节：5-2森林中的重逢关卡6` and the run stopped as if a
+    level were missing."""
+
+    def _locked_53(self, ts: float) -> FrameObservation:
+        ob = _map_at("5-3", "梦幻岛上的捉迷藏", 0.5, ts)
+        extra = (_cbox("解锁条件：", 0.80, 0.40, 60), _cbox("通关章节：5-2森林中的重逢关卡6", 0.84, 0.45, 160))
+        return FrameObservation.from_boxes(timestamp=ts, image_width=1136, image_height=640, frame_hash=f"l{ts}",
+                                           ocr_boxes=ob.ocr_boxes + extra)
+
+    def test_goes_back_to_the_sub_chapter_with_that_stage(self) -> None:
+        sm = CrusadeStateMachine(load_crusade_rules(), RunConfig(clear_strategy="push_only", target_area_code="5-3"))
+        sm._completed_areas.add("part1:5-2")  # booked as done by the dropped click
+        p = sm.decide(self._locked_53(1.0))
+        self.assertEqual(p.target_label, "小章(2)", p.reason)
+        self.assertIn("5-2 关卡6", p.reason)
+        self.assertNotIn("part1:5-2", sm._completed_areas)
+
+    def test_stops_with_the_real_reason_when_it_keeps_coming_back(self) -> None:
+        sm = CrusadeStateMachine(load_crusade_rules(), RunConfig(clear_strategy="push_only", target_area_code="5-3"))
+        for i in range(2):
+            self.assertEqual(sm.decide(self._locked_53(1.0 + i)).target_label, "小章(2)")
+        p = sm.decide(self._locked_53(5.0))
+        self.assertEqual(p.kind, ActionKind.STOP, p.reason)
+        self.assertIn("要先通关 5-2 关卡6", p.reason)
+        self.assertNotIn("冒险团等级", p.reason)
+
+
+class FirstClearRowTest(unittest.TestCase):
+    """Live 2026-12-16 on 5-2: rows 1-5 had their x50 claimed under a `COMPLETE` stamp, yet OCR still
+    read `x50` and 5-2-1 was opened as unplayed (then walked with > to 5-2-6)."""
+
+    def _map(self, stamped: bool) -> FrameObservation:
+        ob = _map_at("5-2", "森林中的重逢", 0.5, 1.0)
+        extra = []
+        for i, y in enumerate((0.273, 0.384, 0.497, 0.608, 0.719)):
+            extra.append(_cbox("x50", 0.955, y, 30))
+            if stamped:
+                extra.append(_cbox("COMPLEIE" if i == 0 else "COMPLETE", 0.953, y - 0.027, 60))
+        return FrameObservation.from_boxes(timestamp=1.0, image_width=1136, image_height=640, frame_hash="m",
+                                           ocr_boxes=ob.ocr_boxes + tuple(extra))
+
+    def test_stamped_rewards_are_not_unplayed_stages(self) -> None:
+        sm = CrusadeStateMachine(load_crusade_rules(), RunConfig(clear_strategy="push_only"))
+        plan = sm.decide(self._map(stamped=True))
+        self.assertNotEqual(plan.target_label, "讨伐未首通关卡", plan.reason)
+
+    def test_unstamped_x50_is_still_entered(self) -> None:
+        sm = CrusadeStateMachine(load_crusade_rules(), RunConfig(clear_strategy="push_only"))
+        plan = sm.decide(self._map(stamped=False))
+        self.assertEqual(plan.target_label, "讨伐未首通关卡", plan.reason)
 
 
 class SweepRewindDragGuardTest(unittest.TestCase):

@@ -381,6 +381,13 @@ class DailySuiteStateMachine:
     def _sync_crusade_report(self, plan: ActionPlan) -> None:
         s = self._crusade.stats
         if s.stages_cleared > 0:
+            # One running total, not a line per win (live 2026-12-16: 「累计通关 1 关」…「5 关」 five lines).
+            done = next((t for t in self.stats.report.task_summaries if t.task_key == "crusade"), None)
+            if done is not None:
+                done.actions_done = [a for a in done.actions_done if not a.startswith("主线讨伐累计通关")]
+                done.rewards_gained = [
+                    r for r in done.rewards_gained if not (r.startswith("主线通关奖励") or r == "主线关卡通关掉落")
+                ]
             self.stats.report.record_task(
                 "crusade",
                 status="completed",

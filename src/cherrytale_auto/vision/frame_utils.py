@@ -777,6 +777,8 @@ def extract_claimable_star_chest(
 
     Decompiled `Step1_Chest..Setp3_Chest` mount `Chest_open_all/RedDot` at `(+24.9, +18.6)` upper-right
     of the chest body (outside Chest 3's red lid). On locked/claimed chests `red_ratio == 0.000`.
+    The game now shows the orange gift badge there instead (live 2026-12-16, 5-2 6★ / 12★: 28-30 %
+    orange just below the old dot spot, 0 % on chests not ready and on Chest 3's lid); both count.
     """
     ch, cw, _ = cropped_rgb.shape
     if cw < 100 or ch < 100:
@@ -804,7 +806,11 @@ def extract_claimable_star_chest(
         g = patch[:, :, 1]
         b = patch[:, :, 2]
         red_ratio = float(np.mean((r > 215) & (g < 65) & (b < 65)))
-        if red_ratio >= 0.18:
+        oy, orx, ory = int(round((dot_ny + 0.009) * ch)), max(int(round(0.008 * cw)), 4), max(int(round(0.013 * ch)), 4)
+        badge = cropped_rgb[max(oy - ory, 0) : oy + ory + 1, max(dx - orx, 0) : dx + orx + 1].astype(np.int16)
+        br, bg, bb = badge[:, :, 0], badge[:, :, 1], badge[:, :, 2]
+        orange_ratio = float(np.mean((br > 205) & (bg > 95) & (bg < 175) & (bb > 60) & (bb < 145) & (br - bg > 55)))
+        if red_ratio >= 0.18 or orange_ratio >= 0.12:
             return (
                 viewport.left + int(round(chest_nx * cw)),
                 viewport.top + int(round(chest_ny * ch)),

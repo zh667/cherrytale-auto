@@ -38,6 +38,7 @@ _OTHER_PAGE_TITLES = (
 )
 
 _STAGE_WAVE_RE = re.compile(r"^stage[1-9]\d*$")
+_PREREQ_STAGE_RE = re.compile(r"通关章节[:：]?(\d+)[-－—–](\d+)\D*?关卡(\d+)")  # raw text: normalize_text drops '-'
 _LEVEL_LOCK_RE = re.compile(r"^l?v(\d+)$")
 _REQ_LV_TEXT_RE = re.compile(r"达到(\d+)级")
 _PEOPLE_LIMIT_RE = re.compile(r"以([1-4])人完成关卡")
@@ -173,6 +174,10 @@ class CrusadeStateMachine:
 
         # Stage detail (`< 关卡`) 3-star skip, target tracking & condition tracking
         self._last_skipped_3star_title: str = ""
+        # `>` clicks repeated because the detail page still showed the same stage (a dropped click).
+        self._next_arrow_retries: int = 0
+        # Sub-chapters gone back to because the next one asks for a stage there (`通关章节：5-2…关卡6`).
+        self._prereq_backtracks: int = 0
         self._stage_detail_next_clicks: int = 0
         self._active_stage_area: CrusadeAreaInfo | None = None
         self._active_stage_no: int = 0
@@ -1352,10 +1357,20 @@ class CrusadeStateMachine:
         )
         if should_skip:
             max_area_stages = matched_area.stage_count if matched_area is not None else 6
+            # Still the stage `>` was clicked on: the last stage, or a click the game dropped (live
+            # 2026-12-16: 5-2 关卡4 read twice, 关卡5-6 never checked, the run stopped at locked 5-3).
+            same_title = bool(stage_title) and stage_title == self._last_skipped_3star_title
+            retry_next = (
+                same_title
+                and self._next_arrow_retries < 2
+                and (0 < matched_stage_no < max_area_stages or (matched_stage_no == 0 and self._next_arrow_retries < 1))
+            )
+            if not same_title:
+                self._next_arrow_retries = 0
             at_area_end = (
                 self._stage_detail_next_clicks >= max_area_stages
                 or (matched_stage_no > 0 and matched_stage_no >= max_area_stages)
-                or (stage_title and stage_title == self._last_skipped_3star_title)
+                or (same_title and not retry_next)
             )
             if at_area_end and matched_area is not None:
                 if self._mark_area_completed(matched_area):
@@ -1380,13 +1395,23 @@ class CrusadeStateMachine:
                     wait_sec=self._rules.timings.post_click_delay_sec,
                 )
 
-            self.stats.skipped_three_star_stages += 1
-            self._last_skipped_3star_title = stage_title
-            self._stage_detail_next_clicks += 1
             next_arrow_px = (
                 vp.left + int(round(0.985 * vp.width)),
                 vp.top + int(round(0.492 * vp.height)),
             )
+            if retry_next:
+                self._next_arrow_retries += 1
+                return ActionPlan(
+                    kind=ActionKind.CLICK,
+                    state=ScreenState.STAGE_DETAIL,
+                    reason=f"点了「>」还是「{stage_title}」（游戏没接到点击），再点一次「>」",
+                    target_px=next_arrow_px,
+                    target_label="下一关箭头(>)",
+                    wait_sec=self._rules.timings.post_click_delay_sec,
+                )
+            self.stats.skipped_three_star_stages += 1
+            self._last_skipped_3star_title = stage_title
+            self._stage_detail_next_clicks += 1
             return ActionPlan(
                 kind=ActionKind.CLICK,
                 state=ScreenState.STAGE_DETAIL,
@@ -1826,6 +1851,38 @@ class CrusadeStateMachine:
         # 0. Current displayed chapter is level-gated (e.g. `4-1` needing `冒险团达到22级` or `8-1` needing `Lv.50`)
         if chapter_locked_on_map:
             self._current_chapter_locked = False
+            # Or gated by a stage: `解锁条件： 通关章节：5-2森林中的重逢关卡6` (live 2026-12-16). Go back to
+            # that sub-chapter of the same chapter instead of stopping as if a level were missing.
+            prereq = next(
+                (m for b in observation.ocr_boxes if (m := _PREREQ_STAGE_RE.search(re.sub(r"\s", "", b.text)))),
+                None,
+            )
+            if prereq is not None:
+                pre_ch, pre_sub = int(prereq.group(1)), int(prereq.group(2))
+                if (
+                    map_area is not None
+                    and map_area.chapter_no == pre_ch
+                    and 1 <= pre_sub < map_area.sub_no
+                    and self._prereq_backtracks < 2
+                ):
+                    self._prereq_backtracks += 1
+                    self._completed_areas.discard(f"{map_area.part}:{pre_ch}-{pre_sub}")
+                    self._advance_to_next_area = False
+                    self._pending_select_first_sub_area = False
+                    self._area_tab_cursor = pre_sub
+                    self._last_requested_sub_no = pre_sub
+                    self._crusade_map_attempts = 0
+                    return ActionPlan(
+                        kind=ActionKind.CLICK,
+                        state=ScreenState.CRUSADE_MAP,
+                        reason=(
+                            f"「{map_area.code}」要先通关 {pre_ch}-{pre_sub} 关卡{prereq.group(3)}，"
+                            f"回到第 {pre_sub} 小章去打"
+                        ),
+                        target_px=self._sub_chapter_circle_px(vp, pre_sub),
+                        target_label=f"小章({pre_sub})",
+                        wait_sec=self._rules.timings.post_click_delay_sec,
+                    )
             self._pending_select_first_sub_area = False
             req_lv = self._extract_locked_req_lv(joined, lock_boxes) or self._last_locked_req_lv
             if req_lv > 0:
@@ -1918,7 +1975,11 @@ class CrusadeStateMachine:
             return ActionPlan(
                 kind=ActionKind.STOP,
                 state=ScreenState.CHAPTER_END,
-                reason="当前前沿章节受冒险团等级限制尚未开放，且前序章节已无可推进关卡，安全停机",
+                reason=(
+                    f"当前前沿章节要先通关 {prereq.group(1)}-{prereq.group(2)} 关卡{prereq.group(3)}（打不过或没找到），安全停机"
+                    if prereq is not None
+                    else "当前前沿章节受冒险团等级限制尚未开放，且前序章节已无可推进关卡，安全停机"
+                ),
                 stop_reason=StopReason.CHAPTER_END,
             )
 
@@ -2182,6 +2243,14 @@ class CrusadeStateMachine:
             and 0.24 <= b.norm_y <= 0.86
             and b.norm_y < (lock_min_y - 0.04)
             and not any(abs(lb.norm_y - b.norm_y) <= 0.07 for lb in lock_boxes)
+            # A claimed reward has a `COMPLETE` stamp over it (read `COMPLETE` / `COMPLEIE` ~0.03 higher)
+            # and its `x50` is still read: 5-2-1 was opened as unplayed (live 2026-12-16).
+            and not any(
+                normalize_text(cb.text).lower().startswith("compl")
+                and cb.norm_x >= 0.90
+                and -0.06 <= cb.norm_y - b.norm_y <= 0.02
+                for cb in observation.ocr_boxes
+            )
         ]
         if unplayed_x50:
             first_unplayed = min(unplayed_x50, key=lambda b: b.norm_y)

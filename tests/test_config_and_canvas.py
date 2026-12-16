@@ -426,6 +426,24 @@ class TestConfigAndVisionUtils(unittest.TestCase):
         self.assertAlmostEqual(claim_px[0], cx3, delta=3)
         self.assertAlmostEqual(claim_px[1], cy3, delta=3)
 
+    def test_claimable_star_chest_orange_gift_badge(self) -> None:
+        """Live 2026-12-16: 5-2's 6★ and 12★ chests carried the orange gift badge (no red dot) and were
+        never claimed. Badge centre (0.300, 0.811), RGB about (235, 140, 105)."""
+        import numpy as np
+
+        rules = load_crusade_rules()
+        img = Image.new("RGB", (1136, 640), (195, 195, 198))
+        draw = ImageDraw.Draw(img)
+        vp = Rect(0, 0, 1136, 640)
+        map_ocr = (OcrBox("每日限量", 0.99, Rect(965, 110, 1055, 138), 0.89, 0.19, (0.85, 0.17, 0.93, 0.22)),)
+        cx3, cy3 = int(0.388 * 1136), int(0.831 * 640)
+        draw.rectangle([cx3 - 14, cy3 - 14, cx3 + 14, cy3 + 14], fill=(225, 42, 42))  # Chest 3's red lid
+        self.assertIsNone(extract_claimable_star_chest(np.asarray(img, dtype=np.uint8), vp, map_ocr, rules.star_chest_slots))
+        bx, by = int(0.356 * 1136), int(0.811 * 640)
+        draw.ellipse([bx - 8, by - 8, bx + 8, by + 8], fill=(235, 140, 105))
+        claim_px = extract_claimable_star_chest(np.asarray(img, dtype=np.uint8), vp, map_ocr, rules.star_chest_slots)
+        self.assertEqual(claim_px, (int(round(0.335 * 1136)), int(round(0.831 * 640))))
+
     def test_extract_story_skip_button_green_fast_forward_inside_five_white_rings(self) -> None:
         import numpy as np
 

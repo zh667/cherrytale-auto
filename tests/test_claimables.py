@@ -652,6 +652,21 @@ class SuiteReconnectTest(unittest.TestCase):
         self.assertEqual(plan.stop_reason, StopReason.RECONNECT_LIMIT)
         self.assertEqual(m.stats.reconnects_total, 4)
 
+    def test_crusade_report_keeps_one_running_total(self) -> None:
+        """Live 2026-12-16: five wins gave five lines 「主线讨伐累计通关 1 关」…「5 关」."""
+        from cherrytale_auto.domain.models import ActionKind, ActionPlan, ScreenState
+
+        m = self._suite()
+        wait = ActionPlan(kind=ActionKind.WAIT, state=ScreenState.UNKNOWN, reason="x")
+        for n in range(1, 6):
+            m._crusade.stats.stages_cleared = n
+            m._crusade.stats.star_chests_claimed = 1 if n >= 4 else 0
+            m._sync_crusade_report(wait)
+        crusade = next(t for t in m.stats.report.task_summaries if t.task_key == "crusade")
+        self.assertEqual(len(crusade.actions_done), 1)
+        self.assertIn("累计通关 5 关", crusade.actions_done[0])
+        self.assertEqual(crusade.rewards_gained, ["主线通关奖励（领取章节星数宝箱 1 个）"])
+
     def test_pages_other_than_the_lobby_also_count_as_back_online(self) -> None:
         """Live 2026-12-16: three drops over two minutes on the 降临 pages, each one reconnected, and the
         run stopped: the count only started over in the lobby."""
