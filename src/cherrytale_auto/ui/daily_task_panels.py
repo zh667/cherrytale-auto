@@ -8,13 +8,21 @@ from PySide6.QtCore import QObject, Signal
 from cherrytale_auto.domain.daily_models import (
     ELEMENT_TOWER_TYPES,
     ROLE_MATERIAL_TYPES,
+    AdventEventPref,
+    AdventEventsConfig,
     ArenaDailyConfig,
     AwardsClaimConfig,
     BanquetIdleConfig,
     MaterialFarmConfig,
     NotificationConfig,
     RelicFarmConfig,
+    event_title_norm,
 )
+
+# 降临 → 期间活动 (AdventEventsConfig.strategy follow_crusade / push_only / three_star)
+ADVENT_STRAT_OPTS = ["跟主线讨伐的设置", "推图优先（过关就行）", "三星优先（有星级的关补满三星）"]
+# Per event on the 活动 page (AdventEventPref.strategy default / push_only / three_star)
+ADVENT_EVENT_STRAT_OPTS = ["跟任务设置", "推图优先", "三星优先"]
 
 # 素材关卡 → 元素试炼 play styles (MaterialFarmConfig.tower_strategy push / sweep_three_star)
 TOWER_STRAT_OPTS = ["推图：从还没通关的最低一关往上打", "扫荡已三星的最高关"]
@@ -112,6 +120,11 @@ class DailyTaskSettingsState(QObject):
         self.var_relic_no_ticket = ValueBox("安全跳过并标明原因（推荐）", emit)
         self.var_relic_team = ValueBox("一键组队（战力优先 + 按条件配队）", emit)
 
+        # 3b. 降临 → 期间活动 (per-event choices are set on the 活动 page)
+        self.var_adv_strategy = ValueBox(ADVENT_STRAT_OPTS[0], emit)
+        self.var_adv_max_defeats = ValueBox(2, emit)
+        self.var_adv_new_on = ValueBox(True, emit)
+        self.advent_prefs: dict[str, AdventEventPref] = {}
         # 4. Coliseum Arena
         self.var_arena_yimo = ValueBox(True, emit)
         self.var_yimo_team = ValueBox("一键组队（默认最高战力）", emit)
@@ -185,6 +198,17 @@ class DailyTaskSettingsState(QObject):
             strat = "推图优先(过关即进)" if is_push else "三星优先"
             tgt = str(app_state.var_target_area.get()).strip() or "持续推进"
             return (f"{mode} · {strat} · 终点：{tgt}", "推图优先" if is_push else "三星优先")
+        if key == "advent_events":
+            txt = str(self.var_adv_strategy.get())
+            if "跟主线" in txt:
+                is_sweep = is_sweep_from_start_text(str(app_state.var_sweep_mode.get()))
+                push = (not is_sweep) and is_push_only_text(str(app_state.var_clear_strategy.get()))
+                strat = f"跟主线：{'推图优先' if push else '三星优先'}"
+            else:
+                strat = "推图优先" if "推图" in txt else "三星优先"
+            off = sum(1 for p in self.advent_prefs.values() if not p.enabled)
+            tail = f" · {off} 个活动设为不打" if off else ""
+            return (f"降临 → 期间活动逐个推图 · {strat}{tail}", strat.replace("跟主线：", ""))
         if key == "universal_stages":
             items = app_state._get_universal_queue_items()
             if not items:
@@ -200,6 +224,24 @@ class DailyTaskSettingsState(QObject):
         if key == "guard":
             return ("点击前复核钻石/购买禁词 · 体力不足或吃药弹窗即停 · 断线自动重连", "永久锁定")
         return ("配置任务参数", "")
+
+    def set_advent_pref(self, title: str, *, enabled: bool | None = None, strategy: str | None = None) -> None:
+        title = next((k for k in self.advent_prefs if event_title_norm(k) == event_title_norm(title)), title)
+        cur = self.advent_prefs.get(title) or AdventEventPref(enabled=bool(self.var_adv_new_on.get()))
+        upd = cur.model_copy(update={k: v for k, v in (("enabled", enabled), ("strategy", strategy)) if v is not None})
+        if upd != self.advent_prefs.get(title):
+            self.advent_prefs[title] = upd
+            self.changed.emit()
+
+    def build_advent_config(self) -> AdventEventsConfig:
+        txt = str(self.var_adv_strategy.get())
+        strategy = "push_only" if "推图" in txt else ("three_star" if "三星" in txt else "follow_crusade")
+        return AdventEventsConfig(
+            strategy=strategy,  # type: ignore[arg-type]
+            max_defeats=min(max(int(self.var_adv_max_defeats.get() or 2), 1), 10),
+            new_events_enabled=bool(self.var_adv_new_on.get()),
+            events=dict(self.advent_prefs),
+        )
 
     def build_banquet_config(self) -> BanquetIdleConfig:
         eat = bool(self.var_eat_banquet.get())

@@ -7,13 +7,18 @@ from pathlib import Path
 from typing import Any
 
 from cherrytale_auto import app_paths
-from cherrytale_auto.domain.daily_models import DEFAULT_DAILY_TASK_ORDER, StageQueueItem
+from cherrytale_auto.domain.daily_models import DEFAULT_DAILY_TASK_ORDER, AdventEventPref, StageQueueItem
 
 DEFAULT_PRESET_TASKS: dict[str, list[str]] = {
-    "daily_all": ["wakeup", "banquet_idle", "material", "arena", "crusade", "awards", "chests"],
+    "daily_all": ["wakeup", "banquet_idle", "material", "advent_events", "arena", "crusade", "awards", "chests"],
     "crusade_only": ["wakeup", "crusade", "chests"],
     "custom_queue": ["wakeup", "universal_stages"],
 }
+
+
+# Tasks added in a later version: where they go in a saved order (降临 · 期间活动 runs before
+# 奖励领取, which then picks up its 通关 missions; at the end it would run after the rewards).
+_NEW_TASK_AFTER: dict[str, str] = {"advent_events": "relic"}
 
 
 def default_user_settings_path() -> Path:
@@ -124,6 +129,10 @@ def export_app_preferences(app: Any) -> dict[str, Any]:
             "relic_strategy": str(du.var_relic_strategy.get()),
             "relic_no_ticket": str(du.var_relic_no_ticket.get()),
             "relic_team": str(du.var_relic_team.get()),
+            "advent_strategy": str(du.var_adv_strategy.get()),
+            "advent_max_defeats": int(du.var_adv_max_defeats.get() or 2),
+            "advent_new_on": bool(du.var_adv_new_on.get()),
+            "advent_events": {t: p.model_dump() for t, p in du.advent_prefs.items()},
             "arena_yimo": bool(du.var_arena_yimo.get()),
             "yimo_team": str(du.var_yimo_team.get()),
             "yimo_boxes": bool(du.var_yimo_boxes.get()),
@@ -179,7 +188,11 @@ def apply_boxes_from_preferences(app: Any, data: dict[str, Any]) -> None:
         ordered = [k for k in saved_order if k in valid_keys]
         for k in valid_keys:
             if k not in ordered:
-                ordered.append(k)
+                anchor = _NEW_TASK_AFTER.get(k)
+                if anchor in ordered:
+                    ordered.insert(ordered.index(anchor) + 1, k)
+                else:
+                    ordered.append(k)
         app._task_order = ordered + ["guard"]
 
     switches = sched.get("task_switches")
@@ -253,6 +266,7 @@ def apply_boxes_from_preferences(app: Any, data: dict[str, Any]) -> None:
         ("claim_top_pvp_orb", du.var_claim_top_pvp_orb),
         ("relic_phys", du.var_relic_phys),
         ("relic_magic", du.var_relic_magic),
+        ("advent_new_on", du.var_adv_new_on),
         ("arena_yimo", du.var_arena_yimo),
         ("yimo_boxes", du.var_yimo_boxes),
         ("arena_pvp", du.var_arena_pvp),
@@ -281,6 +295,7 @@ def apply_boxes_from_preferences(app: Any, data: dict[str, Any]) -> None:
         ("tower_count", du.var_tower_count),
         ("relic_count", du.var_relic_count),
         ("arena_max_refresh", du.var_arena_max_refresh),
+        ("advent_max_defeats", du.var_adv_max_defeats),
     ):
         if key in d:
             box.set(int(d[key]))
@@ -292,11 +307,24 @@ def apply_boxes_from_preferences(app: Any, data: dict[str, Any]) -> None:
         ("relic_strategy", du.var_relic_strategy),
         ("relic_no_ticket", du.var_relic_no_ticket),
         ("relic_team", du.var_relic_team),
+        ("advent_strategy", du.var_adv_strategy),
         ("yimo_team", du.var_yimo_team),
         ("arena_all_stronger", du.var_arena_all_stronger),
     ):
         if key in d:
             box.set(str(d[key]))
+    _apply_advent_prefs(du, d.get("advent_events"))
+
+
+def _apply_advent_prefs(du: Any, raw: Any) -> None:
+    if not isinstance(raw, dict):
+        return
+    for title, val in raw.items():
+        if isinstance(val, dict):
+            try:
+                du.advent_prefs[str(title)] = AdventEventPref.model_validate(val)
+            except Exception:
+                pass
 
 
 def apply_widgets_from_preferences(app: Any, data: dict[str, Any]) -> None:

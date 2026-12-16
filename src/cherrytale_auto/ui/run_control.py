@@ -115,6 +115,7 @@ class RunControlMixin:
             banquet_idle=self.daily_ui.build_banquet_config(),
             material=self.daily_ui.build_material_config(),
             relic=self.daily_ui.build_relic_config(),
+            advent=self.daily_ui.build_advent_config(),
             arena=self.daily_ui.build_arena_config(),
             awards=self.daily_ui.build_awards_config(),
             universal_queue=u_items,

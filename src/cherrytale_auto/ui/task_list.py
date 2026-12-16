@@ -33,6 +33,7 @@ TASK_ICONS: dict[str, FluentIcon] = {
     "banquet_idle": FluentIcon.CAFE,
     "material": FluentIcon.BOOK_SHELF,
     "relic": FluentIcon.GLOBE,
+    "advent_events": FluentIcon.CALENDAR,
     "arena": FluentIcon.GAME,
     "crusade": FluentIcon.FLAG,
     "universal_stages": FluentIcon.SCROLL,

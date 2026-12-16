@@ -16,7 +16,7 @@ from qfluentwidgets import FluentIcon, MSFluentWindow, NavigationItemPosition, S
 from qfluentwidgets.common.router import qrouter
 
 from cherrytale_auto import __version__
-from cherrytale_auto.application import CrusadeRunner, get_logs_dir
+from cherrytale_auto.application import CrusadeRunner, get_logs_dir, load_saved_advent_events
 from cherrytale_auto.domain.daily_models import DEFAULT_DAILY_TASK_ORDER, ExecutionReport, StageQueueItem
 from cherrytale_auto.ui import fluent_theme as ft
 from cherrytale_auto.ui import preferences as prefs
@@ -33,7 +33,7 @@ from cherrytale_auto.ui.daily_task_panels import (
 )
 from cherrytale_auto.ui.home_page import HomePage
 from cherrytale_auto.ui.inspector_page import InspectorPage
-from cherrytale_auto.ui.pages import LegacyHost, ReportPage, ToolsPage
+from cherrytale_auto.ui.pages import AdventEventsPage, LegacyHost, ReportPage, ToolsPage
 from cherrytale_auto.ui.presets import PresetsMixin, PresetTitleBar
 from cherrytale_auto.ui.run_control import RunControlMixin
 from cherrytale_auto.ui.run_panel import RunPanel
@@ -47,6 +47,7 @@ TASK_TITLES: dict[str, str] = {
     "banquet_idle": "体力与挂机补给",
     "material": "素材关卡日常",
     "relic": "降临 · 遗迹日常",
+    "advent_events": "降临 · 期间活动",
     "arena": "竞技日常",
     "crusade": "主线讨伐",
     "universal_stages": "总关卡刷取清单",
@@ -66,6 +67,8 @@ _ROUTES: dict[str, tuple[str, str]] = {
     "selector": ("queue", ""),
     "queue": ("queue", ""),
     "report": ("report", ""),
+    "events": ("events", ""),
+    "advent": ("events", ""),
     "inspector": ("tools", "probe"),
     "toolbox": ("tools", "probe"),
     "probe": ("tools", "probe"),
@@ -158,6 +161,7 @@ class CherryTaleAutoApp(PresetsMixin, RunControlMixin, MSFluentWindow):
         self.var_task_banquet_idle = ValueBox(True, cb)
         self.var_task_material = ValueBox(True, cb)
         self.var_task_relic = ValueBox(False, cb)
+        self.var_task_advent = ValueBox(True, cb)  # user 2026-12-16: new events are played by default
         self.var_task_arena = ValueBox(True, cb)
         self.var_task_crusade = ValueBox(True, cb)
         self.var_task_universal = ValueBox(False, cb)
@@ -196,6 +200,7 @@ class CherryTaleAutoApp(PresetsMixin, RunControlMixin, MSFluentWindow):
             "banquet_idle": self.var_task_banquet_idle,
             "material": self.var_task_material,
             "relic": self.var_task_relic,
+            "advent_events": self.var_task_advent,
             "arena": self.var_task_arena,
             "crusade": self.var_task_crusade,
             "universal_stages": self.var_task_universal,
@@ -239,6 +244,11 @@ class CherryTaleAutoApp(PresetsMixin, RunControlMixin, MSFluentWindow):
             self.selector_panel,
         )
         self.report_page = ReportPage(get_logs_dir() / "reports")
+        self.events_page = AdventEventsPage(
+            load_seen=load_saved_advent_events,
+            get_prefs=lambda: (self.daily_ui.advent_prefs, bool(self.daily_ui.var_adv_new_on.get())),
+            on_pref=self.daily_ui.set_advent_pref,
+        )
         self.inspector_page = InspectorPage(
             target_area_var=self.var_target_area,
             on_select_target=self._on_catalog_target_picked,
@@ -262,6 +272,7 @@ class CherryTaleAutoApp(PresetsMixin, RunControlMixin, MSFluentWindow):
         )
         self.addSubInterface(self.home_page, FluentIcon.HOME, "主页", FluentIcon.HOME_FILL)
         self.addSubInterface(self.queue_page, FluentIcon.TILES, "关卡")
+        self.addSubInterface(self.events_page, FluentIcon.CALENDAR, "活动")
         self.addSubInterface(self.report_page, FluentIcon.DOCUMENT, "战报")
         self.addSubInterface(self.tools_page, FluentIcon.DEVELOPER_TOOLS, "工具")
         self.addSubInterface(self.settings_page, FluentIcon.SETTING, "设置", position=NavigationItemPosition.BOTTOM)
@@ -270,6 +281,7 @@ class CherryTaleAutoApp(PresetsMixin, RunControlMixin, MSFluentWindow):
             "home": self.home_page,
             "queue": self.queue_page,
             "report": self.report_page,
+            "events": self.events_page,
             "tools": self.tools_page,
             "settings": self.settings_page,
         }
@@ -277,6 +289,8 @@ class CherryTaleAutoApp(PresetsMixin, RunControlMixin, MSFluentWindow):
     def _on_page_changed(self, _idx: int) -> None:
         if self.stackedWidget.currentWidget() is self.report_page:
             self.report_page.refresh()
+        elif self.stackedWidget.currentWidget() is self.events_page:
+            self.events_page.refresh()
 
     @property
     def _active_route(self) -> str:

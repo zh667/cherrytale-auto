@@ -6,7 +6,7 @@ from typing import Literal
 
 from PIL import Image
 
-from cherrytale_auto.adapters.storage import RunStorage
+from cherrytale_auto.adapters.storage import RunStorage, load_advent_events
 from cherrytale_auto.adapters.win32_window import (
     Win32WindowAdapter,
     WindowCandidate,
@@ -68,6 +68,11 @@ def get_captures_dir() -> Path:
 
 def get_logs_dir() -> Path:
     return RunStorage().logs_dir
+
+
+def load_saved_advent_events() -> list[dict]:
+    """降临 期间活动 cards saved by earlier runs, for the 「活动」 page (newest first)."""
+    return load_advent_events(RunStorage().advent_path)
 
 
 @dataclass(frozen=True)

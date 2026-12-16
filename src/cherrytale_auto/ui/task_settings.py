@@ -33,6 +33,7 @@ from cherrytale_auto.domain.daily_models import ELEMENT_TOWER_TYPES, ROLE_MATERI
 from cherrytale_auto.ui.daily_task_panels import TOWER_STRAT_OPTS
 from cherrytale_auto.ui.fit import FitComboBox, fit_line_edit
 from cherrytale_auto.ui.daily_task_panels import (
+    ADVENT_STRAT_OPTS,
     CRUSADE_INCOMP_OPTS,
     CRUSADE_PART_OPTS,
     CRUSADE_START_OPTS,
@@ -56,6 +57,7 @@ TASK_SUBTITLES: dict[str, str] = {
     "banquet_idle": "每天两顿免费体力 + 挂机收益",
     "material": "0 体力，免扫荡券",
     "relic": "消耗体力",
+    "advent_events": "消耗体力 · 四周年等限时活动",
     "arena": "炼成阵 / 竞技场 / 天命对决 / 荣耀之巅",
     "crusade": "推图与补三星",
     "universal_stages": "在「关卡」页挑关卡加进来",
@@ -405,6 +407,22 @@ def _relic(app: Any, p: QWidget) -> list[tuple[RowCard, bool]]:
     return [(c1, True), (c2, True)]
 
 
+def _advent(app: Any, p: QWidget) -> list[tuple[RowCard, bool]]:
+    du = app.daily_ui
+    c = RowCard(FluentIcon.CALENDAR, "期间活动", "降临 → 期间活动里的限时活动，一个个推过去", p)
+    c.add_row(
+        "过关策略",
+        "跟主线讨伐的设置：用「主线讨伐」的过关策略和「结算未满三星时」。没有星级的活动（纪念塔）打通就算完。",
+        combo(du.var_adv_strategy, ADVENT_STRAT_OPTS),
+    )
+    c.add_row("同一关连输几次就换下一个活动", "战力不够时不死磕。", spin(du.var_adv_max_defeats, 1, 10, " 次"))
+    c.add_row("新出现的活动默认打", "关掉后，新活动要在「活动」页手动打开才会打。", switch(du.var_adv_new_on))
+    btn = PushButton(FluentIcon.CALENDAR, "打开活动页（逐个开关、改打法）", p)
+    btn.clicked.connect(lambda: app.switch_tab("events"))
+    p._extra = btn  # type: ignore[attr-defined]
+    return [(c, True)]
+
+
 def _arena(app: Any, p: QWidget) -> list[tuple[RowCard, bool]]:
     du = app.daily_ui
     c1 = RowCard(FluentIcon.GAME, "失控炼成阵", "每日 01:00~23:00 免费挑战 5 次，顺手领取全服讨伐宝箱", p)
@@ -551,6 +569,7 @@ _BUILDERS: dict[str, Callable[[Any, QWidget], list[tuple[RowCard, bool]]]] = {
     "banquet_idle": _banquet,
     "material": _material,
     "relic": _relic,
+    "advent_events": _advent,
     "arena": _arena,
     "crusade": _crusade,
     "universal_stages": _universal,
