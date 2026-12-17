@@ -17,10 +17,14 @@ from .navigation import (
 from .safety import DiamondSafetyGuard, banquet_paid_cost, normalize_text
 
 
-# 特惠礼包 tabs with a free daily card: (tab label, card word, name in the report).
-_DAILY_FREE_TABS: tuple[tuple[str, str, str], ...] = (
-    ("钻石", "每日免费钻石", "每日免费钻石"),
-    ("资源", "每日免费赠礼", "「资源」每日免费赠礼"),
+# 特惠礼包 tabs with a free daily card: (tab label, card word, name in the report, top tab holding
+# the cards or ""). 订阅/月卡 → 月卡免费礼包 (live 2026-12-17): one 「每日免费赠礼」 card per month
+# card; an owned card has 「领取」, the others read 「购买『[订阅]白银月卡』开放」. It sits near the
+# top of the list, so it goes first.
+_DAILY_FREE_TABS: tuple[tuple[str, str, str, str], ...] = (
+    ("订阅/月卡", "每日免费赠礼", "月卡每日免费赠礼", "月卡免费礼包"),
+    ("钻石", "每日免费钻石", "每日免费钻石", ""),
+    ("资源", "每日免费赠礼", "「资源」每日免费赠礼", ""),
 )
 
 
@@ -104,8 +108,10 @@ class _SubStep:
     diamond_waits: int = 0
     diamond_clicked: bool = False
     diamond_up_drags: int = 0
-    # Which of _DAILY_FREE_TABS is being looked at (钻石, then 资源).
+    # Which of _DAILY_FREE_TABS is being looked at, and what happened there.
     daily_idx: int = 0
+    daily_claims: int = 0
+    daily_top_clicks: int = 0
     gift_notes: list[str] = field(default_factory=list)
     team_placed: int = 0
     team_done: bool = False
@@ -760,13 +766,21 @@ class RewardsStateMachine:
             step.daily_idx += 1
             step.diamond_clicked, step.diamond_waits = False, 0
             step.diamond_tab_clicks = step.diamond_drags = step.diamond_up_drags = 0
+            step.daily_claims = step.daily_top_clicks = 0
         return self._finish_free_gift(step)
 
     def _decide_daily_free_tab(
-        self, step: _SubStep, obs: FrameObservation, state_enum: ScreenState, tab_name: str, card_word: str, what: str
+        self,
+        step: _SubStep,
+        obs: FrameObservation,
+        state_enum: ScreenState,
+        tab_name: str,
+        card_word: str,
+        what: str,
+        top_tab: str = "",
     ) -> ActionPlan | None:
-        """One 特惠礼包 tab's free card (「钻石」→「每日免费钻石」 live 2026-12-12, 「资源」→「每日免费赠礼」
-        live 2026-12-14). None once this tab is done."""
+        """One 特惠礼包 tab's free cards (「钻石」→「每日免费钻石」 live 2026-12-12, 「资源」→「每日免费赠礼」
+        live 2026-12-14, 「订阅/月卡」 one per owned month card). None once this tab is done."""
         if step.diamond_clicked:
             if step.pending is not None:  # no reward popup seen (it would have recorded the claim)
                 if step.diamond_waits < 2:
@@ -776,7 +790,12 @@ class RewardsStateMachine:
                 if step.dead:
                     step.dead.clear()
                     step.gift_notes.append(f"「{what}」点了「领取」没有反应")
-            return None
+                return None
+            # Claimed (the popup recorded it): another owned card may still have its 「领取」.
+            step.daily_claims += 1
+            step.diamond_clicked, step.diamond_waits = False, 0
+            if step.daily_claims >= 4:
+                return None
         # The card: header with the card word (y ~0.14 / ~0.27) and, until claimed, the same words
         # mid-card; its foot holds 「领取」 or, once claimed, the countdown to the next one (13:44:23).
         tab_box = find_box(obs, (tab_name,), roi=(0.0, 0.09, 0.20, 0.98), exact=True)
@@ -787,19 +806,33 @@ class RewardsStateMachine:
 
             btn = next((b for b in obs.ocr_boxes if normalize_text(b.text) == "领取" and _under(b)), None)
             if btn is None:
+                if step.daily_claims:
+                    return None  # the claims are in the report already
                 timer = next((b for b in obs.ocr_boxes if _CLOCK_RE.search(b.text) and _under(b)), None)
                 left = f"，{_CLOCK_RE.search(timer.text).group(0)} 后可再领" if timer is not None else ""
-                self._record(step, status="completed", action=f"{what}：今天已经领过{left}")
+                locked = [b for b in obs.ocr_boxes if "开放" in normalize_text(b.text) and "购买" in normalize_text(b.text) and _under(b)]
+                if timer is None and len(locked) >= len(cards):
+                    self._record(step, status="completed", action=f"{what}：没有开通的（{len(locked)} 张都显示「购买…开放」），不用领")
+                else:
+                    self._record(step, status="completed", action=f"{what}：今天已经领过{left}")
                 return None
             step.diamond_clicked = True
             return self._click(
                 step, btn, state_enum, f"【{what}】点「领取」（0 钻石，每日一次）",
                 confirm=(f"特惠礼包：已领取{what}", what), wait_sec=0.8,
             )
+        if top_tab and step.diamond_tab_clicks > 0 and step.daily_top_clicks < 2:
+            # The game keeps the last top tab: the cards are on 「月卡免费礼包」, not the 「[订阅]…」 ones.
+            top = find_box(obs, (top_tab,), roi=(0.22, 0.08, 1.0, 0.18))
+            if top is not None:
+                step.daily_top_clicks += 1
+                return self._click(step, top, state_enum, f"【{what}】切到上方「{top_tab}」页签", wait_sec=1.2)
         if tab_box is not None and step.diamond_tab_clicks < 2:
             step.diamond_tab_clicks += 1
             return self._click(step, tab_box, state_enum, f"【{what}】打开左侧「{tab_name}」页签", wait_sec=1.5)
-        if tab_box is None and step.diamond_drags < 3:
+        # 订阅/月卡 sits near the top of the list, 钻石 / 资源 low: look the likelier way first.
+        up_first = tab_name == "订阅/月卡" and step.diamond_up_drags < 2
+        if tab_box is None and step.diamond_drags < 3 and not up_first:
             step.diamond_drags += 1
             return ActionPlan(
                 kind=ActionKind.DRAG,

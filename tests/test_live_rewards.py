@@ -1837,8 +1837,32 @@ def _resource_page(claimable: bool = True) -> FrameObservation:
     )
 
 
+def _month_page(claimable: bool = True, top: str = "月卡免费礼包") -> FrameObservation:
+    """Live 2026-12-17 特惠礼包 →「订阅/月卡」→「月卡免费礼包」: four 「每日免费赠礼」 cards, one per
+    month card; only the owned 黄金月卡 has 「领取」, the others say 「购买『[订阅]…』开放」."""
+    left = (
+        _box("特惠礼包", 0.084, 0.033), _box("活动优惠", 0.085, 0.138), _box("精选梦幻自选", 0.099, 0.222),
+        _box("免费礼包", 0.084, 0.308), _box("订阅/月卡", 0.086, 0.392), _box("新手优惠", 0.085, 0.480),
+        _box("限时礼包", 0.084, 0.566), _box("循环优惠", 0.085, 0.653), _box("资源", 0.070, 0.739),
+        _box("元素关卡优惠礼", 0.106, 0.812), _box("超值优惠礼包", 0.098, 0.909),
+        _box("月卡免费礼包", 0.328, 0.125), _box("[订阅]樱之花", 0.522, 0.125), _box("[订阅]白银月卡", 0.716, 0.125),
+        _box("[订阅]黄金", 0.896, 0.125),
+    )
+    if top != "月卡免费礼包":  # a subscription tab: a priced offer, no free cards
+        return _obs(*left, _box("黄金级骑士会员", 0.55, 0.30), _box("购买", 0.60, 0.80))
+    return _obs(
+        *left,
+        _box("每日免费赠礼", 0.283, 0.275), _box("每日免费赠礼", 0.517, 0.275), _box("每日免费赠礼", 0.749, 0.275),
+        _box("x1", 0.282, 0.436), _box("x5000", 0.413, 0.438), _box("X1", 0.746, 0.436),
+        _box("购买『[订阅]白银月卡』开放", 0.347, 0.520), _box("黄金月卡免费赠礼", 0.581, 0.527),
+        _box("购买『[订阅]体力月卡』开放", 0.813, 0.520),
+        *((_box("领取", 0.581, 0.589),) if claimable else ()),
+        _box("每日免费赠礼", 0.283, 0.688), _box("x1", 0.282, 0.848), _box("购买[订阅]万象月卡』开放", 0.346, 0.934),
+    )
+
+
 class DailyFreeDiamondTest(unittest.TestCase):
-    def _to_diamond_tab(self) -> RewardsStateMachine:
+    def _to_month_tab(self) -> RewardsStateMachine:
         m, _ = _machine(claim_free_gift_pack=True)
         m.decide(_obs(*LIVE_LOBBY))
         plans = [m.decide(GIFT_LIST_LOW) for _ in range(3)]  # no 免费礼包 in view: scroll up twice
@@ -1847,10 +1871,58 @@ class DailyFreeDiamondTest(unittest.TestCase):
             for pt in (p.target_px, p.drag_to_px):
                 as_click = replace(p, kind=ActionKind.CLICK, target_px=pt)
                 self.assertTrue(m.guard.verify_click(GIFT_LIST_LOW, as_click).allowed)
-        plan = plans[2]  # still none: on to the diamond tab
+        # Still none: on to 订阅/月卡, which sits higher up the list.
+        self.assertEqual(plans[2].kind, ActionKind.DRAG)
+        self.assertLess(plans[2].target_px[1], plans[2].drag_to_px[1])  # scrolling up
+        plan = m.decide(GIFT_BIGCUP)
+        self.assertEqual(plan.target_label, "订阅/月卡")
+        self.assertTrue(m.guard.verify_click(GIFT_BIGCUP, plan).allowed)
+        return m
+
+    def _to_diamond_tab(self) -> RewardsStateMachine:
+        m = self._to_month_tab()
+        self.assertEqual(m.decide(_month_page(claimable=False)).kind, ActionKind.DRAG)  # 钻石 is lower down
+        plan = m.decide(GIFT_LIST_LOW)
         self.assertEqual(plan.target_label, "钻石")
         self.assertTrue(m.guard.verify_click(GIFT_LIST_LOW, plan).allowed)
         return m
+
+    def test_month_card_daily_gift_is_claimed(self) -> None:
+        """User 2026-12-17: 「现在月卡也不会领」 — the tab was never opened."""
+        m = self._to_month_tab()
+        page = _month_page()
+        plan = m.decide(page)
+        self.assertEqual(plan.target_label, "领取")
+        self.assertAlmostEqual(_norm(plan)[0], 0.581, delta=0.01)
+        self.assertAlmostEqual(_norm(plan)[1], 0.589, delta=0.01)
+        self.assertTrue(m.guard.verify_click(page, plan).allowed)
+        m.decide(_obs(_box("恭喜获得", 0.5, 0.2), _box("请点击任一处", 0.5, 0.9)))
+        self.assertEqual(m.decide(_month_page(claimable=False)).kind, ActionKind.DRAG)  # then 钻石
+        md = m.report.to_detailed_markdown()
+        self.assertIn("已领取月卡每日免费赠礼", md)
+        self.assertNotIn("今天已经领过", md)
+
+    def test_month_card_page_on_a_subscription_tab_switches_back(self) -> None:
+        m = self._to_month_tab()
+        page = _month_page(top="[订阅]黄金")
+        plan = m.decide(page)
+        self.assertEqual(plan.target_label, "月卡免费礼包")
+        self.assertTrue(m.guard.verify_click(page, plan).allowed)
+        self.assertEqual(m.decide(_month_page()).target_label, "领取")
+
+    def test_unowned_month_cards_are_never_clicked(self) -> None:
+        page = _month_page(claimable=False)
+        m = self._to_month_tab()
+        guard = m.guard
+        for b in page.ocr_boxes:
+            if "开放" in b.text or b.text.startswith("[订阅]"):
+                buy = ActionPlan(kind=ActionKind.CLICK, state=ScreenState.DAILY_REWARDS, reason="t",
+                                 target_px=b.bbox.center, target_label=b.text, matched_box=b)
+                self.assertFalse(guard.verify_click(page, buy).allowed, b.text)
+        no_card = _obs(*(b for b in page.ocr_boxes if "黄金月卡免费赠礼" not in b.text),
+                       _box("购买『[订阅]黄金月卡』开放", 0.581, 0.527))
+        self.assertEqual(m.decide(no_card).kind, ActionKind.DRAG)
+        self.assertIn("没有开通的（4 张", m.report.to_detailed_markdown())
 
     def test_daily_free_diamond_is_claimed(self) -> None:
         m = self._to_diamond_tab()

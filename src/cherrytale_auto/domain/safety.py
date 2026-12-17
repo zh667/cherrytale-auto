@@ -492,6 +492,9 @@ class DiamondSafetyGuard:
                 # Permit explicit free welfare claim ("免费礼包" / "免费领取") when zero price digits exist
                 if "免费" in target_norm and raw in ("礼包", "特惠", "福利"):
                     continue
+                # 订阅/月卡 → the 「月卡免费礼包」 top tab holds only the owned cards' free gifts.
+                if target_norm == "月卡免费礼包" and raw == "月卡":
+                    continue
                 if plan.allow_banquet_invite and is_banquet_invite_click and raw in ("钻石", "消耗"):
                     continue
                 return GuardVerdict(
@@ -541,7 +544,8 @@ class DiamondSafetyGuard:
                 continue
             if gift_tab and box.norm_x <= 0.22:
                 continue
-            if "免费" in box_norm and any(k in box_norm for k in ("免费礼包", "免费领取", "免费钻石")):
+            # 「黄金月卡免费赠礼」 names the free daily gift of an owned month card (live 2026-12-17).
+            if "免费" in box_norm and any(k in box_norm for k in ("免费礼包", "免费领取", "免费钻石", "免费赠礼")):
                 continue
             inside = box.bbox.contains(tx, ty)
             near = self._norm_distance(observation, (tx, ty), box) <= radius
