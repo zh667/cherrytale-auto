@@ -45,6 +45,8 @@ class _SubStep:
     # Click awaiting confirmation: (label, norm_x, norm_y, action_zh, reward_zh).
     pending: tuple[str, float, float, str, str] | None = None
     pending_looked: bool = False
+    # Other spots of the same 冒险里程 stage cell, tried in turn when a click brings no popup.
+    cell_alts: list[tuple[float, float, str]] = field(default_factory=list)
     # Buttons that stayed in place after a click (greyed out / not claimable).
     dead: list[tuple[float, float]] = field(default_factory=list)
     tabs: tuple[str, ...] = ()
@@ -157,13 +159,59 @@ _DAY_LABEL_RE = re.compile(r"^第([一二三四五六七八九十]|\d{1,2})天$"
 _CN_DIGITS = {"一": 1, "二": 2, "三": 3, "四": 4, "五": 5, "六": 6, "七": 7, "八": 8, "九": 9, "十": 10}
 _LEVEL_HEADER_RE = re.compile(r"^lv\.?\d+$", re.IGNORECASE)
 _STAGE_HEADER_RE = re.compile(r"^\d+-\d+-\d+$")
+_ITEM_COUNT_RE = re.compile(r"^[x×]\d+$")
 
 
 def _welfare_cell(tab: str, obs: FrameObservation) -> tuple[float, float, str] | None:
-    """First reward cell of `tab` not yet stamped `GET` (rewards are claimed in order).
+    """First reward cell of `tab` not yet stamped `GET` (rewards are claimed in order)."""
+    cells = _welfare_cells(tab, obs)
+    return cells[0] if cells else None
 
-    Only called while the tab's badge is lit, so that cell is the claimable one.
+
+def _welfare_cells(tab: str, obs: FrameObservation) -> list[tuple[float, float, str]]:
+    """Spots to click for the first unclaimed reward of `tab`, best first (usually one).
+
+    Only called while the tab's badge is lit, so that reward is the claimable one.
     """
+    one = _welfare_cell_spot(tab, obs)
+    if one is None or tab != "冒险里程":
+        return [one] if one is not None else []
+    return _mileage_spots(obs) or [one]
+
+
+def _mileage_spots(obs: FrameObservation) -> list[tuple[float, float, str]]:
+    """冒险里程: a stage's free row holds one or two items (live: 5-1-3 two, 5-6-3 one).
+
+    The counts under the icons (`x20000`) give the icons' x when read; without them the two-item
+    spots come first, then the middle (live 2026-12-17: 5-6-3's single item sits under the
+    header, the left spot missed it and no popup came).
+    """
+    free = find_box(obs, ("免费",), roi=(0.2, 0.3, 0.33, 0.8), exact=True)
+    if free is None:
+        return []
+    gets = [b for b in obs.ocr_boxes if normalize_text(b.text) == "get"]
+    y = free.norm_y + 0.014
+    headers = sorted(
+        (b for b in obs.ocr_boxes if _STAGE_HEADER_RE.match(b.text.strip()) and 0.33 <= b.norm_x <= 0.78 and b.norm_y < free.norm_y),
+        key=lambda b: b.norm_x,
+    )
+    for h in headers:
+        counted = sorted(
+            b.norm_x
+            for b in obs.ocr_boxes
+            if _ITEM_COUNT_RE.match(normalize_text(b.text))
+            and abs(b.norm_x - h.norm_x) <= 0.05
+            and free.norm_y - 0.01 <= b.norm_y <= free.norm_y + 0.07
+        )
+        guesses = [h.norm_x - 0.027, h.norm_x + 0.027, h.norm_x]
+        xs = counted + [g for g in guesses if all(abs(g - c) > 0.015 for c in counted)]
+        if any(abs(g.norm_x - h.norm_x) < 0.06 and abs(g.norm_y - y) < 0.06 for g in gets):
+            continue  # this stage is claimed (stamped)
+        return [(x, y, f"{h.text.strip()} 免费档") for x in xs[:3]]
+    return []
+
+
+def _welfare_cell_spot(tab: str, obs: FrameObservation) -> tuple[float, float, str] | None:
     gets = [b for b in obs.ocr_boxes if normalize_text(b.text) == "get"]
 
     def stamped(x: float, y: float) -> bool:
@@ -1240,6 +1288,18 @@ class RewardsStateMachine:
                 )
             label = step.pending[0]
             step.pending = None
+            if step.cell_alts:
+                nx, ny, what = step.cell_alts.pop(0)
+                step.wait_ticks = 0
+                step.pending = (what, nx, ny, f"领取福利「{step.cur_tab}」{what}奖励", f"福利「{step.cur_tab}」奖励")
+                return ActionPlan(
+                    kind=ActionKind.CLICK,
+                    state=state_enum,
+                    reason=f"【福利】「{step.cur_tab}」{what}这一格点了没反应，换同一格的另一处再点",
+                    target_px=obs.viewport.to_px(nx, ny),
+                    target_label=f"{step.cur_tab}{what}",
+                    wait_sec=1.5,
+                )
             self._record(
                 step,
                 status="partial",
@@ -1290,7 +1350,9 @@ class RewardsStateMachine:
                 wait_sec=1.3,
             )
 
-        cell = _welfare_cell(step.cur_tab, obs) if step.tab_claims < 8 else None
+        cells = _welfare_cells(step.cur_tab, obs) if step.tab_claims < 8 else []
+        cell = cells[0] if cells else None
+        step.cell_alts = cells[1:]
         if cell is None:
             self._record(
                 step,

@@ -1373,6 +1373,39 @@ class WelfareBadgeTest(unittest.TestCase):
         md = report.to_detailed_markdown()
         self.assertIn("领取福利「冒险里程」5-1-3 免费档奖励", md)
 
+    def test_single_item_stage_is_clicked_on_its_icon(self) -> None:
+        """Live 2026-12-17: 5-6-3's free row has one item (x20000) under the header; the fixed
+        left spot (header - 0.027) missed it and no popup came."""
+        mileage = (
+            _box("第一部", 0.374, 0.369), _box("总进度88/179", 0.665, 0.369),
+            _box("5-6-3", 0.400, 0.441, w=40), _box("5-6-6", 0.526, 0.439, w=40), _box("6-1-1", 0.652, 0.441, w=40),
+            _box("免费", 0.284, 0.511, w=40), _box("X20000", 0.400, 0.550, w=50),
+            _box("高档", 0.286, 0.703, w=40), _box("x50", 0.428, 0.731, w=30),
+        )
+        m, _ = _machine(claim_welfare_checkins=True)
+        m.decide(_obs(*LIVE_LOBBY))
+        m.decide(_welfare("新手返利", badges=("冒险里程",)))
+        plan = m.decide(_welfare("冒险里程", *mileage, badges=("冒险里程",)))
+        self.assertAlmostEqual(plan.target_px[0] / 1136, 0.400, places=2)
+        self.assertAlmostEqual(plan.target_px[1] / 640, 0.525, places=2)
+
+    def test_no_popup_tries_the_other_spots_of_the_same_stage_then_gives_up(self) -> None:
+        bare = tuple(b for b in MILEAGE if b.text not in ("x50", "X20000"))
+        m, report = _machine(claim_welfare_checkins=True)
+        m.decide(_obs(*LIVE_LOBBY))
+        m.decide(_welfare("新手返利", badges=("冒险里程",)))
+        frame = _welfare("冒险里程", *bare, badges=("冒险里程",))
+        xs = []
+        for _ in range(12):
+            plan = m.decide(frame)
+            if plan is None:
+                break
+            if plan.kind == ActionKind.CLICK:
+                self.assertAlmostEqual(plan.target_px[1] / 640, 0.525, places=2)
+                xs.append(round(plan.target_px[0] / 1136, 3))
+        self.assertEqual([round(x, 2) for x in xs[:3]], [0.37, 0.43, 0.40])
+        self.assertIn("没有弹出获得奖励", report.to_detailed_markdown())
+
     def test_no_lit_tab_reports_nothing_to_claim(self) -> None:
         m, report = _machine(claim_welfare_checkins=True)
         m.decide(_obs(*LIVE_LOBBY))
