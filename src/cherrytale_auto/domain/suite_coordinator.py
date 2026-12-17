@@ -48,8 +48,10 @@ class DailySuiteStateMachine:
         # one does not know (live 2026-12-11: arena left 天命对决's opponent list, crusade waited
         # 45 s there and the stuck watchdog stopped the whole run).
         self._handoff_ticks: int | None = None
-        # Ordinary pages seen since the last network-drop dialog: 3 in a row = back online.
+        # Ordinary pages seen since the last network-drop dialog: one = that reconnect worked.
         self._online_frames: int = 0
+        # Frame times of every network drop this run: too many close together = stop.
+        self._drop_times: list[float] = []
 
     @property
     def guard(self) -> DiamondSafetyGuard:
@@ -59,6 +61,8 @@ class DailySuiteStateMachine:
     def stats(self) -> RunStats:
         return self._crusade.stats
 
+    _DROP_WINDOW_SEC = 300.0  # 2 x max_reconnects drops inside this window = the network is too poor
+
     def _handle_disconnect(self, obs: FrameObservation) -> ActionPlan | None:
         joined = " ".join(normalize_text(b.text) for b in obs.ocr_boxes)
         hit = next(
@@ -67,25 +71,30 @@ class DailySuiteStateMachine:
         )
         if hit is None:
             if self.stats.reconnect_attempts:
-                # Reconnected: the limit is per outage. Tasks that never pass the lobby (降临 events)
-                # stopped after three drops spread over minutes (live 2026-12-16).
+                # Reconnected: the limit is per outage. On the 降临 pages the game drops again a few
+                # seconds after a good reconnect (live 2026-12-16 and 12-17: two ordinary frames, a
+                # card click that worked, then the dialog again) - one ordinary page is enough.
                 self._online_frames += len(obs.ocr_boxes) >= 6
-                if is_on_main_lobby(obs) or self._online_frames >= 3:
+                if is_on_main_lobby(obs) or self._online_frames >= 1:
                     self.stats.reconnect_attempts = 0
             return None
         self._online_frames = 0
-        if self.stats.reconnect_attempts >= self._config.max_reconnects:
+        window = self._DROP_WINDOW_SEC
+        recent = [t for t in self._drop_times if obs.timestamp - t <= window]
+        too_many = len(recent) >= 2 * self._config.max_reconnects
+        if self.stats.reconnect_attempts >= self._config.max_reconnects or too_many:
+            why = (
+                f"网络太不稳：{int(window // 60)} 分钟内断线 {len(recent)} 次"
+                if too_many
+                else f"网络断线，连续重连 {self._config.max_reconnects} 次仍未恢复"
+            )
             self.stats.stop_reason = StopReason.RECONNECT_LIMIT
             self.stats.report.is_alert = True
-            self.stats.report.record_task(
-                self.current_task_key(),
-                status="failed",
-                skip_reason=f"网络断线，连续重连 {self._config.max_reconnects} 次仍未恢复，已安全停机",
-            )
+            self.stats.report.record_task(self.current_task_key(), status="failed", skip_reason=f"{why}，已安全停机")
             return ActionPlan(
                 kind=ActionKind.STOP,
                 state=ScreenState.DISCONNECT_MODAL,
-                reason=f"断线重连次数已达上限 ({self._config.max_reconnects})，安全停机",
+                reason=f"断线重连次数已达上限（{why}），安全停机",
                 stop_reason=StopReason.RECONNECT_LIMIT,
             )
         ok = find_box(obs, tuple(self._rules.buttons.confirm_non_spend), exact=True)
@@ -98,17 +107,22 @@ class DailySuiteStateMachine:
             )
         self.stats.reconnect_attempts += 1
         self.stats.reconnects_total += 1
+        # Drops close together: give the connection a little longer before looking again.
+        close = sum(1 for t in self._drop_times if obs.timestamp - t <= 60.0)
+        self._drop_times.append(obs.timestamp)
+        wait = min(self._rules.timings.reconnect_wait_sec * (1 + close), 15.0)
         return ActionPlan(
             kind=ActionKind.CLICK,
             state=ScreenState.DISCONNECT_MODAL,
             reason=(
                 f"检测到断线提示「{hit}」，点「{ok.text}」重新连线"
-                f"（第 {self.stats.reconnect_attempts}/{self._config.max_reconnects} 次）"
+                f"（这次断线第 {self.stats.reconnect_attempts}/{self._config.max_reconnects} 次，"
+                f"本次运行共 {self.stats.reconnects_total} 次）"
             ),
             target_px=ok.bbox.center,
             target_label=ok.text,
             matched_box=ok,
-            wait_sec=self._rules.timings.reconnect_wait_sec,
+            wait_sec=wait,
         )
 
     def current_task_key(self) -> str:

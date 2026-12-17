@@ -92,6 +92,22 @@ _CHALLENGE_CATEGORIES = (
     ("水晶灵脉", "水晶灵脉", 0.341),
 )
 _CARD_TAG_RE = re.compile(r"^(常驻活动|战术教学|常驻降临|水晶灵脉|循环活动|期间活动|限时活动|复刻活动)$")
+# 降临 page category icons on the left edge (live 2026-12-17): 期间活动 (hourglass, only while such
+# events run), 循环活动 (green arrows, where the 遗迹 are), then a gamepad. The game keeps the last
+# category: after the 期间活动 task the list held only event cards and the 遗迹 scan found nothing.
+# Without the hourglass the arrows move up one slot, so the slots are tried in this order.
+_RELIC_CATEGORY_SLOTS = (0.198, 0.130, 0.270)
+
+
+def _card_tags(obs: FrameObservation) -> list[str]:
+    """Category tags on the left card list; OCR reads the hourglass in front as 区 / 口 at times."""
+    out = []
+    for b in obs.ocr_boxes:
+        if 0.10 <= b.norm_x <= 0.22 and 0.12 <= b.norm_y <= 0.97:
+            t = normalize_text(b.text).lstrip("区口")
+            if _CARD_TAG_RE.match(t):
+                out.append(t)
+    return out
 
 
 # OCR glyph confusions seen on area titles (live 2026-12-11: `封印的挑战（土）` read as `（士）`).
@@ -1148,6 +1164,21 @@ class FarmingStateMachine:
             if got != want:
                 # Same scan as 挑战关卡 (live 2026-12-11: clicking 5 fixed spots missed 火之遗迹（物理）
                 # when the list was scrolled and a click was swallowed).
+                kinds = _card_tags(obs)
+                if kinds and "循环活动" not in kinds and job.category_clicks < len(_RELIC_CATEGORY_SLOTS):
+                    ny = _RELIC_CATEGORY_SLOTS[job.category_clicks]
+                    job.category_clicks += 1
+                    job.at_top, job.top_drags, job.top_signature = False, 0, ()
+                    job.cards_tried.clear()
+                    job.pending_card_y = None
+                    return ActionPlan(
+                        kind=ActionKind.CLICK,
+                        state=state_enum,
+                        reason=f"【{job.area_name}】列表停在「{kinds[0]}」分类，切到左侧「循环活动」分类（遗迹在这一类）",
+                        target_px=obs.viewport.to_px(0.085, ny),
+                        target_label="循环活动分类",
+                        wait_sec=1.6,
+                    )
                 tags = [
                     b for b in obs.ocr_boxes
                     if 0.10 <= b.norm_x <= 0.22 and 0.12 <= b.norm_y <= 0.97 and _CARD_TAG_RE.match(normalize_text(b.text))

@@ -1113,6 +1113,24 @@ def _advent_page(centre: str, rows) -> FrameObservation:
 LIVE_ROWS = ((True, 3), (True, 2), (True, 0), (False, 0), (False, 0))
 
 
+def _event_category_page(centre: str = "四周年纪念塔（地狱级）") -> FrameObservation:
+    """降临 page left on the 期间活动 category (live 2026-12-17 10:07): only event cards, the
+    hourglass in front of a tag read as 区 at times."""
+    from cherrytale_auto.domain.models import ActivityStageRow
+
+    base = _obs(
+        _box("降临", 0.061, 0.033), _box("依开始时间", 0.208, 0.100), _box("期间活动", 0.158, 0.155),
+        _box("难度", 0.651, 0.186), _box(centre, 0.527, 0.198, w=140), _box("通关奖励", 0.805, 0.220),
+        _box("FINISH", 0.304, 0.278), _box("区期间活动", 0.158, 0.316), _box("期间活动", 0.159, 0.475),
+        _box("7/9", 0.312, 0.758), _box("期间活动", 0.159, 0.795), _box("区期间活动", 0.159, 0.956),
+    )
+    rows = tuple(ActivityStageRow(stage_no=i + 1, px=(880, int(640 * ny)), unlocked=False, stars=0)
+                 for i, ny in enumerate((0.328, 0.453, 0.578, 0.703, 0.828)))
+    return FrameObservation.from_boxes(
+        timestamp=100.0, image_width=1136, image_height=640, ocr_boxes=list(base.ocr_boxes), activity_stage_rows=rows
+    )
+
+
 class RelicLiveTest(unittest.TestCase):
     def _machine(self, area: str = "火之遗迹(物理)", strategy: str = "sweep_three_star"):
         from cherrytale_auto.domain import DailySuiteStateMachine
@@ -1158,6 +1176,29 @@ class RelicLiveTest(unittest.TestCase):
         m.decide(_obs(*LIVE_LOBBY))
         m.decide(_obs(*ADVENT_ENTRANCE))
         self.assertEqual(m.decide(_advent_page("火之遗迹（物理）", LIVE_ROWS)).target_label, "关卡3")
+
+    def test_event_category_switches_to_the_cycle_category_first(self) -> None:
+        """Live 2026-12-17: the 期间活动 task left the 降临 list on its category; the 遗迹 scan clicked
+        the seven event cards, dragged, and would have skipped 火之遗迹 as not found."""
+        m = self._machine()
+        m.decide(_obs(*LIVE_LOBBY))
+        m.decide(_obs(*ADVENT_ENTRANCE))
+        plan = m.decide(_event_category_page())
+        self.assertEqual(plan.target_label, "循环活动分类")
+        self.assertAlmostEqual(plan.target_px[0] / 1136, 0.085, places=2)
+        self.assertAlmostEqual(plan.target_px[1] / 640, 0.198, places=2)
+        # No hourglass after the events end: the arrows are the first icon, tried next.
+        plan = m.decide(_event_category_page())
+        self.assertAlmostEqual(plan.target_px[1] / 640, 0.130, places=2)
+        self.assertEqual(m.decide(_advent_page("火之遗迹（物理）", LIVE_ROWS)).target_label, "关卡1")
+
+    def test_category_slots_are_tried_once_each_then_the_scan_goes_on(self) -> None:
+        m = self._machine()
+        m.decide(_obs(*LIVE_LOBBY))
+        m.decide(_obs(*ADVENT_ENTRANCE))
+        labels = [m.decide(_event_category_page()).target_label for _ in range(5)]
+        self.assertEqual(labels[:3], ["循环活动分类"] * 3)
+        self.assertNotIn("循环活动分类", labels[3:])
 
     def test_wrong_relic_selected_switches_left_card(self) -> None:
         m = self._machine(area="水之遗迹(物理)")

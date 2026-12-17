@@ -680,16 +680,63 @@ class SuiteReconnectTest(unittest.TestCase):
                 m.decide(_obs(*MAIL_PAGE))
         self.assertNotEqual(m.decide(_obs(*DISCONNECT)).kind, ActionKind.STOP)
 
-    def test_one_frame_between_drops_is_not_back_online(self) -> None:
+    def test_one_ordinary_frame_after_a_drop_is_back_online(self) -> None:
+        """Live 2026-12-17 10:07-10:08 on the 降临 page: drop, two ordinary frames (a card click that
+        worked), drop, ... the third drop stopped the run although every reconnect had worked."""
+        from cherrytale_auto.domain.models import ActionKind
+
+        m = self._suite()
+        m.decide(_obs(*LIVE_LOBBY, ts=0.0))
+        for i in range(4):
+            self.assertEqual(m.decide(_obs(*DISCONNECT, ts=100.0 + 60 * i)).target_label, "确认")
+            m.decide(_obs(*MAIL_PAGE, ts=105.0 + 60 * i))
+        self.assertNotEqual(m.decide(_obs(*DISCONNECT, ts=400.0)).kind, ActionKind.STOP)
+
+    def test_drops_without_any_page_between_still_stop(self) -> None:
         from cherrytale_auto.domain.models import ActionKind, StopReason
 
         m = self._suite()
-        m.decide(_obs(*LIVE_LOBBY))
-        for _ in range(3):
-            m.decide(_obs(*DISCONNECT))
-            m.decide(_obs(*MAIL_PAGE))
-        plan = m.decide(_obs(*DISCONNECT))
+        m.decide(_obs(*LIVE_LOBBY, ts=0.0))
+        for i in range(3):
+            self.assertEqual(m.decide(_obs(*DISCONNECT, ts=100.0 + 10 * i)).target_label, "确认")
+        plan = m.decide(_obs(*DISCONNECT, ts=130.0))
         self.assertEqual((plan.kind, plan.stop_reason), (ActionKind.STOP, StopReason.RECONNECT_LIMIT))
+        self.assertIn("连续重连", plan.reason)
+
+    def test_six_drops_in_five_minutes_stop(self) -> None:
+        from cherrytale_auto.domain.models import ActionKind, StopReason
+
+        m = self._suite()
+        m.decide(_obs(*LIVE_LOBBY, ts=0.0))
+        for i in range(6):
+            self.assertEqual(m.decide(_obs(*DISCONNECT, ts=100.0 + 40 * i)).target_label, "确认")
+            m.decide(_obs(*MAIL_PAGE, ts=110.0 + 40 * i))
+        plan = m.decide(_obs(*DISCONNECT, ts=350.0))
+        self.assertEqual((plan.kind, plan.stop_reason), (ActionKind.STOP, StopReason.RECONNECT_LIMIT))
+        self.assertIn("网络太不稳", plan.reason)
+
+    def test_drops_spread_over_a_long_run_keep_going(self) -> None:
+        from cherrytale_auto.domain.models import ActionKind
+
+        m = self._suite()
+        m.decide(_obs(*LIVE_LOBBY, ts=0.0))
+        for i in range(12):  # one drop every two minutes: never more than three inside five minutes
+            plan = m.decide(_obs(*DISCONNECT, ts=100.0 + 120 * i))
+            self.assertNotEqual(plan.kind, ActionKind.STOP, i)
+            m.decide(_obs(*MAIL_PAGE, ts=110.0 + 120 * i))
+        self.assertEqual(m.stats.reconnects_total, 12)
+
+    def test_drops_close_together_wait_longer(self) -> None:
+        m = self._suite()
+        m.decide(_obs(*LIVE_LOBBY, ts=0.0))
+        first = m.decide(_obs(*DISCONNECT, ts=100.0))
+        m.decide(_obs(*MAIL_PAGE, ts=105.0))
+        second = m.decide(_obs(*DISCONNECT, ts=117.0))
+        m.decide(_obs(*MAIL_PAGE, ts=125.0))
+        later = m.decide(_obs(*DISCONNECT, ts=400.0))
+        self.assertGreater(second.wait_sec, first.wait_sec)
+        self.assertLessEqual(second.wait_sec, 15.0)
+        self.assertEqual(later.wait_sec, first.wait_sec)
 
 
 # 失控炼成阵 boss page (live 2026-12-12 09:36): one 攻击 per part under its HP percentage.
