@@ -739,6 +739,41 @@ class BanquetInviteLiveTest(unittest.TestCase):
         self.assertIn("花 31 钻", text)
         self.assertIn("+168 体力", text)
 
+    def test_second_meal_seat_is_under_the_right_plate(self) -> None:
+        """Live 2026-12-17 14:41: at the 14:00~06:00 meal the plate and 「免费开动」 are on the right;
+        two clicks on the left seat spot did nothing and the meal was eaten alone."""
+        meal2 = _BANQUET_TABS + (
+            _box("14:00:00~06:00:00", 0.763, 0.228), _box("可获得体力120", 0.773, 0.598), _box("免费开动", 0.767, 0.678),
+        )
+        m, report = self._m(True)
+        plan = m.decide(_obs(*meal2))
+        self.assertEqual(plan.target_label, "邀请好友空位")
+        self.assertAlmostEqual(_norm(plan)[0], 0.631, delta=0.01)
+        self.assertAlmostEqual(_norm(plan)[1], 0.797, delta=0.01)
+        # The left (first-meal) spot still holds for the morning meal.
+        m1, _ = self._m(True)
+        self.assertAlmostEqual(_norm(m1.decide(_obs(*BANQUET_FREE)))[0], 0.241, delta=0.01)
+        # The panel over the right plate hides 「开动」 once friends are seated: close it first.
+        m.decide(_obs(*meal2, *_FRIEND_PANEL))  # 一键邀请
+        covered = _obs(*_BANQUET_TABS, *_FRIEND_PANEL, _box("14:00:00~06:00:00", 0.763, 0.228))
+        plan = m.decide(covered)
+        self.assertEqual(plan.target_label, "关闭")
+        self.assertAlmostEqual(_norm(plan)[0], 0.977, delta=0.01)
+        self.assertTrue(m.guard.verify_click(covered, plan).allowed)
+        seated = _obs(*_BANQUET_TABS, _box("可获得体力168", 0.773, 0.598), _box("31", 0.741, 0.678), _box("开动", 0.806, 0.678))
+        plan = m.decide(seated)
+        self.assertEqual(plan.target_label, "开动")
+        self.assertTrue(plan.allow_banquet_invite)
+        self.assertIn("花 31 钻", report.to_detailed_markdown())
+
+    def test_a_seat_that_never_opens_the_panel_is_reported(self) -> None:
+        m, report = self._m(True)
+        frame = _obs(*BANQUET_FREE)
+        self.assertEqual(m.decide(frame).target_label, "邀请好友空位")
+        self.assertEqual(m.decide(frame).target_label, "邀请好友空位")
+        self.assertEqual(m.decide(frame).target_label, "免费开动")
+        self.assertIn("没打开好友面板", report.to_detailed_markdown())
+
     def test_switch_off_eats_free_and_never_pays(self) -> None:
         m, _ = self._m(False)
         plan = m.decide(_obs(*BANQUET_FREE))

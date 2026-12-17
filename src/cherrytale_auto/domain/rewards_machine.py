@@ -40,6 +40,7 @@ class _SubStep:
     invited_banquet: bool = False
     banquet_looks: int = 0
     invite_slot_clicks: int = 0
+    banquet_panel_closes: int = 0
     sub_tab_idx: int = 0
     wait_ticks: int = 0
     tab_claims: int = 0
@@ -904,13 +905,17 @@ class RewardsStateMachine:
                     allow_banquet_invite=True,
                     wait_sec=1.2,
                 )
-            if find_box(obs, ("免费开动",)) is not None and step.invite_slot_clicks < 2:
+            free = find_box(obs, ("免费开动",))
+            if free is not None and step.invite_slot_clicks < 2:
                 step.invite_slot_clicks += 1
+                # The seats sit under the meal being served: the left plate for 06:10~13:59
+                # (button x 0.377, seat 0.241), the right one for 14:00~06:00 (button 0.767).
+                # Live 2026-12-17 14:41: the fixed left spot did nothing at the second meal.
                 return ActionPlan(
                     kind=ActionKind.CLICK,
                     state=state_enum,
                     reason="【宴席】按设定邀请好友：点头像左边的「+」空位，打开「选择好友」",
-                    target_px=obs.viewport.to_px(0.241, 0.797),
+                    target_px=obs.viewport.to_px(free.norm_x - 0.136, free.norm_y + 0.119),
                     target_label="邀请好友空位",
                     allow_banquet_invite=True,
                     wait_sec=1.5,
@@ -928,11 +933,17 @@ class RewardsStateMachine:
             m = re.search(r"可获得体力\s*(\d+)", joined)
             gain = f"+{m.group(1)} 体力" if m else "体力"
             step.claimed = True
+            missed = ""
+            if allow_invite and not paid:
+                missed = (
+                    "；点了一键邀请，但没有好友坐上来" if step.invited_banquet
+                    else f"；点了 {step.invite_slot_clicks} 次「+」空位没打开好友面板，没邀请成"
+                )
             self._record(
                 step,
                 status="completed",
                 action=(
-                    f"邀请好友一起开动宴席（花 {cost} 钻，{gain}）" if paid else f"免费单人享用宴席（0 钻，{gain}）"
+                    f"邀请好友一起开动宴席（花 {cost} 钻，{gain}）" if paid else f"免费单人享用宴席（0 钻，{gain}{missed}）"
                 ),
                 reward="宴席体力补给",
             )
@@ -945,6 +956,20 @@ class RewardsStateMachine:
                 matched_box=eat_btn,
                 allow_banquet_invite=paid,
                 wait_sec=1.4,
+            )
+        # The friend panel opens on the right and may cover the second meal's button (that plate is
+        # on the right too): close it, the seated friends stay.
+        if step.invited_banquet and "选择好友" in joined and step.banquet_panel_closes < 2:
+            step.banquet_panel_closes += 1
+            close = find_box(obs, ("×",), roi=(0.90, 0.05, 1.0, 0.20), exact=True)
+            return ActionPlan(
+                kind=ActionKind.CLICK,
+                state=state_enum,
+                reason="【宴席】好友面板挡住了「开动」，先点右上角 × 关掉面板（已坐上的好友不会走）",
+                target_px=close.bbox.center if close is not None else obs.viewport.to_px(0.977, 0.119),
+                target_label="关闭",
+                allow_on_promo_dismiss=True,
+                wait_sec=1.2,
             )
         if step.banquet_looks < 3:
             # The page fills in over ~2 s (live 2026-12-12 14:42: the first frame had no plates or
