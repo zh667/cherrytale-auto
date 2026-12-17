@@ -128,6 +128,7 @@ class DailyTaskSettingsState(QObject):
         # 4. Coliseum Arena
         self.var_arena_yimo = ValueBox(True, emit)
         self.var_yimo_team = ValueBox("一键组队（默认最高战力）", emit)
+        self.var_pvp_team = ValueBox("一键组队（默认最高战力）", emit)
         self.var_yimo_boxes = ValueBox(True, emit)
         self.var_arena_pvp = ValueBox(True, emit)
         self.var_arena_wudou = ValueBox(True, emit)
@@ -288,6 +289,7 @@ class DailyTaskSettingsState(QObject):
             yimo_claim_boxes=bool(self.var_yimo_boxes.get()),
             enable_pvp=bool(self.var_arena_pvp.get()),
             enable_wudou=bool(self.var_arena_wudou.get()),
+            pvp_team_mode="player_custom" if "自选" in str(self.var_pvp_team.get()) else "auto_power",
             enable_glory=bool(self.var_arena_glory.get()),
             glory_skip_anim=bool(self.var_glory_skip.get()),
             max_refresh_times=max(min(ref, 15), 0),

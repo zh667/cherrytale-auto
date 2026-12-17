@@ -629,6 +629,150 @@ DISCONNECT = (
 )
 
 
+# Stage-defeat page, live 2026-12-17 (positions as read on 1136x640).
+STAGE_DEFEAT = (
+    _box("Battle Failed", 0.500, 0.089), _box("培养英雄", 0.674, 0.345), _box("Go", 0.885, 0.347),
+    _box("召唤更多英雄", 0.690, 0.461), _box("Go", 0.885, 0.464), _box("购买礼包", 0.674, 0.580),
+    _box("Go", 0.885, 0.580), _box("市集", 0.658, 0.695), _box("Go", 0.884, 0.697),
+    _box("辛苦啰！提升英雄星级、等级、", 0.419, 0.725),
+)
+
+
+class StageDefeatLeaveTest(unittest.TestCase):
+    """Live 2026-12-17: crusade stopped on the defeat page and awards clicked the empty top
+    corners for 23 minutes; the page is left by the door icon at the bottom right."""
+
+    def test_any_task_leaves_the_defeat_page_by_the_door_icon(self) -> None:
+        m = self._suite()
+        for frame in (STAGE_DEFEAT, (_box("attlePail税有降怡", 0.5, 0.09),) + STAGE_DEFEAT[1:]):
+            plan = m.decide(_obs(*frame))
+            self.assertEqual(plan.target_label, "离开战败页")
+            self.assertAlmostEqual(_norm(plan)[0], 0.935, delta=0.01)
+            self.assertAlmostEqual(_norm(plan)[1], 0.937, delta=0.01)
+            self.assertTrue(m.guard.verify_click(_obs(*frame), plan).allowed)
+
+    def test_back_and_home_that_never_reach_the_lobby_stop_the_run(self) -> None:
+        from cherrytale_auto.domain.models import ActionKind, StopReason
+
+        m = self._suite()
+        nowhere = (_box("某个没见过的页面", 0.5, 0.5), _box("说明文字", 0.3, 0.7))
+        plans = [m.decide(_obs(*nowhere)) for _ in range(60)]
+        stops = [i for i, p in enumerate(plans) if p.kind == ActionKind.STOP]
+        self.assertTrue(stops, [p.target_label for p in plans[:6]])
+        self.assertEqual(stops[0], 39)
+        self.assertEqual(plans[stops[0]].stop_reason, StopReason.STUCK_TIMEOUT)
+        self.assertIn("没回到大厅", plans[stops[0]].reason)
+        self.assertTrue(all(p.target_label in ("返回主页", "返回") for p in plans[:39]))
+
+    def test_reaching_the_lobby_resets_the_count(self) -> None:
+        from cherrytale_auto.domain.models import ActionKind
+
+        m = self._suite()
+        nowhere = (_box("某个没见过的页面", 0.5, 0.5), _box("说明文字", 0.3, 0.7))
+        for _ in range(30):
+            m.decide(_obs(*nowhere))
+        m.decide(_obs(*LIVE_LOBBY))
+        plans = [m.decide(_obs(*nowhere)) for _ in range(30)]
+        stops = [(p.stop_reason, p.reason) for p in plans if p.kind == ActionKind.STOP]
+        self.assertFalse([s for s in stops if "没回到大厅" in s[1]], stops[:1])
+
+    def _suite(self):
+        from test_debug_log import _suite
+
+        return _suite()
+
+
+# 福利 · 宴席, live 2026-12-17 (friends' names replaced).
+_BANQUET_TABS = (
+    _box("宴席", 0.062, 0.033), _box("新手返利", 0.077, 0.145), _box("VIP特权", 0.073, 0.239),
+    _box("期间登入奖励", 0.090, 0.331), _box("成长应援", 0.077, 0.423), _box("冒险里程", 0.077, 0.514),
+    _box("宴席", 0.062, 0.606), _box("15日签到", 0.077, 0.698), _box("7日登入", 0.073, 0.792),
+    _box("06:10:00~13:59:00", 0.374, 0.228),
+)
+BANQUET_FREE = _BANQUET_TABS + (
+    _box("14:00:00~06:00:00", 0.764, 0.228), _box("可获得体力120", 0.384, 0.598), _box("免费开动", 0.377, 0.678),
+)
+_FRIEND_PANEL = (
+    _box("×", 0.977, 0.119), _box("选择好友", 0.653, 0.155), _box("邀请好友越多，可额外获得越多体力喔", 0.860, 0.142),
+    _box("好友甲", 0.747, 0.228), _box("Lv.100", 0.755, 0.277), _box("最后登入时间：12月17日", 0.887, 0.283),
+    _box("好友乙", 0.732, 0.480), _box("Lv.97", 0.759, 0.777), _box("一键取消", 0.717, 0.950),
+    _box("一键邀请", 0.872, 0.950),
+)
+BANQUET_PANEL = BANQUET_FREE + _FRIEND_PANEL
+BANQUET_SEATED = _BANQUET_TABS + _FRIEND_PANEL + (
+    _box("可获得体力168", 0.383, 0.598), _box("31", 0.351, 0.678), _box("开动", 0.416, 0.678),
+)
+
+
+class BanquetInviteLiveTest(unittest.TestCase):
+    """Live 2026-12-17: there is no 「一键邀请」 on the banquet page itself; a 「+」 seat opens the
+    friend panel that has it. 4 friends: 「31 开动」, 3659 → 3628 diamonds, 62 → 230 stamina."""
+
+    def _m(self, invite: bool):
+        from cherrytale_auto.domain.daily_models import BanquetIdleConfig, DailyRoutineConfig, ExecutionReport
+        from cherrytale_auto.domain.models import RunConfig
+        from cherrytale_auto.domain.rewards_machine import RewardsStateMachine
+        from cherrytale_auto.domain.safety import DiamondSafetyGuard
+        from test_live_rewards import RULES
+
+        cfg = RunConfig(daily=DailyRoutineConfig(banquet_idle=BanquetIdleConfig(
+            eat_banquet=True, allow_banquet_diamond_invite=invite,
+            claim_training_dummy=False, claim_grandline_supply=False, claim_top_pvp_orb=False)))
+        report = ExecutionReport()
+        return RewardsStateMachine(cfg, DiamondSafetyGuard(RULES.safety), "banquet_idle", report), report
+
+    def test_invite_opens_a_seat_then_invites_then_pays(self) -> None:
+        m, report = self._m(True)
+        plan = m.decide(_obs(*BANQUET_FREE))
+        self.assertEqual(plan.target_label, "邀请好友空位")
+        self.assertAlmostEqual(_norm(plan)[0], 0.241, delta=0.01)
+        self.assertAlmostEqual(_norm(plan)[1], 0.797, delta=0.01)
+        self.assertTrue(m.guard.verify_click(_obs(*BANQUET_FREE), plan).allowed)
+        plan = m.decide(_obs(*BANQUET_PANEL))
+        self.assertEqual(plan.target_label, "一键邀请")
+        self.assertTrue(m.guard.verify_click(_obs(*BANQUET_PANEL), plan).allowed)
+        plan = m.decide(_obs(*BANQUET_SEATED))
+        self.assertEqual(plan.target_label, "开动")
+        self.assertTrue(plan.allow_banquet_invite)
+        self.assertTrue(m.guard.verify_click(_obs(*BANQUET_SEATED), plan).allowed)
+        text = report.to_detailed_markdown()
+        self.assertIn("花 31 钻", text)
+        self.assertIn("+168 体力", text)
+
+    def test_switch_off_eats_free_and_never_pays(self) -> None:
+        m, _ = self._m(False)
+        plan = m.decide(_obs(*BANQUET_FREE))
+        self.assertEqual(plan.target_label, "免费开动")
+        self.assertFalse(plan.allow_banquet_invite)
+        # Friends already seated by hand: the meal now costs diamonds, so it is left alone.
+        m, report = self._m(False)
+        self.assertIsNone(m.decide(_obs(*BANQUET_SEATED)))
+        self.assertIn("要花 31 钻", report.to_detailed_markdown())
+
+    def test_guard_blocks_the_paid_button_without_the_switch(self) -> None:
+        from cherrytale_auto.domain.models import ActionKind, ActionPlan, ScreenState
+        from cherrytale_auto.domain.safety import DiamondSafetyGuard, banquet_paid_cost
+        from test_live_rewards import RULES
+
+        guard = DiamondSafetyGuard(RULES.safety)
+        obs = _obs(*BANQUET_SEATED)
+        btn = next(b for b in obs.ocr_boxes if b.text == "开动")
+        plan = ActionPlan(kind=ActionKind.CLICK, state=ScreenState.BANQUET_IDLE, reason="t",
+                          target_px=btn.bbox.center, target_label="开动", matched_box=btn)
+        self.assertFalse(guard.verify_click(obs, plan).allowed)
+        self.assertTrue(guard.verify_click(obs, dataclasses.replace(plan, allow_banquet_invite=True)).allowed)
+        glued = _obs(*_BANQUET_TABS, _box("31开动", 0.40, 0.678))
+        self.assertEqual(banquet_paid_cost(glued), 31)
+        self.assertIsNone(banquet_paid_cost(_obs(*BANQUET_FREE)))
+
+    def test_a_price_above_five_diners_is_not_paid(self) -> None:
+        m, report = self._m(True)
+        m._steps[0].invited_banquet = True  # type: ignore[attr-defined]
+        frame = tuple(b for b in BANQUET_SEATED if b.text != "31") + (_box("62", 0.351, 0.678),)
+        self.assertIsNone(m.decide(_obs(*frame)))
+        self.assertIn("不对劲", report.to_detailed_markdown())
+
+
 class SuiteReconnectTest(unittest.TestCase):
     def _suite(self):
         from test_debug_log import _suite

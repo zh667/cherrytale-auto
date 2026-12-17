@@ -547,9 +547,10 @@ class ArenaStateMachine:
         if any(k in joined for k in ("队伍总战斗力", "一键组队", "战斗开始", "开始战斗")):
             job.ticks_idle = 0
             acfg = self.config.daily.arena
+            team_mode = acfg.yimo_team_mode if job.mode_key == "yimo" else acfg.pvp_team_mode
             if (
-                job.mode_key == "yimo"
-                and acfg.yimo_team_mode == "auto_power"
+                job.mode_key in ("yimo", "pvp", "wudou")
+                and team_mode == "auto_power"
                 and not job.one_touch_clicked
             ):
                 ot = find_box(obs, ("一键组队",))
@@ -558,7 +559,7 @@ class ArenaStateMachine:
                     return ActionPlan(
                         kind=ActionKind.CLICK,
                         state=state_enum,
-                        reason="【失控炼成阵】按设定点击「一键组队（最高战力优先）」",
+                        reason=f"【{job.title}】按设定点击「一键组队（最高战力优先）」",
                         target_px=ot.bbox.center,
                         target_label=ot.text,
                         matched_box=ot,

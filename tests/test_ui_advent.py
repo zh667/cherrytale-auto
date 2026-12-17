@@ -136,3 +136,29 @@ class AdventUiTest(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class ArenaTeamUiTest(unittest.TestCase):
+    """竞技场 · 天命对决 出战阵容 (2026-12-17): a combo in the 竞技 card, saved with the other settings."""
+
+    @classmethod
+    def setUpClass(cls) -> None:
+        cls._qt = QApplication.instance() or QApplication([])
+
+    def test_combo_reaches_the_run_config_and_is_saved(self) -> None:
+        with tempfile.TemporaryDirectory() as td:
+            path = Path(td) / "s.json"
+            app = CherryTaleAutoApp(auto_poll=False, settings_path=path, persist_settings=True)
+            self.addCleanup(_dispose, app)
+            app.select_task("arena")
+            self.assertEqual(app._parse_config(dry_run=True).daily.arena.pvp_team_mode, "auto_power")
+            host = app.home_page.settings_col.host
+            combos = [c for c in host.findChildren(ComboBox) if c.currentText().startswith("一键组队")]
+            self.assertEqual(len(combos), 2)  # 炼成阵 and 竞技场 · 天命对决
+            combos[1].setCurrentIndex(1)
+            self.assertEqual(app._parse_config(dry_run=True).daily.arena.pvp_team_mode, "player_custom")
+            self.assertEqual(app._parse_config(dry_run=True).daily.arena.yimo_team_mode, "auto_power")
+            app.save_preferences_now()
+            saved = json.loads(path.read_text(encoding="utf-8"))
+            self.assertIn("自选", json.dumps(saved, ensure_ascii=False).split('"pvp_team"')[1][:40])
+

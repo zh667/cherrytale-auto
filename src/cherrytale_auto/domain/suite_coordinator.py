@@ -50,6 +50,8 @@ class DailySuiteStateMachine:
         self._handoff_ticks: int | None = None
         # Ordinary pages seen since the last network-drop dialog: one = that reconnect worked.
         self._online_frames: int = 0
+        # Back / Home clicks in a row that never reached the lobby: a page none of the navigators know.
+        self._blind_nav_clicks: int = 0
         # Frame times of every network drop this run: too many close together = stop.
         self._drop_times: list[float] = []
 
@@ -141,7 +143,32 @@ class DailySuiteStateMachine:
         if key != "wakeup":
             self.stats.report.record_task(key, status="paused", skip_reason="你手动停止时这项还没做完")
 
+    # Back / Home in a row without reaching the lobby before the run stops. A deep page needs a
+    # handful; 40 is about three minutes (live 2026-12-17: 298 such clicks on the defeat page used
+    # every awards item's budget in turn, and the report only said each item "did not finish").
+    _BLIND_NAV_LIMIT = 40
+
     def decide(self, observation: FrameObservation) -> ActionPlan:
+        plan = self._decide(observation)
+        if plan.kind == ActionKind.CLICK and plan.target_label in ("返回主页", "返回") and not is_on_main_lobby(observation):
+            self._blind_nav_clicks += 1
+        elif plan.kind == ActionKind.CLICK or is_on_main_lobby(observation):
+            self._blind_nav_clicks = 0
+        if self._blind_nav_clicks < self._BLIND_NAV_LIMIT:
+            return plan
+        texts = "、".join(b.text for b in observation.ocr_boxes[:6]) or "（没认出字）"
+        why = f"连续点了 {self._blind_nav_clicks} 次左上返回/右上主页都没回到大厅，这个画面没有这两个键（画面上的字：{texts}）"
+        self.stats.stop_reason = StopReason.STUCK_TIMEOUT
+        self.stats.report.is_alert = True
+        self.stats.report.record_task(self.current_task_key(), status="failed", skip_reason=why)
+        return ActionPlan(
+            kind=ActionKind.STOP,
+            state=ScreenState.UNKNOWN,
+            reason=f"{why}，停机保存现场",
+            stop_reason=StopReason.STUCK_TIMEOUT,
+        )
+
+    def _decide(self, observation: FrameObservation) -> ActionPlan:
         # Fast-path: pure Crusade run behaves identically to CrusadeStateMachine + populates ExecutionReport!
         if self._pure_crusade_only:
             self.stats.active_task_key = "crusade"

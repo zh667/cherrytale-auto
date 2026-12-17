@@ -135,6 +135,7 @@ def export_app_preferences(app: Any) -> dict[str, Any]:
             "advent_events": {t: p.model_dump() for t, p in du.advent_prefs.items()},
             "arena_yimo": bool(du.var_arena_yimo.get()),
             "yimo_team": str(du.var_yimo_team.get()),
+            "pvp_team": str(du.var_pvp_team.get()),
             "yimo_boxes": bool(du.var_yimo_boxes.get()),
             "arena_pvp": bool(du.var_arena_pvp.get()),
             "arena_wudou": bool(du.var_arena_wudou.get()),
@@ -309,6 +310,7 @@ def apply_boxes_from_preferences(app: Any, data: dict[str, Any]) -> None:
         ("relic_team", du.var_relic_team),
         ("advent_strategy", du.var_adv_strategy),
         ("yimo_team", du.var_yimo_team),
+        ("pvp_team", du.var_pvp_team),
         ("arena_all_stronger", du.var_arena_all_stronger),
     ):
         if key in d:

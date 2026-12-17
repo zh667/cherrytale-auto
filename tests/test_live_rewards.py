@@ -512,7 +512,7 @@ BATTLE_HUD = (_box("153", 0.504, 0.045, w=40), _box("zh667", 0.205, 0.084), _box
 PAUSED = (_box("-游戏暂停-", 0.501, 0.339, w=150), _box("继续", 0.448, 0.536), _box("离开", 0.550, 0.537))
 
 
-def _arena(**flags: bool):
+def _arena(**flags: object):
     from cherrytale_auto.domain.arena_machine import ArenaStateMachine
     from cherrytale_auto.domain.daily_models import ArenaDailyConfig
 
@@ -539,6 +539,22 @@ class ArenaLiveTest(unittest.TestCase):
 
         _, opps = parse_player_and_opponent_powers(_obs(*PVP_LIST_SPLIT))
         self.assertEqual(sorted(p for p, _ in opps), [2044935, 4173374, 10467333])
+
+    def test_pvp_and_wudou_press_one_touch_team_before_start(self) -> None:
+        """Live 2026-12-17: 竞技场 fought with the team the game kept (232,191) while the strongest
+        heroes made 260,300 in 天命对决; only 失控炼成阵 pressed 一键组队."""
+        from test_review_fixes import TEAM_PREP
+
+        for flag in ("enable_pvp", "enable_wudou", "enable_yimo"):
+            m, _ = _arena(**{flag: True})
+            self.assertEqual(m.decide(_obs(*TEAM_PREP)).target_label, "一键组队", flag)
+            self.assertEqual(m.decide(_obs(*TEAM_PREP)).target_label, "战斗开始", flag)
+
+    def test_player_custom_team_keeps_the_saved_team(self) -> None:
+        from test_review_fixes import TEAM_PREP
+
+        m, _ = _arena(enable_pvp=True, pvp_team_mode="player_custom")
+        self.assertEqual(m.decide(_obs(*TEAM_PREP)).target_label, "战斗开始")
 
     def test_wudou_closes_rules_then_enters_list_by_chuzhan(self) -> None:
         m, _ = _arena(enable_wudou=True)

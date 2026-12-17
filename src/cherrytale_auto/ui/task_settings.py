@@ -350,7 +350,7 @@ def _banquet(app: Any, p: QWidget) -> list[tuple[RowCard, bool]]:
     sw_eat = switch(du.var_eat_banquet)
     sw_inv = switch(du.var_banquet_diamond_invite)
     c1.add_row("宴席免费体力餐", "0 钻石消耗。", sw_eat)
-    row_inv = c1.add_row("宴席「一键邀请好友」（花钻石）", "仅在开启上方宴席时生效；每顿额外消耗 7~31 钻石多领 48 体力，默认关闭。", sw_inv)
+    row_inv = c1.add_row("宴席「一键邀请好友」（花钻石）", "每顿把 4 个好友位坐满：花 31 钻，体力 120→168（好友不够时人少花得少）。默认关闭。", sw_inv)
 
     def _sync(eat_on: bool) -> None:
         if not eat_on and sw_inv.isChecked():
@@ -434,6 +434,7 @@ def _arena(app: Any, p: QWidget) -> list[tuple[RowCard, bool]]:
     sw_wd = switch(du.var_arena_wudou)
     c2.add_row("竞技场（只挑低战力对手）", "对比我方与对手战力，优先挑全场战力最低的对手。", sw_pvp)
     c2.add_row("天命对决（只挑低战力 · 自动翻牌）", "消耗每日免费次数，战后自动完成三选一翻牌与 10 秒冷却等待。", sw_wd)
+    row_pt = c2.add_row("出战阵容", "默认先点一键组队上阵最高战力，也可保留玩家自选阵容。", combo(du.var_pvp_team, YIMO_TEAM_OPTS))
     row_ref = c2.add_row("免费刷新上限", "当前列表对手战力全高于我方时，最多等待冷却刷新几次。", spin(du.var_arena_max_refresh, 0, 15, " 次"))
     row_fb = c2.add_row("刷新后仍全比我方高时", "败场奖励与对手排名无关，挑最低战力打满日常次数收益最高。", combo(du.var_arena_all_stronger, ARENA_FB_OPTS))
 
@@ -445,6 +446,7 @@ def _arena(app: Any, p: QWidget) -> list[tuple[RowCard, bool]]:
     def _sync(_: object = None) -> None:
         c1.set_row_visible(row_yt, sw_yimo.isChecked())
         has_match = sw_pvp.isChecked() or sw_wd.isChecked()
+        c2.set_row_visible(row_pt, has_match)
         c2.set_row_visible(row_ref, has_match)
         c2.set_row_visible(row_fb, has_match)
         c3.set_row_visible(row_gs, sw_gl.isChecked())

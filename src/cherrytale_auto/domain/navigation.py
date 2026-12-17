@@ -409,6 +409,19 @@ def navigate_back_to_lobby(
                 target_label="离开结算",
                 wait_sec=1.5,
             )
+    # The stage-defeat page (`Battle Failed` + 培养英雄 / 召唤更多英雄 / 购买礼包 / 市集 rows) has no
+    # Back or Home either: its bottom-right icons are 统计 | 重新挑战 | 离开 (door). Live 2026-12-17:
+    # crusade stopped on it after two defeats and the awards step clicked the empty corners for
+    # 23 minutes. The rows stay readable when a server toast garbles the title.
+    if "培养英雄" in joined and "召唤更多英雄" in joined:
+        return ActionPlan(
+            kind=ActionKind.CLICK,
+            state=ScreenState.LOBBY_NAV,
+            reason=f"准备{purpose_zh}：战败页没有返回键，点击右下角「离开」图标",
+            target_px=obs.viewport.to_px(0.935, 0.937),
+            target_label="离开战败页",
+            wait_sec=1.5,
+        )
     exit_btn = find_box(obs, ("EXIT",), roi=(0.0, 0.6, 1.0, 1.0), exact=True)
     if exit_btn is not None:
         return ActionPlan(

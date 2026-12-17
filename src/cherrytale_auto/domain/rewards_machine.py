@@ -14,7 +14,7 @@ from .navigation import (
     screen_joined_norm,
     try_dismiss_reward_or_popup,
 )
-from .safety import DiamondSafetyGuard, normalize_text
+from .safety import DiamondSafetyGuard, banquet_paid_cost, normalize_text
 
 
 # 特惠礼包 tabs with a free daily card: (tab label, card word, name in the report).
@@ -35,6 +35,7 @@ class _SubStep:
     claimed: bool = False
     invited_banquet: bool = False
     banquet_looks: int = 0
+    invite_slot_clicks: int = 0
     sub_tab_idx: int = 0
     wait_ticks: int = 0
     tab_claims: int = 0
@@ -804,6 +805,10 @@ class RewardsStateMachine:
             return None
 
         allow_invite = self.config.daily.banquet_idle.allow_banquet_diamond_invite
+        cost = banquet_paid_cost(obs)
+        # Inviting (live 2026-12-17): the four 「+」 seats beside our avatar open the 「选择好友」
+        # panel; its 「一键邀请」 seats the four closest friends at once; then 「31 开动」. The
+        # diamonds go on 开动, with no confirmation dialog.
         if allow_invite and not step.invited_banquet and "错过开动时间" not in joined:
             inv_btn = find_box(obs, ("一键邀请",))
             if inv_btn is not None:
@@ -811,36 +816,53 @@ class RewardsStateMachine:
                 return ActionPlan(
                     kind=ActionKind.CLICK,
                     state=state_enum,
-                    reason="【宴席】已开启可选「一键邀请好友」开关（消耗 7~31 钻换额外体力），点击一键邀请",
+                    reason="【宴席】按设定邀请好友：点「一键邀请」，把 4 个空位坐满（开动时花 7~31 钻，多得最多 48 体力）",
                     target_px=inv_btn.bbox.center,
                     target_label=inv_btn.text,
                     matched_box=inv_btn,
                     allow_banquet_invite=True,
-                    wait_sec=1.0,
+                    wait_sec=1.2,
+                )
+            if find_box(obs, ("免费开动",)) is not None and step.invite_slot_clicks < 2:
+                step.invite_slot_clicks += 1
+                return ActionPlan(
+                    kind=ActionKind.CLICK,
+                    state=state_enum,
+                    reason="【宴席】按设定邀请好友：点头像左边的「+」空位，打开「选择好友」",
+                    target_px=obs.viewport.to_px(0.241, 0.797),
+                    target_label="邀请好友空位",
+                    allow_banquet_invite=True,
+                    wait_sec=1.5,
                 )
 
         eat_btn = find_box(obs, ("免费开动", "我要开动了", "开动", "进行宴席"))
         if eat_btn is not None:
+            paid = cost is not None and "免费" not in normalize_text(eat_btn.text)
+            # 5 diners (4 friends) is the most there is: 31 diamonds (ExtraEnergyData).
+            if paid and (not allow_invite or cost > 31):
+                why = "没开「宴席花钻邀请好友」开关" if not allow_invite else "比坐满 5 人的 31 钻还多，不对劲"
+                step.claimed = True
+                self._record(step, status="skipped", skip_reason=f"宴席已选了好友，开动要花 {cost} 钻（{why}），没点")
+                return None
+            m = re.search(r"可获得体力\s*(\d+)", joined)
+            gain = f"+{m.group(1)} 体力" if m else "体力"
             step.claimed = True
-            desc = (
-                "已一键邀请好友并享用宴席（约 +168 体力）"
-                if step.invited_banquet
-                else "已免费单人享用宴席（0 钻石，+120 体力）"
-            )
             self._record(
                 step,
                 status="completed",
-                action=desc,
+                action=(
+                    f"邀请好友一起开动宴席（花 {cost} 钻，{gain}）" if paid else f"免费单人享用宴席（0 钻，{gain}）"
+                ),
                 reward="宴席体力补给",
             )
             return ActionPlan(
                 kind=ActionKind.CLICK,
                 state=state_enum,
-                reason=f"【宴席】点击「{eat_btn.text}」领取宴席体力",
+                reason=f"【宴席】点击「{eat_btn.text}」领取宴席体力" + (f"（花 {cost} 钻）" if paid else ""),
                 target_px=eat_btn.bbox.center,
                 target_label=eat_btn.text,
                 matched_box=eat_btn,
-                allow_banquet_invite=step.invited_banquet,
+                allow_banquet_invite=paid,
                 wait_sec=1.4,
             )
         if step.banquet_looks < 3:

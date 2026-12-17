@@ -114,6 +114,9 @@ class ArenaDailyConfig(BaseModel):
 
     enable_pvp: bool = True
     enable_wudou: bool = True
+    # 竞技场 / 天命对决 attack team. These used to fight with whatever team the game kept (live 2026-12-17:
+    # 竞技场 at 232,191 while 天命对决's team was 260,300); 一键组队 puts the strongest heroes in first.
+    pvp_team_mode: Literal["auto_power", "player_custom"] = "auto_power"
     max_refresh_times: int = Field(default=5, ge=0, le=15)
     power_ratio_limit: float = Field(default=1.0, ge=0.5, le=1.2)
     # Verified optimal conclusion: losing against rank #1 vs lowest power yields identical loss rewards,

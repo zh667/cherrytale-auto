@@ -145,6 +145,30 @@ class ScreenSafetyFinding:
     matched_terms: tuple[str, ...] = ()
 
 
+_PAID_MEAL_RE = re.compile(r"^(\d{1,3})开动$")
+
+
+def banquet_paid_cost(obs: FrameObservation) -> int | None:
+    """Diamonds the banquet 「开动」 button asks for once friends are seated, else None.
+
+    With no friend the button reads 「免费开动」; each seated friend turns it into
+    「<diamond icon> 7/15/24/31 开动」 (live 2026-12-17: 4 friends = 31). The price is an icon and
+    a bare number, read as its own box or glued to 开动.
+    """
+    for b in obs.ocr_boxes:
+        bn = normalize_text(b.text)
+        m = _PAID_MEAL_RE.match(bn)
+        if m:
+            return int(m.group(1))
+        if bn != "开动":
+            continue
+        for n in obs.ocr_boxes:
+            nn = normalize_text(n.text)
+            if nn.isdigit() and len(nn) <= 3 and abs(n.norm_y - b.norm_y) <= 0.03 and 0 < b.norm_x - n.norm_x <= 0.15:
+                return int(nn)
+    return None
+
+
 class DiamondSafetyGuard:
     """Two-layer fail-closed safety guard against diamond spending and stamina purchase.
 
@@ -390,6 +414,19 @@ class DiamondSafetyGuard:
                 allowed=False,
                 reason="宴席「一键邀请好友」会消耗 7~31 钻石，当前未开启宴席钻石邀请开关，已拦截",
                 matched_terms=("一键邀请",),
+            )
+
+        # 3a. The paid banquet button carries no spend word, only a diamond icon and the price.
+        if (
+            not plan.allow_banquet_invite
+            and "开动" in target_norm
+            and "免费" not in target_norm
+            and banquet_paid_cost(observation) is not None
+        ):
+            return GuardVerdict(
+                allowed=False,
+                reason="宴席已选了好友，「开动」要花钻石；没开「宴席花钻邀请好友」开关，已拦截",
+                matched_terms=("开动",),
             )
 
         # 3b. Hard-block Guild middle/high diamond donations (AllianceDonateData: 50/200 diamonds)
